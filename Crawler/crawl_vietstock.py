@@ -1,24 +1,35 @@
-"""Crawl tin vietstock.vn, xuất 2 file:
-  - vietstock_dataset_news.parquet: 9 cột của dataset_news.parquet (3T) + content
-    (link, domain, category, title, description, keywords, author, publication_date, year, content)
-  - vietstock_equity_news_clean_content.parquet: đúng 9 cột của equity_news_clean_content.parquet
-    (source_row_id, link, publication_date, domain_norm, category, title, description,
-    keywords_norm, content), làm sạch content bằng chính các hàm của EDA_clean/clean_content.py
+"""Crawl equity news của vietstock.vn, có NỘI DUNG bài (ver1 chỉ lấy thẻ meta).
 
-Cách lấy danh sách bài: endpoint ajax của chính trang (POST /StartPage/ChannelContentPage
-với channelID, page, fromdate, todate; 10 bài/trang). Các kênh cha (chứng khoán, doanh
-nghiệp, nhận định - phân tích, kinh tế, tài chính) gộp luôn bài của kênh con, nên chỉ cần
-quét 5 kênh cha theo từng tháng. `category` lấy từ nhãn kênh con hiện trên từng dòng của
-danh sách (VD "Chính sách", "Cổ phiếu"). Mặc định chỉ tải bài có category nằm trong
-data_news/categories.csv (tin doanh nghiệp), thêm --all-categories để tải hết. Thông tin bài
-lấy từ thẻ meta của trang bài, content lấy từ các đoạn <p> trong div#vst_detail (bỏ tiêu đề,
-sapo, tác giả, nguồn).
+Khác ver1:
+- Chỉ quét các kênh con là tin cổ phiếu / doanh nghiệp (EQUITY_CHANNELS), không quét cả 5 kênh
+  cha (kinh tế, tài chính... phần lớn không phải equity news).
+- Lấy nội dung bài từ khung #vst_detail của trang bài: pHead = sapo (description), pSubTitle +
+  pBody = content (mỗi đoạn 1 dòng, như cột content của equity_news_clean_content.parquet).
+  Bảng trong bài hầu hết là ảnh biểu đồ / file đính kèm nên không lấy.
+- Chạy 2 phase, mỗi phase chạy tiếp được khi bị ngắt:
+  1. --phase meta: lấy các cột có sẵn trên trang danh sách (POST /StartPage/ChannelContentPage
+     như ver1, 10 bài/trang, nhận cả channelID kênh con): link, article_id, channel_id, category,
+     title, publication_date (đến phút), description (sapo bị cắt ngắn "..."). Chỉ ~1 request /
+     10 bài nên nhanh. (kênh, tháng) đã qua và liệt kê hết thì ghi vào windows.parquet, lần sau
+     không liệt kê lại; tháng hiện tại lần nào cũng liệt kê lại để lấy bài mới.
+  2. --phase content: tải trang từng bài trong meta: sapo đầy đủ, content, keywords, author,
+     source, thời gian đăng đến giây (đều nằm trên trang bài nên lấy chung 1 request). Bỏ qua bài
+     đã có. Bài lỗi vĩnh viễn (404, không có thời gian đăng) ghi vào failed.parquet và bỏ qua; lỗi
+     mạng thì lần sau thử lại. --shard K/N chia meta cho N máy (máy thứ K lấy bài có
+     article_id % N == K - 1); chép article_parts/ của các máy về 1 máy rồi chạy --phase export.
+  Mặc định (--phase all) chạy meta rồi content.
+
+Đầu ra: Crawler/data/vietstock/ (parquet, xem crawl_store.py) - meta.parquet, news.parquet và
+meta_sample_1000.csv, news_sample_1000.csv (1000 bài ngẫu nhiên để kiểm tra). Cột của news:
+link, article_id, domain, channel_id, category, title, description, content, keywords, author,
+source, publication_date, year. Dữ liệu .jsonl của bản cũ được tự chuyển sang parquet ở lần chạy
+đầu (file cũ cất vào Crawler/data/legacy/).
 
 Ví dụ (từ thư mục gốc dự án):
-    .venv\\Scripts\\python.exe Crawler\\crawl_vietstock.py --start 2012-03-01 --end 2012-03-31 --max-articles 20
-    .venv\\Scripts\\python.exe Crawler\\crawl_vietstock.py            # 2010-01-01 .. hôm nay, chạy tiếp được
-    .venv\\Scripts\\python.exe Crawler\\crawl_vietstock.py --watch-hours 24   # xong thì mỗi ngày cập nhật bài mới
-    .venv\\Scripts\\python.exe Crawler\\crawl_vietstock.py --export-only      # chỉ xuất lại 2 file parquet
+    python Crawler/crawl_vietstock_ver2.py --phase meta --start 2010-01-01 --end 2015-12-31 --workers 4 --delay 0.5
+    python Crawler/crawl_vietstock_ver2.py --phase content --start 2010-01-01 --end 2010-12-31 --workers 4 --delay 0.5
+    python Crawler/crawl_vietstock_ver2.py --phase content --shard 1/3    # máy 1 trong 3 máy
+    python Crawler/crawl_vietstock_ver2.py --start 2024-01-01 --end 2024-01-31 --max-articles 20
 """
 
 from __future__ import annotations
@@ -27,205 +38,109 @@ import argparse
 import calendar
 import html
 import json
-import math
 import re
 import sys
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, timedelta
-from pathlib import Path
+from datetime import date
 from urllib.parse import urljoin
 
-import pandas as pd
-import requests
 from lxml import html as lxml_html
 
-BASE_URL = "https://vietstock.vn"
-LIST_ENDPOINT = f"{BASE_URL}/StartPage/ChannelContentPage"
-DOMAIN = "vietstock.vn"
-USER_AGENT = "Mozilla/5.0 (research crawler; contact: doankhangll255@gmail.com)"
+from crawl_vietstock import (
+    BASE_URL,
+    DOMAIN,
+    LIST_ENDPOINT,
+    OUTPUT_DIR,
+    PAGE_SIZE,
+    TIMEZONE_SUFFIX_PATTERN,
+    TITLE_SUFFIX_PATTERN,
+    TOTAL_ROWS_PATTERN,
+    Fetcher,
+    first_attribute,
+    iter_month_windows,
+)
+from crawl_store import SiteStore, add_common_args, run_phases
 
-PARENT_CHANNELS = {
-    144: "Chứng khoán",
-    733: "Doanh nghiệp",
-    579: "Nhận định - Phân tích",
-    5307: "Kinh tế",
-    734: "Tài chính",
+# Kênh con của "Chứng khoán" (144), "Doanh nghiệp" (733), "Nhận định - Phân tích" (579), channelID
+# lấy từ trang của từng kênh (biến channelID trong HTML). Chọn theo tỉ lệ is_equity trên bộ thử
+# 2010-2023 (filter_equity_news.py): giữ các kênh >= 60%. Nhân vật (214) không có trong bộ thử;
+# đo trên mẫu 06/2012, 06/2015, 06/2024 (30 bài, classify của filter_equity_news.py): 80% là tin
+# công ty (bổ nhiệm, HĐQT của công ty niêm yết) nên giữ. Bỏ (cùng mẫu đo): Trái phiếu (785, 57%
+# trên bộ thử - trái phiếu chính phủ, lãi suất), Phái sinh (4186), Ý kiến chuyên gia (145 - nhận
+# định của công ty chứng khoán), Câu chuyện đầu tư (3355), Nhận định thị trường (1636) / Phân tích
+# kỹ thuật (585) (tin thị trường chung), Ngân hàng (757, 27% - phần lớn quảng bá sản phẩm),
+# Kinh tế - Đầu tư (768, 27%), Bảo hiểm, Bất động sản, Vĩ mô, Thuế, Hàng hóa (<= 22%).
+# Muốn lấy thêm thì truyền --channels.
+EQUITY_CHANNELS = {
+    737: "Hoạt động kinh doanh",  # 98% equity trên bộ thử
+    739: "Giao dịch nội bộ",  # 99%
+    830: "Cổ phiếu",  # 83%
+    738: "Cổ tức",  # 99%
+    764: "Tăng vốn - M&A",  # 96%
+    741: "Niêm yết",  # 100%
+    746: "IPO - Cổ phần hóa",  # 64%
+    3358: "ETF và các quỹ",  # 95%
+    3118: "Trái phiếu doanh nghiệp",  # 81%
+    143: "Chính sách",  # 82%
+    582: "Phân tích cơ bản",  # 98%
+    4308: "Chứng quyền",  # 92%
+    214: "Nhân vật",  # 80% tin công ty trên mẫu 30 bài
 }
-PAGE_SIZE = 10
 
 OUTPUT_COLUMNS = [
     "link",
+    "article_id",
     "domain",
+    "channel_id",
     "category",
     "title",
     "description",
+    "content",
     "keywords",
     "author",
+    "source",
     "publication_date",
     "year",
-    "content",
-]
-CLEAN_COLUMNS = [
-    "source_row_id",
-    "link",
-    "publication_date",
-    "domain_norm",
-    "category",
-    "title",
-    "description",
-    "keywords_norm",
-    "content",
 ]
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-CATEGORIES_PATH = PROJECT_ROOT / "data_news" / "categories.csv"
-OUTPUT_DIR = Path(__file__).resolve().parent / "data"
-JSONL_PATH = OUTPUT_DIR / "vietstock_articles.jsonl"
-PARQUET_PATH = OUTPUT_DIR / "vietstock_dataset_news.parquet"
-CLEAN_PARQUET_PATH = OUTPUT_DIR / "vietstock_equity_news_clean_content.parquet"
+META_COLUMNS = ["link", "article_id", "channel_id", "category", "title", "description", "publication_date", "month"]
+STORE = SiteStore(OUTPUT_DIR / "vietstock", META_COLUMNS, OUTPUT_COLUMNS)
+LEGACY_PREFIX = "vietstock_equity"  # file .jsonl của bản trước: Crawler/data/vietstock_equity_*.jsonl
 
-# Các đoạn trong div#vst_detail không thuộc thân bài
-NON_BODY_CLASSES = {"pTitle", "pHead", "pAuthor", "pSource"}
-
-ARTICLE_ID_PATTERN = re.compile(r"-(\d+)\.htm$")
-TITLE_SUFFIX_PATTERN = re.compile(r"\s*\|\s*Vietstock\s*$", re.IGNORECASE)
-TOTAL_ROWS_PATTERN = re.compile(r"totalChannelRow\s*=\s*(\d+)")
-TIMEZONE_SUFFIX_PATTERN = re.compile(r"(Z|[+-]\d{2}:?\d{2})$")
-
-
-class Fetcher:
-    def __init__(self, min_interval: float, timeout: float = 30.0, retries: int = 4) -> None:
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": USER_AGENT})
-        self.min_interval = min_interval
-        self.timeout = timeout
-        self.retries = retries
-        self._lock = threading.Lock()
-        self._next_slot = 0.0
-
-    def _wait_for_slot(self) -> None:
-        with self._lock:
-            now = time.monotonic()
-            start = max(now, self._next_slot)
-            self._next_slot = start + self.min_interval
-        if start > now:
-            time.sleep(start - now)
-
-    def request(self, method: str, url: str, **kwargs) -> requests.Response | None:
-        for attempt in range(self.retries):
-            self._wait_for_slot()
-            try:
-                response = self.session.request(method, url, timeout=self.timeout, **kwargs)
-            except requests.RequestException as error:
-                print(f"  [loi mang] {url} ({error.__class__.__name__}), thu lai {attempt + 1}/{self.retries}")
-                time.sleep(2 ** attempt * 2)
-                continue
-            if response.status_code in (429, 500, 502, 503, 504):
-                print(f"  [http {response.status_code}] {url}, thu lai {attempt + 1}/{self.retries}")
-                time.sleep(2 ** attempt * 5)
-                continue
-            return response
-        return None
+# Link bài: /2026/11/<slug>-<channelID>-<articleID>.htm
+ARTICLE_URL_PATTERN = re.compile(r"-(\d+)-(\d+)\.htm$")
+# Thời gian trên trang danh sách: "30/03 18:56" (không có năm); bài mới đăng thì là "2 giờ trước"
+LIST_TIME_PATTERN = re.compile(r"^(\d{2})/(\d{2}) (\d{2}:\d{2})$")
+# Đoạn của nội dung bài, theo thứ tự trong bài; class có thể kèm class khác ("pBody right").
+# Tin thông báo (niêm yết, cổ tức...) hay viết thân bài thành danh sách <li> thay vì pBody;
+# <li> trong bảng là chú thích ảnh / file đính kèm nên bỏ.
+CONTENT_XPATH = (
+    './/p[contains(concat(" ", normalize-space(@class), " "), " pBody ")'
+    ' or contains(concat(" ", normalize-space(@class), " "), " pSubTitle ")]'
+    " | .//li[not(ancestor::table)]"
+)
+# Đoạn không phải nội dung, dùng khi bài không có pBody (lấy mọi <p> còn lại của #vst_detail)
+NON_CONTENT_CLASSES = {"pTitle", "pHead", "pAuthor", "pSource", "pPublishTimeSource", "pCaption"}
 
 
-def iter_month_windows(start: date, end: date):
-    year, month = start.year, start.month
-    while (year, month) <= (end.year, end.month):
-        first = date(year, month, 1)
-        last = date(year, month, calendar.monthrange(year, month)[1])
-        yield max(first, start), min(last, end)
-        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+def article_id(url: str) -> str:
+    match = ARTICLE_URL_PATTERN.search(url)
+    return match.group(2) if match else ""
 
 
-def parse_list_fragment(fragment: str) -> tuple[list[tuple[str, str]], int]:
-    total_match = TOTAL_ROWS_PATTERN.search(fragment)
-    total_rows = int(total_match.group(1)) if total_match else 0
-    if not fragment.strip():
-        return [], total_rows
-
-    document = lxml_html.fromstring(f"<div>{fragment}</div>")
-    items: list[tuple[str, str]] = []
-    for node in document.xpath('//div[contains(@class, "channelContent")]'):
-        hrefs = node.xpath('.//div[contains(@class, "post_img")]//a/@href')
-        if not hrefs:
-            continue
-        categories = node.xpath('.//div[contains(@class, "meta3")]/a[1]/@title')
-        items.append((urljoin(BASE_URL, hrefs[0]), categories[0].strip() if categories else ""))
-    return items, total_rows
+def clean_text(node) -> str:
+    return " ".join(node.text_content().split())
 
 
-def load_allowed_categories() -> set[str]:
-    categories = pd.read_csv(CATEGORIES_PATH, encoding="utf-8-sig")["category"]
-    return {" ".join(str(value).split()).lower() for value in categories.dropna()}
-
-
-def list_month_articles(
-    fetcher: Fetcher,
-    window_start: date,
-    window_end: date,
-    limit: int | None,
-    allowed_categories: set[str] | None,
-) -> dict[str, tuple[str, str]]:
-    found: dict[str, tuple[str, str]] = {}
-    for channel_id, channel_name in PARENT_CHANNELS.items():
-        page = 1
-        while True:
-            response = fetcher.request(
-                "POST",
-                LIST_ENDPOINT,
-                data={
-                    "channelID": channel_id,
-                    "page": page,
-                    "fromdate": window_start.isoformat(),
-                    "todate": window_end.isoformat(),
-                },
-                headers={"X-Requested-With": "XMLHttpRequest"},
-            )
-            if response is None or response.status_code != 200:
-                print(f"  [bo qua] kenh {channel_name} trang {page}: khong lay duoc danh sach")
-                break
-            items, total_rows = parse_list_fragment(response.text)
-            for url, category in items:
-                if allowed_categories is not None and " ".join(category.split()).lower() not in allowed_categories:
-                    continue
-                id_match = ARTICLE_ID_PATTERN.search(url)
-                if id_match:
-                    found.setdefault(id_match.group(1), (url, category))
-            if not items or page >= math.ceil(total_rows / PAGE_SIZE):
-                break
-            if limit is not None and len(found) >= limit:
-                break
-            page += 1
-        if limit is not None and len(found) >= limit:
-            break
-    return found
-
-
-def first_attribute(document, xpath: str) -> str:
-    values = document.xpath(xpath)
-    return html.unescape(values[0]).strip() if values else ""
-
-
-def extract_content(document) -> str:
-    """Mỗi đoạn <p> của thân bài thành 1 dòng; bảng/ảnh bỏ qua."""
-    containers = document.xpath('//div[@id="vst_detail"]')
-    if not containers:
+def first_text(node, class_name: str) -> str:
+    """Chữ của <p> đầu tiên có class `class_name` trong node ("" nếu không có)."""
+    if node is None:
         return ""
-    lines = []
-    for paragraph in containers[0].xpath("./p"):
-        if NON_BODY_CLASSES.intersection((paragraph.get("class") or "").split()):
-            continue
-        text = " ".join(paragraph.text_content().split())
-        if text:
-            lines.append(text)
-    return "\n".join(lines)
+    found = node.xpath(f'.//p[contains(concat(" ", normalize-space(@class), " "), " {class_name} ")]')
+    return clean_text(found[0]) if found else ""
 
 
-def parse_article(content: bytes, url: str, list_category: str) -> dict | None:
+def parse_article(content: bytes, url: str, list_category: str, channel_id: int) -> dict | None:
     parser = lxml_html.HTMLParser(encoding="utf-8")
     document = lxml_html.fromstring(content, parser=parser)
 
@@ -236,18 +151,24 @@ def parse_article(content: bytes, url: str, list_category: str) -> dict | None:
         return None
     publication_date = TIMEZONE_SUFFIX_PATTERN.sub("", published_raw).replace("T", " ")
 
-    title = first_attribute(document, "//title/text()")
-    if not title:
-        title = first_attribute(document, '//meta[@property="og:title"]/@content')
-    title = TITLE_SUFFIX_PATTERN.sub("", title)
+    details = document.xpath('//div[@id="vst_detail"]')
+    detail = details[0] if details else None
 
-    description = first_attribute(document, '//meta[@name="description"]/@content')
+    title = first_text(detail, "pTitle") or TITLE_SUFFIX_PATTERN.sub("", first_attribute(document, "//title/text()"))
+
+    description = first_text(detail, "pHead")
     if not description:
-        description = first_attribute(document, '//meta[@property="og:description"]/@content')
+        description = first_attribute(document, '//meta[@name="description"]/@content')
     if description == title:
         description = ""
 
-    category = list_category or first_attribute(document, '//meta[@property="article:section"]/@content')
+    paragraphs: list[str] = []
+    if detail is not None:
+        nodes = detail.xpath(CONTENT_XPATH)
+        if not nodes:
+            nodes = [p for p in detail.xpath(".//p") if not NON_CONTENT_CLASSES & set((p.get("class") or "").split())]
+        # Bài cũ có thêm 1 <p> không class ở cuối lặp lại tiêu đề
+        paragraphs = [text for text in map(clean_text, nodes) if text and text != title]
 
     tags = {}
     for anchor in document.xpath('//ul[li[contains(@class, "tag_list")]]/li/a[starts-with(@href, "/tag/")]'):
@@ -255,173 +176,159 @@ def parse_article(content: bytes, url: str, list_category: str) -> dict | None:
         if tag_name:
             tags[tag_name] = anchor.get("href")
 
-    author_nodes = document.xpath('//p[contains(@class, "pAuthor")]')
-    author = " ".join(author_nodes[0].text_content().split()) if author_nodes else ""
-
     return {
         "link": url,
+        "article_id": article_id(url),
         "domain": DOMAIN,
-        "category": category,
+        "channel_id": str(channel_id),
+        "category": list_category or EQUITY_CHANNELS.get(channel_id, ""),
         "title": title,
         "description": description,
+        "content": "\n".join(paragraphs),
         "keywords": json.dumps(tags, ensure_ascii=False) if tags else "",
-        "author": author,
+        "author": first_text(detail, "pAuthor"),
+        "source": first_text(detail, "pSource"),
         "publication_date": publication_date,
         "year": publication_date[:4],
-        "content": extract_content(document),
     }
 
 
-def fetch_article(fetcher: Fetcher, url: str, list_category: str) -> tuple[str, dict | None, str]:
+def parse_list_items(fragment: str, year: int) -> tuple[list[dict], int]:
+    """(các bài trên 1 trang danh sách, tổng số bài của khoảng ngày). `year`: năm của khoảng ngày
+    (khoảng ngày luôn nằm trong 1 tháng), vì thời gian trên danh sách không ghi năm."""
+    total_match = TOTAL_ROWS_PATTERN.search(fragment)
+    total_rows = int(total_match.group(1)) if total_match else 0
+    if not fragment.strip():
+        return [], total_rows
+
+    document = lxml_html.fromstring(f"<div>{fragment}</div>")
+    items: list[dict] = []
+    for node in document.xpath('//div[contains(@class, "channelContent")]'):
+        hrefs = node.xpath('.//div[contains(@class, "post_img")]//a/@href')
+        if not hrefs:
+            continue
+        meta = node.xpath('.//div[contains(@class, "meta3")]/a')
+        time_match = LIST_TIME_PATTERN.match(meta[1].get("title", "").strip()) if len(meta) > 1 else None
+        titles = node.xpath(".//h4/a")
+        summaries = node.xpath('.//p[contains(@class, "post-p")]')
+        items.append({
+            "link": urljoin(BASE_URL, hrefs[0]),
+            "category": meta[0].get("title", "").strip() if meta else "",
+            # Tiêu đề, sapo trên danh sách bị escape 2 lần ("&amp;nbsp;"); sapo còn bị cắt ngắn
+            "title": " ".join(html.unescape(titles[0].text_content()).split()) if titles else "",
+            "description": " ".join(html.unescape(summaries[0].text_content()).split()) if summaries else "",
+            "publication_date": f"{year}-{time_match[2]}-{time_match[1]} {time_match[3]}:00" if time_match else "",
+        })
+    return items, total_rows
+
+
+def list_channel_window(
+    fetcher: Fetcher,
+    channel_id: int,
+    window_start: date,
+    window_end: date,
+) -> tuple[list[dict], bool]:
+    """(các bài của 1 kênh trong 1 khoảng ngày, đã liệt kê hết chưa)."""
+    found: list[dict] = []
+    page = 1
+    while True:
+        response = fetcher.request(
+            "POST",
+            LIST_ENDPOINT,
+            data={
+                "channelID": channel_id,
+                "page": page,
+                "fromdate": window_start.isoformat(),
+                "todate": window_end.isoformat(),
+            },
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        if response is None or response.status_code != 200:
+            print(f"  [bo qua] kenh {channel_id} trang {page}: khong lay duoc danh sach")
+            return found, False
+        items, total_rows = parse_list_items(response.text, window_start.year)
+        found.extend(items)
+        if not items or page * PAGE_SIZE >= total_rows:
+            return found, True
+        page += 1
+
+
+def fetch_article(fetcher: Fetcher, meta: dict) -> tuple[str, dict | None, str, bool]:
+    """(link, bài, lỗi, lỗi vĩnh viễn?) - lỗi vĩnh viễn thì lần sau không thử lại."""
+    url = meta["link"]
     response = fetcher.request("GET", url)
     if response is None:
-        return url, None, "khong tai duoc"
+        return url, None, "khong tai duoc", False
+    if response.status_code in (404, 410):
+        return url, None, f"http {response.status_code}", True
     if response.status_code != 200:
-        return url, None, f"http {response.status_code}"
-    row = parse_article(response.content, url, list_category)
+        return url, None, f"http {response.status_code}", False
+    row = parse_article(response.content, url, meta["category"], int(meta["channel_id"]))
     if row is None:
-        return url, None, "khong co thoi gian dang"
-    return url, row, ""
-
-
-def load_done_links(path: Path) -> set[str]:
-    if not path.exists():
-        return set()
-    done: set[str] = set()
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if line:
-                done.add(json.loads(line)["link"])
-    return done
-
-
-def export_parquet(jsonl_path: Path, parquet_path: Path) -> pd.DataFrame:
-    rows = []
-    with jsonl_path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
-    result = pd.DataFrame(rows, columns=OUTPUT_COLUMNS).astype("string")
-    result = result.mask(result.eq("")).drop_duplicates(subset=["link"]).sort_values("publication_date", kind="mergesort")
-    result = result.reset_index(drop=True)
-    parquet_path.parent.mkdir(parents=True, exist_ok=True)
-    result.to_parquet(parquet_path, index=False)
-    return result
-
-
-def keywords_to_norm(raw: object) -> object:
-    # Giống news_clean.parse_dict_like_keywords: {"tag": "/tag/..."} -> "tag1, tag2"
-    if pd.isna(raw) or not str(raw).strip():
-        return pd.NA
-    keys = [key for key in json.loads(raw) if key]
-    return ", ".join(keys) if keys else pd.NA
-
-
-def export_clean_parquet(raw: pd.DataFrame, parquet_path: Path) -> int:
-    """Đưa bản crawl về đúng format equity_news_clean_content.parquet."""
-    from EDA_clean.EDA_raw_news import count_words_in_text, normalize_text_columns
-    from EDA_clean.clean_content import (
-        keep_content_before_interest_marker,
-        keep_content_between_dic_and_nav,
-        remove_records_by_content1,
-        remove_title_description_from_content,
-        replace_short_content_with_description,
-    )
-
-    out = normalize_text_columns(raw, ["link", "category", "title", "description", "keywords"])
-    out["publication_date"] = pd.to_datetime(out["publication_date"], errors="coerce").dt.floor("min")
-    out = out.loc[out["publication_date"].notna() & out["publication_date"].dt.year.ge(2010)]
-    out = out.loc[out["description"].apply(count_words_in_text).ge(5)]
-    out = out.loc[out["content"].notna() | out["description"].notna()].copy()
-    out["domain_norm"] = pd.Series(DOMAIN, index=out.index, dtype="string")
-    out["keywords_norm"] = out["keywords"].apply(keywords_to_norm).astype("string")
-    out["content"] = out["content"].fillna("").astype(str)
-
-    out, _ = remove_records_by_content1(out)
-    out, _ = keep_content_between_dic_and_nav(out)
-    out, _ = keep_content_before_interest_marker(out)
-    out, _ = remove_title_description_from_content(out)
-    out, _ = replace_short_content_with_description(out)
-
-    out = out.sort_values("publication_date", kind="mergesort").reset_index(drop=True)
-    out.insert(0, "source_row_id", range(len(out)))
-    out = out[CLEAN_COLUMNS]
-    out["content"] = out["content"].astype(str)
-    out.to_parquet(parquet_path, index=False)
-    return len(out)
+        return url, None, "khong co thoi gian dang", True
+    return url, row, "", False
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--start", type=date.fromisoformat, default=date(2010, 1, 1))
-    parser.add_argument("--end", type=date.fromisoformat, default=None, help="mac dinh: hom nay")
-    parser.add_argument("--max-articles", type=int, default=None, help="dung sau khi lay du N bai moi (de chay thu)")
-    parser.add_argument("--delay", type=float, default=0.5, help="khoang cach toi thieu (giay) giua 2 request")
-    parser.add_argument("--workers", type=int, default=4, help="so luong tai bai song song (van chiu --delay chung)")
-    parser.add_argument("--all-categories", action="store_true", help="tai ca bai ngoai data_news/categories.csv")
-    parser.add_argument("--export-only", action="store_true", help="khong crawl, chi xuat lai parquet tu jsonl")
-    parser.add_argument(
-        "--watch-hours",
-        type=float,
-        default=0,
-        help="sau khi crawl xong, cu moi N gio crawl lai 3 ngay gan nhat (0 = chay 1 lan roi thoat)",
-    )
+    parser.add_argument("--end", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--channels", type=int, nargs="+", default=list(EQUITY_CHANNELS), help="channelID can quet (mac dinh EQUITY_CHANNELS)")
+    add_common_args(parser)
     return parser.parse_args()
 
 
-def crawl_range(
-    fetcher: Fetcher,
-    start: date,
-    end: date,
-    done_links: set[str],
-    allowed_categories: set[str] | None,
-    workers: int,
-    max_articles: int | None,
-) -> tuple[int, list[tuple[str, str]]]:
-    new_articles = 0
-    failed: list[tuple[str, str]] = []
-    with JSONL_PATH.open("a", encoding="utf-8") as sink:
-        for window_start, window_end in iter_month_windows(start, end):
-            remaining = None if max_articles is None else max_articles - new_articles
-            if remaining is not None and remaining <= 0:
-                break
+def crawl_meta(args: argparse.Namespace, fetcher: Fetcher) -> None:
+    known = STORE.known_meta_links()
+    done_windows = STORE.done_windows()
+    print(f"[meta] {args.start} .. {args.end} | {len(args.channels)} kenh | da co {len(known)} bai, "
+          f"{len(done_windows)} (kenh, thang) xong")
 
-            listed = list_month_articles(
-                fetcher,
-                window_start,
-                window_end,
-                limit=None if remaining is None else remaining + len(done_links),
-                allowed_categories=allowed_categories,
-            )
-            todo = [(url, category) for url, category in listed.values() if url not in done_links]
-            if remaining is not None:
-                todo = todo[:remaining]
-            print(f"{window_start:%Y-%m}: liet ke {len(listed)} bai, can tai {len(todo)}")
-
-            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-                futures = [pool.submit(fetch_article, fetcher, url, category) for url, category in todo]
-                for future in as_completed(futures):
-                    url, row, error = future.result()
-                    if row is None:
-                        failed.append((url, error))
-                        continue
-                    sink.write(json.dumps(row, ensure_ascii=False) + "\n")
-                    sink.flush()
-                    done_links.add(url)
-                    new_articles += 1
-    return new_articles, failed
-
-
-def export_all() -> None:
-    if not JSONL_PATH.exists():
-        print("Chua co bai nao de xuat")
-        return
-    raw = export_parquet(JSONL_PATH, PARQUET_PATH)
-    print(f"Tong trong file: {len(raw)} bai -> {PARQUET_PATH}")
-    clean_rows = export_clean_parquet(raw, CLEAN_PARQUET_PATH)
-    print(f"Format equity_news_clean_content: {clean_rows} bai -> {CLEAN_PARQUET_PATH}")
+    writer = STORE.meta_writer()
+    new_links = 0
+    pool = ThreadPoolExecutor(max_workers=max(1, args.workers))
+    for window_start, window_end in iter_month_windows(args.start, args.end):
+        month = f"{window_start:%Y-%m}"
+        # Chỉ đánh dấu xong khi quét trọn 1 tháng đã qua (tháng hiện tại còn bài mới;
+        # --start/--end giữa tháng thì chưa đủ tháng)
+        last_day = calendar.monthrange(window_start.year, window_start.month)[1]
+        full_past_month = window_start.day == 1 and window_end.day == last_day and window_end < date.today()
+        month_links = 0
+        finished: list[dict] = []
+        # Các kênh liệt kê song song (vẫn chịu --delay chung); ghi file ở luồng chính
+        futures = {
+            pool.submit(list_channel_window, fetcher, channel_id, window_start, window_end): channel_id
+            for channel_id in args.channels
+            if (channel_id, month) not in done_windows
+        }
+        for future in as_completed(futures):
+            channel_id = futures[future]
+            items, complete = future.result()
+            for item in items:
+                if item["link"] in known:
+                    continue
+                writer.add({
+                    "link": item["link"],
+                    "article_id": article_id(item["link"]),
+                    "channel_id": channel_id,
+                    "category": item["category"] or EQUITY_CHANNELS.get(channel_id, ""),
+                    "title": item["title"],
+                    "description": item["description"],
+                    "publication_date": item["publication_date"],
+                    "month": month,
+                })
+                known.add(item["link"])
+                month_links += 1
+            if complete and full_past_month:
+                finished.append({"channel_id": channel_id, "month": month, "articles": len(items)})
+        # Ghi meta của tháng ra đĩa rồi mới đánh dấu (kênh, tháng) xong
+        writer.flush()
+        STORE.mark_windows(finished)
+        done_windows.update((row["channel_id"], month) for row in finished)
+        new_links += month_links
+        print(f"{month}: +{month_links} bai (tong {len(known)})")
+    pool.shutdown()
+    print(f"[meta] bai moi lan nay: {new_links}")
 
 
 def main() -> None:
@@ -429,34 +336,8 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
 
     args = parse_args()
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    if args.export_only:
-        export_all()
-        return
-
-    fetcher = Fetcher(min_interval=args.delay)
-    allowed_categories = None if args.all_categories else load_allowed_categories()
-    done_links = load_done_links(JSONL_PATH)
-    start = args.start
-    while True:
-        end = args.end or date.today()
-        print(f"Khoang {start} .. {end} | da co {len(done_links)} bai trong {JSONL_PATH.name}")
-        # Bi ngat (Ctrl+C) van xuat parquet tu nhung bai da tai; chay lai se tai tiep
-        try:
-            new_articles, failed = crawl_range(
-                fetcher, start, end, done_links, allowed_categories, args.workers, args.max_articles
-            )
-            print(f"\nBai moi lan nay: {new_articles} | loi/bo qua: {len(failed)}")
-            for url, error in failed[:10]:
-                print(f"  {error}: {url}")
-        finally:
-            export_all()
-
-        if args.watch_hours <= 0 or args.end is not None:
-            break
-        print(f"Cho {args.watch_hours} gio roi crawl lai bai moi...")
-        time.sleep(args.watch_hours * 3600)
-        start = date.today() - timedelta(days=3)
+    STORE.migrate_legacy(LEGACY_PREFIX)
+    run_phases(args, Fetcher(min_interval=args.delay), STORE, crawl_meta, fetch_article)
 
 
 if __name__ == "__main__":

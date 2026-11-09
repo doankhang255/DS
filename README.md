@@ -14,6 +14,8 @@ Kế hoạch và phân công: [docs/FinNews_Tracker_Ke_hoach_trien_khai.pdf](doc
 
 ```
 Crawler/                  crawl_vietstock.py - crawl danh sách + meta bài vietstock.vn
+                          crawl_baodautu.py, crawl_dantri.py, crawl_stockbiz.py,
+                          crawl_diendandoanhnghiep.py - các trang còn lại (phần chung: news_common.py)
 EDA_clean/                làm sạch dữ liệu thô -> corpus tin doanh nghiệp
 call_firm_extractor.py    luật tìm mã CK / tên công ty trong 1 bài
 run_firm_extractor.py     chạy bộ tìm công ty cho cả corpus
@@ -58,6 +60,13 @@ lưu chung của nhóm rồi đặt đúng chỗ:
 python Crawler/crawl_vietstock.py
 python Crawler/crawl_vietstock.py --watch-hours 24      # crawl xong thì mỗi ngày cập nhật bài mới
 python Crawler/crawl_vietstock.py --start 2024-01-01 --max-articles 20   # chạy thử
+
+# Các trang khác, cùng tham số (--start, --end, --max-articles, --watch-hours, --export-only)
+# -> Crawler/data/<trang>_equity_news_clean_content.parquet
+python Crawler/crawl_baodautu.py          # mục Sức khỏe doanh nghiệp
+python Crawler/crawl_dantri.py            # mục Kinh doanh, theo sitemap tháng
+python Crawler/crawl_stockbiz.py          # Doanh nghiệp, Kinh tế, Thị trường, Tài chính (có từ 9/2021)
+python Crawler/crawl_diendandoanhnghiep.py   # hiện trang trả 403 cho crawler, cần xin phép trước
 
 # Làm sạch: dataset_news -> clean_news -> equity_news -> equity_news_clean_content
 python EDA_clean/news_clean.py
