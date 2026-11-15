@@ -1,18 +1,18 @@
-"""Chạy extract_symbols_offline cho toàn bộ corpus (126.576 bài), xuất CSV theo chunk.
+"""Chạy extract_symbols_offline cho toàn bộ corpus (equity_news_clean_content.parquet), xuất CSV theo chunk.
 
 Mỗi chunk (mặc định 5.000 bài) ghi ra file tạm rồi mới đổi tên (os.replace), nên lần
 chạy bị ngắt giữa chừng không để lại file hỏng; chạy lại thì bỏ qua các chunk đã có
-(đổi extractor hay danh sách mã thì phải xoá thư mục chunks trước khi chạy lại).
-Cuối cùng kiểm tra từng chunk đủ đúng các bài của nó rồi gộp thành 2 file:
+(đổi extractor, danh sách mã hay corpus thì phải xoá thư mục chunks trước khi chạy lại: tên chunk
+theo vị trí dòng trong corpus).
+Cuối cùng kiểm tra từng chunk đủ đúng các bài của nó rồi gộp thành firm_symbols.csv: bài có ít
+nhất 1 mã, mỗi mã 1 dòng: article_id (16 ký tự đầu sha1(link), xem filter_equity_news.article_id; không
+đổi khi corpus được gộp / sắp lại, khác source_row_id), matched_by, evidence, symbol, position (tiêu đề /
+sapo / nội dung), mentions (số lần công ty được nhắc), body_mentions (số lần nhắc riêng trong phần nội
+dung, không tính tiêu đề/sapo), first_word (số chữ đứng trước lần nhắc đầu tiên, đếm từ đầu tiêu đề - cho
+luật "tên trong 25 chữ đầu" của Tetlock).
 
-- firm_symbols.csv: bài có ít nhất 1 mã. Cột giống first100_symbols_offline.csv:
-  row (= source_row_id, số thứ tự dòng trong equity_news_clean_content.parquet),
-  title, link, matched_by, evidence, symbol, position (tiêu đề / sapo / nội dung), mentions
-  (số lần công ty được nhắc); mỗi mã 1 dòng.
-- firm_unmatched.csv: bài bị loại, 1 bài 1 dòng, để người review: row, publication_date,
-  title, link, reason, evidence, description. reason = "không khớp mã nào", hoặc bài nhắc
-  tên dùng chung cho nhiều mã ("CTCP Nam Việt" = ANV/NAV) mà không ghi mã nào trong số
-  đó và cũng không có mã nào khác (evidence ghi tên và các mã).
+Bài không có mã nào: xem equity_news_articles.csv (symbols rỗng). Bài chỉ nhắc tên dùng chung cho nhiều mã
+("CTCP Nam Việt" = ANV/NAV) mà không ghi mã nào trong số đó và không có mã nào khác thì in ra khi chạy.
 
     python Firm_extractor/run_firm_extractor.py [--chunk-size 5000] [--workers 4]
 """
@@ -27,13 +27,17 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 
-from call_firm_extractor import extract_symbols_offline
+from call_firm_extractor import SHARED_NAME_EXCLUDED, extract_symbols_offline
+from filter_equity_news import article_id
 
 ROOT = Path(__file__).resolve().parent.parent
 INPUT_PATH = ROOT / "data_news" / "equity_news_clean_content.parquet"
 OUT_DIR = ROOT / "data_news" / "firm_extract"
-COLUMNS = ["row", "title", "link", "matched_by", "evidence", "symbol", "position", "mentions"]
+COLUMNS = ["article_id", "matched_by", "evidence", "symbol", "position", "mentions", "body_mentions", "first_word"]
+# Cột của corpus cần để gắn mã
+TAG_COLUMNS = ["article_id", "title", "description", "content", "publication_date"]
 
 
 def chunk_path(chunk_dir: Path, start: int, end: int) -> Path:
@@ -51,24 +55,41 @@ def read_chunk(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
 
 
-def process_chunk(articles: pd.DataFrame, path: Path) -> tuple[Path, int, int]:
+def mask_copied_content(corpus: pd.DataFrame) -> pd.DataFrame:
+    """Bài không crawl được nội dung: clean_content.py thay content bằng description và đánh dấu ở
+    content_from_description -> bỏ content khi gắn mã để sapo không bị đếm 2 lần."""
+    if "content_from_description" not in corpus:
+        return corpus
+    corpus = corpus.copy()
+    copied = corpus["content_from_description"].fillna(False).to_numpy(dtype=bool)
+    corpus.loc[copied, "content"] = None
+    return corpus
+
+
+def tag_articles(articles: pd.DataFrame) -> pd.DataFrame:
+    """Gắn mã cho từng bài (cột TAG_COLUMNS) -> các dòng COLUMNS; bài không có mã: 1 dòng chỉ có article_id."""
     records = []
-    for row, title, description, content, link in articles.itertuples(name=None):
-        found = extract_symbols_offline(title, description, content)
+    for key, title, description, content, publication_date in articles[TAG_COLUMNS].itertuples(index=False, name=None):
+        found = extract_symbols_offline(title, description, content, publication_date)
         if not found:
-            records.append({"row": row, "title": title, "link": link})
+            records.append({"article_id": key})
         for item in found:
-            records.append({"row": row, "title": title, "link": link, **item})
+            records.append({"article_id": key, **item})
     df = pd.DataFrame(records, columns=COLUMNS)
-    df["mentions"] = df["mentions"].astype("Int64")  # bài không có mã để trống, không thành "6.0"
+    for column in ("mentions", "body_mentions", "first_word"):  # bài không có mã để trống, không thành "6.0"
+        df[column] = df[column].astype("Int64")
+    return df
+
+
+def process_chunk(articles: pd.DataFrame, path: Path) -> tuple[Path, int, int]:
+    df = tag_articles(articles)
     write_csv_atomic(df, path)
-    return path, len(articles), len(records)
+    return path, len(articles), len(df)
 
 
-def check_chunk(path: Path, start: int, end: int) -> pd.DataFrame:
+def check_chunk(path: Path, expected_ids: pd.Series) -> pd.DataFrame:
     df = read_chunk(path)
-    rows = set(df["row"].astype(int))
-    if list(df.columns) != COLUMNS or rows != set(range(start, end)):
+    if list(df.columns) != COLUMNS or set(df["article_id"]) != set(expected_ids):
         raise ValueError(f"{path.name}: thiếu/thừa bài hoặc sai cột - xoá file này rồi chạy lại")
     return df
 
@@ -85,8 +106,12 @@ def main() -> None:
     chunk_dir = args.out_dir / "chunks"
     chunk_dir.mkdir(parents=True, exist_ok=True)
 
-    corpus = pd.read_parquet(INPUT_PATH, columns=["title", "description", "content", "link"])
-    corpus = corpus.reset_index(drop=True)
+    columns = ["link", "title", "description", "content", "publication_date"]
+    if "content_from_description" in pq.read_schema(INPUT_PATH).names:
+        columns.append("content_from_description")
+    corpus = pd.read_parquet(INPUT_PATH, columns=columns)
+    corpus.insert(0, "article_id", corpus["link"].map(article_id))
+    corpus = mask_copied_content(corpus).reset_index(drop=True)
     if args.limit:
         corpus = corpus.head(args.limit)
     n = len(corpus)
@@ -96,38 +121,32 @@ def main() -> None:
 
     started = time.perf_counter()
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = [pool.submit(process_chunk, corpus.iloc[s:e], chunk_path(chunk_dir, s, e)) for s, e in todo]
+        futures = [
+            pool.submit(process_chunk, corpus.iloc[s:e][TAG_COLUMNS], chunk_path(chunk_dir, s, e)) for s, e in todo
+        ]
         for done, future in enumerate(as_completed(futures), 1):
             path, n_articles, n_rows = future.result()
             print(f"[{done}/{len(todo)}] {path.name}: {n_articles:,} bài -> {n_rows:,} dòng "
                   f"({time.perf_counter() - started:.0f}s)", flush=True)
 
-    merged = pd.concat([check_chunk(chunk_path(chunk_dir, s, e), s, e) for s, e in bounds], ignore_index=True)
+    merged = pd.concat(
+        [check_chunk(chunk_path(chunk_dir, s, e), corpus["article_id"].iloc[s:e]) for s, e in bounds],
+        ignore_index=True,
+    )
     has_symbol = merged["symbol"].ne("")
     matched = merged[has_symbol]
     write_csv_atomic(matched, args.out_dir / "firm_symbols.csv")
 
-    excluded = merged[~has_symbol]
-    unmatched_rows = excluded["row"].astype(int)
-    details = pd.read_parquet(INPUT_PATH, columns=["publication_date", "description"]).reset_index(drop=True)
-    unmatched = pd.DataFrame({
-        "row": unmatched_rows.to_numpy(),
-        "publication_date": details["publication_date"].iloc[unmatched_rows].to_numpy(),
-        "title": excluded["title"].to_numpy(),
-        "link": excluded["link"].to_numpy(),
-        "reason": excluded["matched_by"].replace("", "không khớp mã nào").to_numpy(),
-        "evidence": excluded["evidence"].to_numpy(),
-        "description": details["description"].iloc[unmatched_rows].to_numpy(),
-    })
-    write_csv_atomic(unmatched, args.out_dir / "firm_unmatched.csv")
-
-    n_articles = merged["row"].nunique()
+    n_articles = merged["article_id"].nunique()
     print(f"\nĐã gộp {len(bounds)} chunk vào {args.out_dir}")
-    print(f"firm_symbols.csv: {matched['row'].nunique():,}/{n_articles:,} bài có ít nhất 1 mã, "
+    print(f"firm_symbols.csv: {matched['article_id'].nunique():,}/{n_articles:,} bài có ít nhất 1 mã, "
           f"{len(matched):,} cặp bài-mã")
     print(matched["matched_by"].value_counts().to_string())
-    print(f"firm_unmatched.csv: {len(unmatched):,} bài bị loại ({len(unmatched) / n_articles:.1%})")
-    print(unmatched["reason"].value_counts().to_string())
+    shared = merged[merged["matched_by"] == SHARED_NAME_EXCLUDED]
+    print(f"{n_articles - matched['article_id'].nunique():,} bài không có mã; {len(shared)} bài trong số đó chỉ nhắc tên "
+          "dùng chung nhiều mã:")
+    for key, evidence in zip(shared["article_id"], shared["evidence"]):
+        print(f"  {key}: {evidence}")
 
 
 if __name__ == "__main__":

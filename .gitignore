@@ -7,7 +7,9 @@ __pycache__/
 .venv/
 
 # Bảng tra cứu nhỏ mà code cần để chạy -> vẫn đưa vào git
-!data_news/categories.csv
-!data_news/domain_norm.csv
+# !data_news/categories.csv
+# !data_news/domain_norm.csv
 !data_news/vn_stock_symbols.csv
+# !data_news/name_history.csv
+# !data_news/subsidiary_names.csv
 *.txt

@@ -1,6 +1,8 @@
 from __future__ import annotations
+from collections import Counter
 from pathlib import Path
 import re
+import unicodedata
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +18,63 @@ RELATED_CONTENT_MARKER = (
     "Xem đáp án tại đây",
     "Xem thêm tại đây",
 )
+# Câu mẫu của trang, không phải nội dung bài: thông báo bình luận của diendandoanhnghiep (bài không
+# crawl được nội dung thì chỉ còn 2 câu này).
+BOILERPLATE_SENTENCES = (
+    "Bình luận của bạn đã được gửi và sẽ hiển thị sau khi được duyệt bởi ban biên tập.",
+    "Ban biên tập giữ quyền biên tập nội dung bình luận để phù hợp với qui định nội dung của Báo.",
+)
+# Dòng bỏ ở mọi vị trí: khung bảng "Top cổ phiếu đáng chú ý" (bảng mã không crawl được: "2 phiên",
+# "Giao dịch nhiều trong 5 phiên gần nhất", "* Danh sách các mã tăng, giảm..."), dấu "Bài cập nhật",
+# dòng tác giả kèm giờ đăng của diendandoanhnghiep ("Tiến Thành•13/08/2021 14:49").
+BOILERPLATE_LINE = re.compile(
+    r"(?i)(?:\d\s*phiên:?\s*)+|giao dịch nhiều(?::| trong \d+ phiên gần nhất)?|\* danh sách các mã tăng, giảm giá nhiều nhất.*"
+    r"|\* dữ liệu sàn \w+ tính đến phiên giao dịch.*|top cổ phiếu đáng chú ý.*|\[?bài cập nhật\]?"
+    r"|.{2,40}•\s*\d{1,2}/\d{1,2}/\d{4}.*"
+)
+# Khối quảng cáo khóa học cuối bài nhận định thị trường của Vietstock: bỏ từ dấu này tới hết bài.
+AD_BLOCK_MARKERS = ("THÔNG TIN CHI TIẾT VỀ KHÓA HỌC", "MỌI THÔNG TIN CHI TIẾT LIÊN HỆ", "Hotline:")
+# Dòng tên tác giả / nguồn ("Minh An", "FILI", "HOSE", "infonet", "Như Ý (Vietstock)", "Viết Vinh
+# tổng hợp"): dòng ngắn (<= SIGNATURE_MAX_WORDS chữ, không phân biệt hoa thường) là dòng cuối của
+# >= SIGNATURE_MIN_DOCS bài trong kho, hoặc là dòng ngay trước 1 dòng như thế ở cuối >= SIGNATURE_MIN_DOCS
+# bài ("Giang Thanh" trước "đầu tư chứng khoán"), hoặc có đuôi "(Vietstock)" / "tổng hợp" / "(Theo ...)".
+# Bỏ ở mọi vị trí, vì bài điểm tin ghép nhiều tin mà tin nào cũng kèm tên tác giả. Tên tác giả để
+# lại thì bộ tách công ty có thể khớp nhầm ("Phú Long", "Trần Anh").
+SIGNATURE_MAX_WORDS = 6
+SIGNATURE_MIN_DOCS = 20
+SIGNATURE_PATTERN = re.compile(r"^.{2,40}?(?:\((?:Vietstock|[Tt]ổng hợp|Theo [^)]{2,40})\)|\s[Tt]ổng hợp)$")
+# Sau khi bỏ các dòng trên, content < SHORT_CONTENT_WORDS chữ là bài không crawl được nội dung (chỉ
+# còn sót tên tác giả, khung bảng) -> thay bằng description. Đo trên kho: từ 10 chữ trở lên là nội
+# dung thật dù ngắn ("Việc góp vốn trên là hình thức cấn trừ các khoản công nợ..."), ngưỡng cũ 30
+# chữ thay mất cả những bài này.
+SHORT_CONTENT_WORDS = 10
+# Chữ tiếng Việt có dấu lưu được 2 cách: dựng sẵn (NFC, "ế" là 1 ký tự) và tổ hợp (NFD, "e" + dấu
+# mũ + dấu sắc). Nhìn giống nhau nhưng so chuỗi / regex không khớp chéo: ~5.000 tiêu đề và ~3.800
+# sapo của kho là NFD, nên "Đọc gì trước giờ giao dịch" (luật bài điểm tin) hay "chứng khoán" (ngữ
+# cảnh mã) không khớp, tiêu đề NFD cũng không bị cắt khỏi đầu content. Đưa cả 3 cột về NFC trước
+# mọi luật; tiêu đề / sapo (không có xuống dòng) gộp khoảng trắng liền nhau thành 1 ("Đọc  gì").
+TEXT_COLUMNS = ("title", "description", "content")
+SINGLE_LINE_COLUMNS = ("title", "description")
+
+
+def normalize_text(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Đưa title / description / content về Unicode NFC; title, description gộp khoảng trắng."""
+    out = df.copy()
+    changed = pd.Series(False, index=out.index)
+    for column in TEXT_COLUMNS:
+        def normalize(raw: object) -> object:
+            if pd.isna(raw):
+                return raw
+            text = unicodedata.normalize("NFC", str(raw))
+            if column in SINGLE_LINE_COLUMNS:
+                text = re.sub(r"\s+", " ", text).strip()
+            return text
+
+        normalized = out[column].map(normalize)
+        changed |= normalized.astype("string").fillna("") != out[column].astype("string").fillna("")
+        out[column] = normalized
+    print("Rows changed by Unicode NFC / whitespace normalization:", int(changed.sum()))
+    return out, int(changed.sum())
 
 
 def remove_records_by_content1(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
@@ -160,10 +219,52 @@ def keep_content_before_interest_marker(df: pd.DataFrame) -> tuple[pd.DataFrame,
     return out, changed_rows
 
 
+def _normalize_line(line: str) -> str:
+    return re.sub(r"\s+", " ", line).strip()
+
+
+def remove_boilerplate_lines(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Bỏ câu mẫu, khung bảng, quảng cáo khóa học và dòng tên tác giả / nguồn khỏi content."""
+    all_lines = [[_normalize_line(line).casefold() for line in str(raw).split("\n") if line.strip()]
+                 for raw in df["content"].dropna()]
+    short = lambda line: len(line.split()) <= SIGNATURE_MAX_WORDS
+    last_lines = Counter(lines[-1] for lines in all_lines if lines)
+    signatures = {line for line, n in last_lines.items() if n >= SIGNATURE_MIN_DOCS and short(line)}
+    before_last = Counter(lines[-2] for lines in all_lines if len(lines) > 1 and lines[-1] in signatures)
+    signatures |= {line for line, n in before_last.items() if n >= SIGNATURE_MIN_DOCS and short(line)}
+
+    def is_junk(line: str) -> bool:
+        return (BOILERPLATE_LINE.fullmatch(line) is not None or line.casefold() in signatures
+                or (short(line) and SIGNATURE_PATTERN.match(line) is not None))
+
+    def clean(raw: object) -> tuple[object, bool]:
+        if pd.isna(raw):
+            return raw, False
+        text = str(raw)
+        for sentence in BOILERPLATE_SENTENCES:
+            text = text.replace(sentence, "")
+        ad_indexes = [i for marker in AD_BLOCK_MARKERS if (i := text.find(marker)) != -1]
+        if ad_indexes:
+            text = text[: min(ad_indexes)]
+        text = re.sub(r"(?i)^\s*\[?bài cập nhật\]?\s*", "", text)
+        kept =[line for line in text.split("\n") if not is_junk(_normalize_line(line))]
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+        return text, text != str(raw).strip()
+
+    out = df.copy()
+    cleaned = [clean(value) for value in out["content"]]
+    out["content"] = [value for value, _ in cleaned]
+    changed_rows = sum(changed for _, changed in cleaned)
+    print(f"Rows cleaned by boilerplate / signature lines ({len(signatures)} signature lines):", changed_rows)
+    return out, changed_rows
+
+
 def replace_short_content_with_description(
     df: pd.DataFrame,
-    min_word_count: int = 30,
+    min_word_count: int = SHORT_CONTENT_WORDS,
 ) -> tuple[pd.DataFrame, int]:
+    """content < min_word_count chữ (bài không crawl được nội dung) -> description, đánh dấu ở cột
+    content_from_description để bước sau không đếm sapo 2 lần."""
     required_columns = {"content", "description"}
     missing_columns = required_columns.difference(df.columns)
     if missing_columns:
@@ -203,8 +304,12 @@ def replace_short_content_with_description(
         "description",
     ].apply(clean_description)
 
+    # Kể cả bài đã được thay từ lần làm sạch trước (content trùng y description)
+    same_as_description = out["content"].fillna("").str.strip() == out["description"].fillna("").str.strip()
+    out["content_from_description"] = short_content_mask | same_as_description
+
     replaced_rows = int(short_content_mask.sum())
-    print("Rows replaced with description because content < 30 words:", replaced_rows)
+    print(f"Rows replaced with description because content < {min_word_count} words:", replaced_rows)
     return out, replaced_rows
 
 
@@ -212,10 +317,12 @@ def main() -> None:
     equity_news_df = pd.read_parquet(INPUT_PATH)
     print("Input rows:", len(equity_news_df))
 
+    equity_news_df, normalized_rows = normalize_text(equity_news_df)
     content_clean_df, removed_by_content_rows = remove_records_by_content1(equity_news_df)
     content_clean_df, cleaned_range_rows = keep_content_between_dic_and_nav(content_clean_df)
     content_clean_df, cleaned_related_marker_rows = keep_content_before_interest_marker(content_clean_df)
     content_clean_df, cleaned_title_description_rows = remove_title_description_from_content(content_clean_df)
+    content_clean_df, cleaned_boilerplate_rows = remove_boilerplate_lines(content_clean_df)
     content_clean_df, replaced_short_content_rows = replace_short_content_with_description(content_clean_df)
 
     # Sắp theo ngày đăng (trùng giờ thì giữ thứ tự gốc); source_row_id = số thứ tự dòng sau khi
@@ -227,11 +334,13 @@ def main() -> None:
     content_clean_df.to_parquet(OUTPUT_PATH, index=False)
 
     print("Output path:", OUTPUT_PATH)
+    print("Rows changed by Unicode NFC / whitespace normalization:", normalized_rows)
     print("Rows removed by content filter:", removed_by_content_rows)
     print("Rows cleaned by DIC/Nav content range:", cleaned_range_rows)
     print("Rows cleaned by related-content marker:", cleaned_related_marker_rows)
     print("Rows cleaned by title/description removal:", cleaned_title_description_rows)
-    print("Rows replaced with description because content < 30 words:", replaced_short_content_rows)
+    print("Rows cleaned by boilerplate / signature lines:", cleaned_boilerplate_rows)
+    print(f"Rows replaced with description because content < {SHORT_CONTENT_WORDS} words:", replaced_short_content_rows)
     print("Content clean rows:", len(content_clean_df))
 
 

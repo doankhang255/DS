@@ -2,9 +2,11 @@
 
 Cấu trúc file:
   PHẦN 0 - Danh sách mã và tên công ty (đọc vn_stock_symbols.csv, nhóm cùng công ty)
-  PHẦN 1 - Luật cho MÃ chứng khoán viết trong bài       -> find_symbols_in_text
-  PHẦN 2 - Luật cho TÊN công ty viết trong bài           -> find_names_in_text
-  PHẦN 3 - Kết hợp mã và tên thành kết quả của 1 bài     -> extract_symbols_offline
+  PHẦN 1 - Luật cho MÃ chứng khoán viết trong bài       -> find_symbol_spans (kèm vị trí ký tự)
+  PHẦN 2 - Luật cho TÊN công ty viết trong bài           -> _match_name_spans, find_short_name_spans
+  PHẦN 3 - Ghép mã và tên theo vị trí thành kết quả 1 bài -> extract_symbols_offline
+Bài được đọc 1 lần; 2 kênh mã / tên cùng trả vị trí ký tự, PHẦN 3 gỡ chỗ chồng nhau (mã nằm trong tên)
+và đếm "Tên (HOSE: MÃ)" là 1 lần nhắc.
 """
 import re
 import unicodedata
@@ -35,8 +37,8 @@ COMPANY_GROUP_OF = {symbol: group for group in SAME_COMPANY_GROUPS for symbol in
 
 def read_symbol_names() -> pd.DataFrame:
     """vn_stock_symbols.csv, mỗi tên 1 dòng: tên chính thức (organ_name) và tên cũ trước khi đổi
-    tên (old_names, tìm từ kho tin - xem review_old_names.csv); mỗi cột có thể nhiều tên, cách
-    nhau " | "."""
+    tên (old_names, tìm từ kho tin; nguồn và ngày đổi tên của từng tên ở name_history.csv); mỗi cột có
+    thể nhiều tên, cách nhau " | "."""
     raw = pd.read_csv(SYMBOLS_PATH, encoding="utf-8-sig", dtype=str, keep_default_na=False)
     names = raw["organ_name"] + "|" + raw["old_names"]
     sym = raw.assign(organ_name=names.str.split("|")).explode("organ_name")
@@ -105,6 +107,40 @@ def sector_symbols(sector: str) -> frozenset:
     return frozenset(sym.loc[sym["organ_name"].map(normalize_name).str.contains(rf"\b{sector}\b"), "symbol"])
 
 
+# Hiệu lực theo ngày (các dòng loai = "luật ngày - mã" / "luật ngày - tên" trong name_history.csv):
+# mã / tên chỉ thuộc công ty trong khoảng [tu, den] - mã được cấp lại cho công ty khác, tên đổi chủ.
+# Ngoài khoảng thì là công ty ở cột truoc / sau (trống: bỏ). Ví dụ: trước 2017 mã MSC là Chứng khoán
+# Mê Kông (nay HFT), sau 2020 MSC đã huỷ niêm yết; trước 2022 "Camimex" là Camimex Group (CMX), không
+# phải CTCP Camimex (CMM). Khoảng ngày lấy từ kho tin (các chỗ báo viết "Tên (MÃ)" kèm ngày đăng).
+# "luật ngày - mã" áp cho mã viết trong bài, "luật ngày - tên" cho tên công ty / thương hiệu khớp ra
+# mã đó. Các dòng khác của name_history.csv (tên cũ / tên hiện tại kèm ngày đổi tên) chỉ để tra cứu:
+# tên cũ của 1 công ty dù ở thời điểm nào vẫn là công ty đó, không có tên nào thuộc 2 mã.
+NAME_HISTORY_PATH = SYMBOLS_PATH.parent / "name_history.csv"
+PERIOD_PREFIX = "luật ngày - "
+
+
+@lru_cache(maxsize=1)
+def load_periods() -> dict[tuple[str, str], tuple]:
+    """(mã, "mã" / "tên") -> (từ ngày, đến ngày, mã trước khoảng, mã sau khoảng)."""
+    raw = pd.read_csv(NAME_HISTORY_PATH, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    raw = raw[raw["loai"].str.startswith(PERIOD_PREFIX)]
+    day = lambda s: pd.Timestamp(s) if s else None
+    return {(r.symbol, r.loai[len(PERIOD_PREFIX):]): (day(r.tu), day(r.den), r.truoc, r.sau) for r in raw.itertuples()}
+
+
+def dated_symbol(symbol: str, kind: str, date) -> str | None:
+    """Mã đúng của 1 lần khớp (kind "mã" / "tên") theo ngày đăng bài; None = bỏ lần khớp này."""
+    rule = load_periods().get((symbol, kind))
+    if rule is None or date is None:
+        return symbol
+    start, end, before, after = rule
+    if start is not None and date < start:
+        return before or None
+    if end is not None and date > end + pd.Timedelta(days=1):
+        return after or None
+    return symbol
+
+
 # ===========================================================================
 # PHẦN 1 - LUẬT CHO MÃ CHỨNG KHOÁN VIẾT TRONG BÀI
 # ===========================================================================
@@ -120,9 +156,8 @@ def sector_symbols(sector: str) -> frozenset:
 # mã có tỉ lệ cao hơn chỉ đưa vào khi đã xem ngữ cảnh và phần đứng trơn chủ yếu là nghĩa khác.
 # Không đưa vào mã đứng trơn vẫn đúng là công ty đó (kể cả khi công ty chưa niêm yết trong
 # giai đoạn của kho tin).
-# TODO (03/11/2026, kiểm tra kênh vietstock): còn nhận nhầm 2 mã, cần xem ngữ cảnh rồi thêm vào đây:
-# - SMA: bài phân tích kỹ thuật, "SMA" là đường trung bình động (simple moving average).
-# - LAI: bài "Chứng khoán phái sinh ngày ...".
+# Đã xem ngữ cảnh: SMA (đường trung bình động "SMA 50", "SMA(20)" trong bài phân tích kỹ thuật),
+# LAI (chữ viết hoa "TƯƠNG LAI", "CAT LAI PORT").
 AMBIGUOUS_SYMBOLS = {
     "AVG", "BCA", "BCR", "BIG", "BOT", "BSC", "BSL", "BWA", "CAR", "CCP", "CDH", "CEO",
     "CGV", "CHC", "CIP", "CMC", "CNC", "CNN", "CPH", "CPI", "CSI", "DAS", "DCF", "DCG",
@@ -130,7 +165,7 @@ AMBIGUOUS_SYMBOLS = {
     "HSV", "ICT", "MDF", "MEF", "MTA", "MTV", "NAV", "NDT", "NJC", "NO1", "PLE", "QNP",
     "SBG", "SCG", "SGI", "SPC", "SPV", "THM", "TIN", "TPS", "TTC", "USD", "VDB", "VEC",
     "VFS", "VNX", "VPA", "VPS", "VRG", "VTM", "ALC", "ANI", "AUM", "BQP", "HPA", "SCA",
-    "TCX", "TEC", "UPS", "BTC", "SBV", "SSC", "TCT", "TOP", "IFC",
+    "TCX", "TEC", "UPS", "BTC", "SBV", "SSC", "TCT", "TOP", "IFC", "SMA", "LAI",
 }
 
 # Mã dễ nhầm theo bài: mã trùng mã/viết tắt của một tổ chức khác, nhưng ngoài các bài nói về tổ
@@ -143,6 +178,11 @@ AMBIGUOUS_IN_ARTICLE = {
     "VNI": re.compile(r"(?i)vinaland|vinacapital"),
     "BCG": re.compile(r"(?i)boston consulting|tư vấn boston"),
     "MSB": re.compile(r"Masan Beverage"),
+    # Mã chứng khoán của công ty khác dùng cùng chữ, xem luật ngày trong name_history.csv: VinCommerce viết tắt VCM,
+    # Chứng khoán Mê Kông (MSC tới 2017), Chứng khoán An Bình (mã thành viên ABS)
+    "VCM": re.compile(r"(?i)vincommerce|wincommerce|vinmart"),
+    "MSC": re.compile(r"(?i)mê kông|mekong"),
+    "ABS": re.compile(r"(?i)an bình"),
 }
 
 # Luật 1.2 - Mã đứng trơn: 3 ký tự viết hoa có trong danh sách mã, không dính chữ/dấu chấm hai
@@ -177,11 +217,13 @@ NOT_SYMBOL_CONTEXTS = [
     (re.compile(r"(?:(?<!\S)\d+/\S*|(?<![\w-])(?:TT|TTLT|QĐ|NĐ|NQ|CT|CV|TB)-)\Z"), None, None),
     # Học vị: "PGS.TS", "PGS. TS", "PGS-TS", "PGS.TSKH" là Phó giáo sư.
     (None, re.compile(r"\s*[.\-–]?\s*TS(?:KH)?\b"), None),
-    # Tên công ty con viết hoa chứa mã công ty mẹ: "PV GAS D" (PGD), "PV GAS SOUTH" (PGS)
-    (None, re.compile(r"\s+(?:D|SOUTH)\b"), {"GAS"}),
-    # Quỹ ETF trên sàn Mỹ trùng mã Vinamilk: "VNM ETF", "Market Vectors Vietnam ETF (VNM)"
+    # Quỹ ETF trên sàn Mỹ trùng mã Vinamilk: "VNM ETF", "Market Vectors Vietnam ETF (VNM)". AMBIGUOUS_IN_ARTICLE
+    # chỉ bắt VNM cần bằng chứng; bài có cả Vinamilk thì 2 dòng này giữ cho "VNM ETF" không bị đếm là
+    # lần nhắc Vinamilk.
     (None, re.compile(r"\s+ETF\b"), {"VNM"}),
     (re.compile(r"ETF\s*\(\s*\Z"), None, {"VNM"}),
+    # Không cần dòng riêng cho "PV GAS D" / "PV Gas South" (PGD / PGS, chứa mã GAS): luật 1.6 đã chặn qua
+    # thương hiệu.
 ]
 
 
@@ -193,13 +235,36 @@ def not_a_symbol(token: str, before: str, after: str) -> bool:
                for before_pattern, after_pattern, only in NOT_SYMBOL_CONTEXTS)
 
 
-def find_symbols_in_text(text: str) -> list[tuple[str, str, str]]:
-    """Mã chứng khoán viết trực tiếp trong bài -> [(mã, đoạn văn bản khớp, kiểu)].
+# Luật 1.5 - Mã / thương hiệu + chữ loại hình công ty con, quỹ: tên của công ty con hay quỹ (chưa
+# niêm yết) mang mã hoặc thương hiệu công ty mẹ, không phải công ty mẹ: "FPT Capital", "PAN Farm",
+# "SHB Finance", "FLC Land", "PVI AM", "VietinBank Capital", "PVFC Capital", "Bảo Việt Life". Chữ
+# phải đứng liền sau (chỉ cách khoảng trắng). "Securities" sau mã / thương hiệu của chính một công
+# ty chứng khoán vẫn là công ty đó ("SSI Securities"). Thương hiệu đã có cả cụm trong brand_name thì
+# khớp dài nhất trước, không bị luật này: "TTC Land" (SCR), "Cen Land" (CRE), "EVN Finance" (EVF).
+SUBSIDIARY_SUFFIX = re.compile(
+    r"[ \t\xa0]+((?i:capital|securities|finance|credit|fund|leasing|life|farm|land|asset\s+management)|AMC?)\b")
+SUBSIDIARY_SUFFIX_WORDS = {"capital", "securities", "finance", "credit", "fund", "leasing", "life", "farm", "land",
+                           "asset", "am", "amc"}
+
+
+def subsidiary_suffix(symbols, after: str) -> bool:
+    """Luật 1.5 cho mã: chữ ngay sau mã là chữ loại hình công ty con / quỹ."""
+    m = SUBSIDIARY_SUFFIX.match(after)
+    return m is not None and not (m.group(1).lower() == "securities" and set(symbols) <= securities_symbols())
+
+
+def _inside(start: int, end: int, spans) -> bool:
+    return any(a <= start and end <= b for a, b in spans)
+
+
+def find_symbol_spans(text: str) -> list[tuple[int, int, str, str, str]]:
+    """Kênh mã (luật 1.1-1.5) kèm vị trí ký tự: [(đầu, cuối, mã, đoạn văn bản khớp, kiểu)].
 
     Kiểu: "sàn" / "chứng khoán" (luật 1.3, "HOSE: CEO", "Chứng khoán VFS"), "trơn" (luật 1.2,
     mã đứng một mình), "mơ hồ" (mã trong AMBIGUOUS_SYMBOLS, hoặc AMBIGUOUS_IN_ARTICLE khi bài có
     cụm chữ tương ứng, đứng một mình - extract_symbols_offline chỉ nhận khi bài có mã đó kiểu
     "sàn"/"chứng khoán" hoặc có tên công ty của mã).
+    Chưa bỏ mã nằm trong tên - việc gỡ chồng nhau giữa mã và tên làm ở extract_symbols_offline.
     """
     symbols = load_symbols()[0]
     ambiguous = AMBIGUOUS_SYMBOLS | {s for s, pattern in AMBIGUOUS_IN_ARTICLE.items() if pattern.search(text)}
@@ -210,18 +275,18 @@ def find_symbols_in_text(text: str) -> list[tuple[str, str, str]]:
             continue
         before = text[max(0, m.start() - CONTEXT_CHARS):m.start()]
         after = text[m.end():m.end() + CONTEXT_CHARS]
-        if not_a_symbol(token, before, after):
+        if not_a_symbol(token, before, after) or subsidiary_suffix({token}, after):
             continue
         exchange = EXCHANGE_BEFORE.search(before)
         if exchange:
-            found.append((token, exchange.group(0) + token, "sàn"))
+            found.append((m.start(), m.end(), token, exchange.group(0) + token, "sàn"))
             continue
         securities = SECURITIES_BEFORE.search(before)
         if securities:
             if token in securities_symbols():
-                found.append((token, securities.group(0).strip() + " " + token, "chứng khoán"))
+                found.append((m.start(), m.end(), token, securities.group(0).strip() + " " + token, "chứng khoán"))
             continue
-        found.append((token, token, "mơ hồ" if token in ambiguous else "trơn"))
+        found.append((m.start(), m.end(), token, token, "mơ hồ" if token in ambiguous else "trơn"))
     return found
 
 
@@ -325,6 +390,10 @@ class WordInfo(NamedTuple):
     code: bool  # chữ gốc là mã CK
     inner: bool  # chữ thứ 2 trở đi của 1 chữ gốc được viết ra nhiều chữ ("TPHCM", "CTCP")
     paren: bool = False  # có dấu "(" giữa chữ trước và chữ này
+    glued: bool = False  # dính chữ trước qua dấu câu, không có khoảng trắng: "5.05", "14.6"
+    start: int = -1  # vị trí ký tự của chữ gốc trong bài (đã NFC) - để ghép với kênh mã (PHẦN 3)
+    end: int = -1
+    newline: bool = False  # giữa chữ trước và chữ này có xuống dòng (sang câu / phần khác của bài)
 
     @property
     def continues_name(self) -> bool:
@@ -333,26 +402,35 @@ class WordInfo(NamedTuple):
 
 
 def name_words(text: str) -> tuple[list[str], list[WordInfo]]:
-    """(các chữ của bài sau chuẩn hoá - giống normalize_name(text).split(), WordInfo từng chữ)."""
-    s = unicodedata.normalize("NFC", text).replace("&", " và ")
+    """(các chữ của bài sau chuẩn hoá - giống normalize_name(text).split(), WordInfo từng chữ).
+
+    WordInfo.start / end là vị trí ký tự của chữ gốc trong unicodedata.normalize("NFC", text). "&" là
+    chữ "và" (như normalize_name), "A&B" vẫn tính là liền nhau.
+    """
+    s = unicodedata.normalize("NFC", text)
     codes = load_symbols()[0]
-    words, info, prev_end = [], [], None
-    for m in re.finditer(r"\w+", s):
+    words, info, prev_end, prev_raw = [], [], None, ""
+    for m in re.finditer(r"\w+|&", s):
         raw = m.group(0)
         gap = s[prev_end:m.start()] if prev_end is not None else ""
-        joined = prev_end is not None and NAME_SPACE.fullmatch(gap) is not None
-        prev_end = m.end()
-        low = TONE_PLACEMENT_RE.sub(lambda t: TONE_PLACEMENT[t.group(0)], raw.lower())
+        joined = prev_end is not None and (NAME_SPACE.fullmatch(gap) is not None
+                                          or (gap == "" and "&" in (raw, prev_raw)))
+        glued = prev_end is not None and gap != "" and not any(ch.isspace() for ch in gap)
+        newline = "\n" in gap
+        prev_end, prev_raw = m.end(), raw
+        low = "và" if raw == "&" else TONE_PLACEMENT_RE.sub(lambda t: TONE_PLACEMENT[t.group(0)], raw.lower())
         for k, word in enumerate(BUSINESS_ABBREVIATIONS.get(low, low).split()):
             words.append(word)
-            info.append(WordInfo(raw[0].isupper(), joined or k > 0, raw in codes, k > 0, "(" in gap and k == 0))
+            info.append(WordInfo(raw[0].isupper(), joined or k > 0, raw in codes, k > 0, "(" in gap and k == 0,
+                                 glued and k == 0, m.start(), m.end(), newline and k == 0))
     for alternatives, short in LEGAL_ALIAS_SEQUENCES:  # như re.sub từng mẫu, trái sang phải
         out_words, out_info, i = [], [], 0
         while i < len(words):
             alt = next((a for a in alternatives if tuple(words[i:i + len(a)]) == a), None)
             if alt:
+                head = info[i]._replace(end=info[i + len(alt) - 1].end)  # chữ gộp: từ chữ đầu tới chữ cuối
                 out_words += short
-                out_info += [info[i]] + [info[i]._replace(joined=True, inner=True, paren=False)] * (len(short) - 1)
+                out_info += [head] + [head._replace(joined=True, inner=True, paren=False, newline=False)] * (len(short) - 1)
                 i += len(alt)
             else:
                 out_words.append(words[i])
@@ -426,6 +504,104 @@ SECURITIES_SHORT_NAME_BLOCKED_AFTER = {"dịch", "ký", "ban", "trường", "sà
 # thương hiệu cùng ngành đó ("Bảo hiểm PJICO" vẫn là PGI). Chữ đứng trước -> ngành.
 BRAND_BLOCKED_AFTER = {"khoán": "chứng khoán", "hiểm": "bảo hiểm"}
 
+# Tên công ty con / quỹ chứa trọn tên pháp lý của ngân hàng mẹ: "Công ty Tài chính TNHH MTV Ngân
+# hàng Việt Nam Thịnh Vượng" (FE Credit), "Công ty TNHH MTV Quản lý Quỹ Ngân hàng TMCP Công Thương
+# Việt Nam" (VietinBank Capital), "Công ty TNHH Chứng khoán Ngân hàng TMCP Ngoại thương Việt Nam"
+# (VCBS) không phải ngân hàng. Tên ngân hàng đứng liền sau các chữ này thì không khớp.
+BANK_SUBSIDIARY_BEFORE = {"mtv", "viên", "qũy", "quỹ", "khoán", "hiểm", "chính"}
+
+# Tên công ty con / đơn vị thành viên mang thương hiệu công ty mẹ mà luật chung không nhận ra
+# (data_news/subsidiary_names.csv, cột ten): khớp như tên công ty để chiếm chỗ, nhưng không ra mã -
+# "Nội thất Hòa Phát" không phải HPG, "CTCP Nguyên liệu Viglacera" không phải VGC.
+SUBSIDIARY_NAMES_PATH = SYMBOLS_PATH.parent / "subsidiary_names.csv"
+
+
+@lru_cache(maxsize=1)
+def _subsidiary_raw_names() -> tuple[str, ...]:
+    if not SUBSIDIARY_NAMES_PATH.exists():
+        return ()
+    raw = pd.read_csv(SUBSIDIARY_NAMES_PATH, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    return tuple(name.strip() for name in raw["ten"] if name.strip())
+
+
+@lru_cache(maxsize=1)
+def load_subsidiary_names() -> frozenset:
+    """Dãy chữ (đã chuẩn hoá) của các tên công ty con trong subsidiary_names.csv."""
+    return frozenset(tuple(normalize_name(name).split()) for name in _subsidiary_raw_names())
+
+
+# Tên công ty con mở đầu bằng chữ chung ("Đầu tư FPT", "Kinh doanh F88", "Chứng khoán ACB") chỉ chiếm chỗ khi
+# được viết như tên riêng: chữ đầu viết hoa, hoặc đứng ngay sau chữ loại hình ("công ty chứng khoán ACB"). Viết
+# thường giữa câu là câu văn nói về công ty mẹ: "kết quả kinh doanh F88", "khối ngoại đầu tư FPT", "mã chứng
+# khoán ACB". Tên mở đầu bằng chữ riêng ("tháp BIDV", "Gemadept Vũng Tàu") thì không xét chữ hoa.
+SUBSIDIARY_LEGAL_BEFORE = {"ty", "cty", "ctcp", "cp", "tnhh", "mtv", "phần", "viên", "hạn"}
+
+
+def _subsidiary_written_as_name(first_word: str, cap: bool, previous: str) -> bool:
+    return cap or previous in SUBSIDIARY_LEGAL_BEFORE or first_word not in short_name_index()[2]
+
+
+def _tone_lower(text: str) -> str:
+    """Chữ thường + 1 kiểu dấu thanh ("hoà" = "hòa"); giữ nguyên độ dài để dùng lại vị trí."""
+    return TONE_PLACEMENT_RE.sub(lambda m: TONE_PLACEMENT[m.group(0)], text.lower())
+
+
+def _names_regex(names: list[list[str]]) -> re.Pattern | None:
+    parts = sorted({r"[\s\-–]+".join(map(re.escape, words)) for words in names if words}, key=len, reverse=True)
+    return re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)") if parts else None
+
+
+@lru_cache(maxsize=1)
+def subsidiary_regex() -> re.Pattern | None:
+    """Mẫu tìm tên công ty con (subsidiary_names.csv) trong bài đã qua _tone_lower: các chữ của tên
+    cách nhau bằng khoảng trắng / gạch nối ("Masan Nutri-Science")."""
+    return _names_regex([re.findall(r"\w+", _tone_lower(unicodedata.normalize("NFC", n)))
+                         for n in _subsidiary_raw_names()])
+
+
+# Luật 1.6 - Mã nằm trong tên của 1 công ty niêm yết khác: "DHC Suối Đôi" là DSD (không phải DHC),
+# "BCG Energy" là BGE (không phải BCG), "Viễn thông FPT" / "Bán lẻ Kỹ thuật số FPT" / "Chứng khoán
+# FPT" là FOX / FRT / FTS (không phải FPT), "TTC Land" là SCR. Tên lấy từ tên chính thức (bỏ loại
+# hình "Công ty Cổ phần"...) và thương hiệu trong vn_stock_symbols.csv, có >= 2 chữ và có 1 chữ viết
+# hoa là mã của công ty khác. Mã trong cụm tên đó không đếm; công ty của tên vẫn khớp qua bước tên.
+LEGAL_FORM_PREFIX = re.compile(r"(?i)^(?:tổng\s+)?(?:công\s+ty|ctcp|cty)(?:\s+(?:cổ\s+phần|cp|tnhh))*\s+")
+
+
+@lru_cache(maxsize=1)
+def other_symbol_names_regex() -> re.Pattern | None:
+    raw = pd.read_csv(SYMBOLS_PATH, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    codes = set(raw["symbol"])
+    names = []
+    for symbol, organ, brands in zip(raw["symbol"], raw["organ_name"], raw["brand_name"]):
+        own = {symbol, *COMPANY_GROUP_OF.get(symbol, ())}
+        for name in organ.split("|") + brands.split("|"):
+            name = LEGAL_FORM_PREFIX.sub("", unicodedata.normalize("NFC", name.strip()))
+            tokens = re.findall(r"\w+", name)
+            if len(tokens) >= 2 and any(t in codes and t not in own for t in tokens):
+                names.append(re.findall(r"\w+", _tone_lower(name)))
+    return _names_regex(names)
+
+
+def blocked_spans(text: str) -> list[tuple[int, int]]:
+    """Khoảng ký tự của các cụm tên mà mã nằm trong đó không phải công ty được nói tới: tên công ty
+    con (subsidiary_names.csv: "FLC Travel", "TTP Phú Yên") và tên công ty niêm yết chứa mã công ty
+    khác (luật 1.6: "Viễn thông FPT" khi bài không viết "CTCP" trước). Mã nằm trong các khoảng này
+    không được đếm (extract_symbols_offline). Tên công ty con mở đầu bằng chữ chung mà viết thường giữa
+    câu thì không chặn (_subsidiary_written_as_name)."""
+    low = _tone_lower(text)
+    if len(low) != len(text):
+        return []
+    spans = []
+    if (pattern := subsidiary_regex()) is not None:
+        for m in pattern.finditer(low):
+            first = re.match(r"\w+", low[m.start():]).group(0)
+            before = re.findall(r"\w+", low[max(0, m.start() - 25):m.start()])
+            if _subsidiary_written_as_name(first, text[m.start()].isupper(), before[-1] if before else ""):
+                spans.append(m.span())
+    if (pattern := other_symbol_names_regex()) is not None:
+        spans += [m.span() for m in pattern.finditer(low)]
+    return spans
+
 
 @lru_cache(maxsize=1)
 def load_brands() -> dict[tuple[str, ...], tuple[str, ...]]:
@@ -478,6 +654,8 @@ def name_patterns() -> tuple[dict[str, list[tuple[tuple[str, ...], tuple[str, ..
             securities_short.add(words)
     for words, symbol in load_brands().items():
         patterns.setdefault(words, symbol)
+    for words in load_subsidiary_names():
+        patterns[words] = ()
 
     by_first: dict[str, list] = {}
     for words, symbol in sorted(patterns.items(), key=lambda p: -len(p[0])):
@@ -485,12 +663,17 @@ def name_patterns() -> tuple[dict[str, list[tuple[tuple[str, ...], tuple[str, ..
     return by_first, frozenset(securities_short)
 
 
-def find_names_in_text(text: str) -> list[tuple[tuple[str, ...], str]]:
-    """Tên công ty (theo vn_stock_symbols.csv) xuất hiện trong bài -> [(các mã, tên đã khớp)].
+def _match_name_spans(words: list[str], info: list[WordInfo]) -> tuple[list, list, list[bool]]:
+    """Tên công ty (theo vn_stock_symbols.csv) xuất hiện trong bài, kèm chỉ số chữ: ([(các mã, tên đã khớp,
+    chữ đầu, chữ cuối + 1)], [(chữ đầu, chữ cuối + 1) của tên công ty con - subsidiary_names.csv, không ra
+    mã], chữ nào đã thuộc 1 tên).
 
     Thường mỗi tên 1 mã; tên dùng chung cho nhiều mã (load_symbols) trả về đủ các mã đó.
     Khớp dài nhất tại mỗi vị trí; bỏ khi tên còn tiếp tục, vì đó là tên dài hơn không có trong
-    file: chữ ngay sau là số ("CTCP Sông Đà 25" không được tính là "CTCP Sông Đà"), hoặc là chữ
+    file: chữ ngay sau là số đứng liền tên ("CTCP Sông Đà 25" không được tính là "CTCP Sông Đà"),
+    hoặc số dính liền số cuối tên qua dấu chấm ("Sông Đà 5.05" không phải Sông Đà 5, "Licogi
+    14.6" không phải Licogi 14); số ở dòng sau hoặc sau dấu câu + khoảng trắng thì không - tiêu đề
+    "...rút khỏi Sabeco" + sapo "1 phút..." vẫn là SAB; hoặc là chữ
     viết hoa nối liền tên (name_words) - "CTCP Thủy sản Cửu Long An Giang" (ACL) không phải
     "CTCP Thủy sản Cửu Long" (CLP), "CTCP Viglacera Đông Anh" (DAC) không phải Viglacera (VGC).
     Không áp dụng cho thương hiệu ("Techcombank Hà Nội" vẫn là TCB) và chữ đuôi trong
@@ -499,36 +682,54 @@ def find_names_in_text(text: str) -> list[tuple[tuple[str, ...], str]]:
     dựng" không phải ING); tên ngắn công ty chứng khoán không khớp sau các chữ trong
     SECURITIES_SHORT_NAME_BLOCKED_AFTER; thương hiệu không khớp sau các chữ trong
     BRAND_BLOCKED_AFTER; tên ngay sau có mã trong ngoặc của công ty khác thì bỏ, bài đã ghi rõ
-    công ty nào ("CTCP Chứng khoán Sài Gòn (HNX: SHS)" không phải SSI). Cụm tên không khớp chính xác tên nào thì thử tên rút gọn
-    (find_short_names), tên đã khớp ghi "rút gọn: ...".
+    công ty nào ("CTCP Chứng khoán Sài Gòn (HNX: SHS)" không phải SSI). Cụm tên không khớp chính xác tên nào thì
+    extract_symbols_offline thử tên rút gọn (find_short_name_spans), tên đã khớp ghi "rút gọn: ...".
+
+    Tên không được vắt qua dòng (tiêu đề / sapo / nội dung nối nhau bằng xuống dòng): cụm chữ khớp
+    mẫu mà có chữ ở dòng khác thì thử mẫu ngắn hơn.
     """
     by_first, securities_short = name_patterns()
     brands = load_brands()
-    words, info = name_words(text)
-    found, covered, i = [], [False] * len(words), 0
+    found, blocked, covered, i = [], [], [False] * len(words), 0
     while i < len(words):
         previous = words[i - 1] if i > 0 else ""
         for pattern, symbols in by_first.get(words[i], ()):
             end = i + len(pattern)
             if previous == "tổng" and pattern[0] != "tổng":
                 continue
+            if not symbols and not _subsidiary_written_as_name(words[i], info[i].cap, previous):
+                continue  # tên công ty con mở đầu bằng chữ chung viết thường giữa câu: câu văn, không phải tên
             if pattern in securities_short and previous in SECURITIES_SHORT_NAME_BLOCKED_AFTER:
                 continue
             if (pattern in brands and previous in BRAND_BLOCKED_AFTER
                     and not set(symbols) <= sector_symbols(BRAND_BLOCKED_AFTER[previous])):
                 continue
+            if pattern[0] == "ngân" and previous in BANK_SUBSIDIARY_BEFORE and info[i].joined:
+                if tuple(words[i:end]) == pattern:  # tên công ty con của ngân hàng: chiếm chỗ, không ra mã
+                    blocked.append((i, end))
+                    covered[i:end] = [True] * (end - i)
+                    i = end - 1
+                    break
+                continue
             if tuple(words[i:end]) == pattern:
+                if any(info[k].newline for k in range(i + 1, end)):
+                    continue
                 longer = end < len(words) and (
-                    words[end].isdigit()
-                    or (info[end].continues_name and pattern not in brands and words[end] not in NAME_TAIL_WORDS))
+                    (words[end].isdigit() and (info[end].joined or (info[end].glued and words[end - 1].isdigit())))
+                    or (info[end].continues_name and pattern not in brands and words[end] not in NAME_TAIL_WORDS)
+                    or (pattern in brands and info[end].joined and words[end] in SUBSIDIARY_SUFFIX_WORDS
+                        and not (words[end] == "securities" and set(symbols) <= securities_symbols())))
                 tag = tagged_code(words, info, end)
                 if not longer and (tag is None or tag in symbols):
-                    found.append((symbols, " ".join(pattern)))
+                    if symbols:
+                        found.append((symbols, " ".join(pattern), i, end))
+                    else:  # tên công ty con (subsidiary_names.csv): chỉ chiếm chỗ, không ra mã
+                        blocked.append((i, end))
                     covered[i:end] = [True] * (end - i)
                 i = end - 1
                 break
         i += 1
-    return found + find_short_names(words, info, covered)
+    return found, blocked, covered
 
 
 # --- 2.3 Tên rút gọn ----------------------------------------------------------------------
@@ -574,8 +775,9 @@ def short_name_index() -> tuple[list[tuple[tuple[str, ...], tuple[str, ...]]], d
     return [(core, tuple(sorted(groups))) for core, groups in entries_list], by_word, common
 
 
-def find_short_names(words: list[str], info: list[WordInfo], covered: list[bool]) -> list[tuple[tuple[str, ...], str]]:
-    """Tên rút gọn trong các cụm tên chưa khớp chính xác (xem 2.3) -> [(các mã, "rút gọn: <cụm>")]."""
+def find_short_name_spans(words: list[str], info: list[WordInfo], covered: list[bool]) -> list:
+    """Tên rút gọn trong các cụm tên chưa khớp chính xác (xem 2.3), kèm chỉ số chữ (từ chữ loại hình đầu
+    cụm): [(các mã, "rút gọn: <cụm>", đầu, cuối + 1)]."""
     entries, by_word, common = short_name_index()
     found, i, n = [], 0, len(words)
     while i < n:
@@ -599,7 +801,8 @@ def find_short_names(words: list[str], info: list[WordInfo], covered: list[bool]
         continued = end < n and info[end].continues_name and words[end] not in NAME_TAIL_WORDS
         tag = tagged_code(words, info, end)
         if (end > start and info[start].cap and len(span) >= SHORT_NAME_MIN_WORDS
-                and not continued and not {"tnhh", "mtv"} & set(span)):
+                and not continued and not {"tnhh", "mtv"} & set(span)
+                and not any(info[k].newline for k in range(i + 1, end))):
             distinct = [w for w in span if w not in common and not w.isdigit()]
             if distinct:
                 rare = min(distinct, key=lambda w: len(by_word.get(w, ())))
@@ -607,7 +810,7 @@ def find_short_names(words: list[str], info: list[WordInfo], covered: list[bool]
                 groups = {g for k in containing for g in entries[k][1]}
                 if (len(groups) == 1 and (tag is None or tag in next(iter(groups)))
                         and any(_short_name_ok(span, entries[k][0], common) for k in containing)):
-                    found.append((next(iter(groups)), "rút gọn: " + " ".join(span)))
+                    found.append((next(iter(groups)), "rút gọn: " + " ".join(span), i, end))
         i = max(end, i + 1)
     return found
 
@@ -635,52 +838,155 @@ def _short_name_ok(span: list[str], core: tuple[str, ...], common: frozenset) ->
             and all(w in SHORT_NAME_TAIL_WORDS for w in tail))
 
 
+# --- 2.4 Tên thường gọi -------------------------------------------------------------------
+# Cột popular_names: tên báo hay dùng cho công ty, dò trên kho tin ở chỗ báo tự gắn tên với mã
+# ("Hoa Sen (HSG)", "(Bianfishco - BAF)", "Ngân hàng Nam Á (NamABank)"), gặp >= 5 lần với cùng 1
+# mã - bước 2 (tên thường gọi) của Tetlock et al. (2008). Nhiều tên trùng địa danh / chữ thường
+# ("hoa sen", "tài nguyên", "quân đội") nên tên thường gọi không tự ra mã: chỉ thêm vào vị trí và
+# số lần nhắc của công ty bài đã có qua mã / tên công ty / thương hiệu ("Hoa Sen làm gì..." ở
+# tiêu đề, HSG trong thân bài -> HSG ở tiêu đề). Không tính chỗ đã nằm trong 1 tên công ty đã khớp
+# ("Tập đoàn Hoa Sen") và tên vắt qua dấu câu. Không có tên thường gọi cho: công ty chứng khoán
+# (như thương hiệu - "Theo VNDirect, ..." là nguồn phân tích), tên công ty con gắn cho công ty mẹ
+# (VCBS, VietinBank Capital), tên trùng mã của công ty khác ("cii"), tên của công ty từng giữ mã
+# trước khi mã được cấp lại ("vincommerce" ở VCM).
+
+@lru_cache(maxsize=1)
+def load_popular_names() -> dict[str, list[tuple[str, ...]]]:
+    """Mã -> [dãy chữ (đã chuẩn hoá) của các tên thường gọi], tên dài trước."""
+    raw = pd.read_csv(SYMBOLS_PATH, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    names: dict[str, list[tuple[str, ...]]] = {}
+    for symbol, cell in zip(raw["symbol"], raw["popular_names"]):
+        for name in cell.split("|"):
+            words = tuple(normalize_name(name).split())
+            if words and symbol.lower() not in words:  # "vinatex vgt": mã đã được đếm riêng
+                names.setdefault(symbol, []).append(words)
+    return {symbol: sorted(seqs, key=len, reverse=True) for symbol, seqs in names.items()}
+
+
+def popular_name_spans(words: list[str], info: list[WordInfo], used: list[bool], symbols) -> list[tuple[str, int, int]]:
+    """Các lần tên thường gọi (2.4) của các mã trong symbols xuất hiện ở chữ chưa thuộc tên nào (used):
+    [(mã, chữ đầu, chữ cuối + 1)]. Chữ của tên phải liền nhau (không qua dấu câu, xuống dòng); used được
+    đánh dấu thêm các chữ vừa khớp."""
+    popular = load_popular_names()
+    wanted = sorted(((seq, symbol) for symbol in symbols for seq in popular.get(symbol, ())),
+                    key=lambda p: -len(p[0]))
+    found = []
+    for seq, symbol in wanted:
+        n = len(seq)
+        for i in range(len(words) - n + 1):
+            if (tuple(words[i:i + n]) == seq and not any(used[i:i + n])
+                    and all(info[k].joined for k in range(i + 1, i + n))):
+                found.append((symbol, i, i + n))
+                used[i:i + n] = [True] * n
+    return found
+
+
 # ===========================================================================
-# PHẦN 3 - KẾT HỢP MÃ VÀ TÊN THÀNH KẾT QUẢ CỦA 1 BÀI
+# PHẦN 3 - GHÉP 2 KÊNH MÃ VÀ TÊN THEO VỊ TRÍ THÀNH KẾT QUẢ CỦA 1 BÀI
 # ===========================================================================
+# Bài được đọc 1 lần; mỗi lần khớp mã (PHẦN 1), tên (PHẦN 2) hay tên thường gọi (2.4) là 1 đoạn có
+# vị trí ký tự. Kết quả ghép theo vị trí, không cộng 2 danh sách:
+# 1. Gỡ chồng nhau: đoạn mã nằm trong 1 đoạn tên thì thuộc về tên đó - tên công ty khác thì bỏ mã
+#    ("CTCP Viễn thông FPT" là FOX, không đếm FPT), tên của chính công ty đó thì cùng 1 lần nhắc
+#    ("Tập đoàn FLC"); đoạn mã nằm trong tên công ty con / tên chứa mã công ty khác (blocked_spans)
+#    thì bỏ.
+# 2. Đếm lần nhắc theo cụm: các đoạn của cùng 1 mã đứng liền nhau, ở giữa chỉ có ngoặc / dấu phẩy /
+#    gạch nối / tên sàn (ADJACENT_GAP), là 1 lần nhắc: "CTCP Nhiệt điện Bà Rịa (HOSE: BTP)",
+#    "Vinamilk (VNM)", "CTCP Sữa Việt Nam (Vinamilk, HOSE: VNM)".
+# 3. Vị trí của mã = phần (tiêu đề / sapo / nội dung) chứa lần nhắc đầu tiên.
+# Luật nhận diện của PHẦN 1, PHẦN 2 và luật ngày giữ nguyên.
 
 SHARED_NAME_EXCLUDED = "loại: tên dùng chung nhiều mã, bài không ghi mã"
+WORD_RE = re.compile(r"\w+")  # 1 chữ khi đếm first_word ("HOSE: HPG" là 2 chữ, "5.05" là 2 chữ)
+_WS = r"[ \t\xa0]*"  # khoảng trắng trên cùng 1 dòng
+ADJACENT_GAP = re.compile(
+    rf"^{_WS}(?:[(,\-–]{_WS})?(?:(?i:hose|hsx|hnx|upcom|otc|mã ck|mã chứng khoán|mã cổ phiếu|mã){_WS}:?{_WS})?$")
 
 
-def extract_symbols_offline(title, description, content) -> list[dict]:
+def extract_symbols_offline(title, description, content, publication_date=None, with_spans=False) -> list[dict]:
     """Mã chứng khoán của các công ty được nhắc trong bài (title + sapo + content).
 
-    Kiểm tra cả mã viết trực tiếp trong bài (PHẦN 1) lẫn tên công ty (PHẦN 2); với mỗi công
-    ty, ưu tiên mã: bài có ghi mã thì ghi nhận theo mã ("mã CK"), chỉ nhắc tên thì lấy mã qua
-    tên ("tên công ty"). Mã mơ hồ đứng trơn chỉ được nhận khi bài cũng có mã đó kèm tên sàn,
-    có mã đó ngay sau chữ "Chứng khoán", hoặc có tên công ty của mã. Trả về
-    [{"symbol", "matched_by", "evidence", "position", "mentions"}], mỗi mã 1 lần:
+    Kiểm tra cả mã viết trực tiếp trong bài (PHẦN 1) lẫn tên công ty (PHẦN 2), ghép theo vị trí
+    (xem đầu PHẦN 3); với mỗi công ty, ưu tiên mã: bài có ghi mã thì ghi nhận theo mã ("mã CK"),
+    chỉ nhắc tên thì lấy mã qua tên ("tên công ty"). Mã mơ hồ đứng trơn chỉ được nhận khi bài cũng
+    có mã đó kèm tên sàn, có mã đó ngay sau chữ "Chứng khoán", hoặc có tên công ty của mã. Trả về
+    [{"symbol", "matched_by", "evidence", "position", "mentions", "body_mentions", "first_word"}], mỗi mã 1 lần:
     matched_by "mã CK" / "tên công ty" / "tên rút gọn" / "thương hiệu" / "cùng công ty"; position là chỗ
     đầu tiên mã/tên xuất hiện ("tiêu đề", "sapo" = description, "nội dung"); mentions là số
-    lần mã/tên của công ty được nhắc trong cả bài - để bước lọc equity news biết công ty là
-    chủ thể của bài hay chỉ được nhắc qua.
+    lần công ty được nhắc trong cả bài (tên + mã trong ngoặc liền sau là 1 lần) - để bước lọc equity
+    news biết công ty là chủ thể của bài hay chỉ được nhắc qua. Vị trí và số lần nhắc tính cả tên
+    thường gọi (2.4) của công ty đã có trong bài. body_mentions là số lần nhắc riêng trong phần nội dung
+    (không tính tiêu đề, sapo). first_word là số chữ đứng trước lần nhắc đầu tiên,
+    đếm từ chữ đầu tiêu đề (0 = mở đầu tiêu đề), để áp luật "tên trong 25 chữ đầu" của Tetlock.
+    with_spans=True: mỗi mã thêm "spans" = [(phần, đầu, cuối)] - vị trí ký tự (trong phần đó, đã
+    NFC) của từng đoạn khớp, để tô sáng trên web hay cắt đoạn theo công ty (cách 2).
 
     Tên dùng chung cho nhiều công ty ("CTCP Nam Việt" = ANV và NAV) không tự ra mã: bài có
     ghi một trong các mã đó thì đã khớp qua mã; bài nhắc tên mà không ghi mã nào trong số đó
     thì chỉ bỏ tên đó, các mã khác của bài vẫn giữ ("VHC ... so với CTCP Nam Việt" -> VHC).
     Chỉ khi bài không còn mã nào thì loại cả bài - trả về đúng 1 dòng {"symbol": "",
-    "matched_by": SHARED_NAME_EXCLUDED, "evidence": "ctcp nam việt (ANV/NAV)"} để đưa sang
-    file review.
+    "matched_by": SHARED_NAME_EXCLUDED, "evidence": "ctcp nam việt (ANV/NAV)"} để
+    run_firm_extractor.py in ra.
 
     Nhóm cùng công ty trong SAME_COMPANY_SYMBOLS (SIC = ANI): khớp ra 1 mã thì thêm các mã
     còn lại của nhóm, matched_by "cùng công ty".
+
+    publication_date: ngày đăng bài, để áp hiệu lực theo ngày của mã / tên (luật ngày trong name_history.csv);
+    không có thì không áp.
     """
-    text = "\n".join(x for x in (title, description, content) if isinstance(x, str) and x.strip())
-    direct = find_symbols_in_text(text)
-    names = find_names_in_text(text)
-    company_names = [(symbols, evidence) for symbols, evidence in names
+    date = None if publication_date is None or pd.isna(publication_date) else pd.Timestamp(publication_date)
+    parts = [(label, unicodedata.normalize("NFC", x))
+             for label, x in (("tiêu đề", title), ("sapo", description), ("nội dung", content))
+             if isinstance(x, str) and x.strip()]
+    text = "\n".join(x for _, x in parts)
+    part_bounds, pos = [], 0  # (đầu, cuối, phần) của từng phần trong text
+    for label, x in parts:
+        part_bounds.append((pos, pos + len(x), label))
+        pos += len(x) + 1
+
+    def part_of(start: int) -> tuple[str, int]:
+        return next(((label, begin) for begin, end, label in part_bounds if start < end), ("nội dung", 0))
+
+    # Kênh tên (PHẦN 2): đoạn tên kèm vị trí ký tự
+    words, info = name_words(text)
+    name_hits, subsidiary_hits, covered = _match_name_spans(words, info)
+    name_hits += find_short_name_spans(words, info, covered)
+    chars = lambda i, end: (info[i].start, info[end - 1].end)
+    blocked = blocked_spans(text) + [chars(i, end) for i, end in subsidiary_hits]
+    name_ranges = []  # (đầu, cuối, các mã trước luật ngày) - để gỡ chồng nhau với mã
+    names = []  # (đầu, cuối, các mã sau luật ngày, tên đã khớp)
+    for symbols, evidence, i, end in name_hits:
+        start, stop = chars(i, end)
+        name_ranges.append((start, stop, symbols))
+        new = tuple(sorted({s for symbol in symbols if (s := dated_symbol(symbol, "tên", date))}))
+        if new:
+            names.append((start, stop, new, evidence))
+
+    # Kênh mã (PHẦN 1) + gỡ chồng nhau: mã trong tên công ty khác / khoảng bị chặn thì bỏ; mã trong
+    # tên của chính công ty đó thì giữ để ghi nhận "mã CK" nhưng không đếm thêm lần nhắc
+    direct = []  # (đầu, cuối, mã, bằng chứng, kiểu, nằm trong tên của chính nó)
+    for start, stop, token, evidence, kind in find_symbol_spans(text):
+        if _inside(start, stop, blocked):
+            continue
+        owner = next((symbols for a, b, symbols in name_ranges if a <= start and stop <= b), None)
+        if owner is not None and token not in owner:
+            continue
+        if new := dated_symbol(token, "mã", date):
+            direct.append((start, stop, new, evidence, kind, owner is not None))
+
+    company_names = [(symbols, evidence) for _, _, symbols, evidence in names
                      if len(symbols) == 1 or symbols in SAME_COMPANY_GROUPS]
-    shared_names = [(symbols, evidence) for symbols, evidence in names
+    shared_names = [(symbols, evidence) for _, _, symbols, evidence in names
                     if len(symbols) > 1 and symbols not in SAME_COMPANY_GROUPS]
     # Mã mơ hồ được xác nhận bởi: mã kèm tên sàn, mã ngay sau "Chứng khoán", tên công ty của mã.
     # Tên dùng chung cũng xác nhận mã mơ hồ thuộc nhóm của nó: "CTCP Nam Việt (NAV)" -> NAV
-    confirmed = ({symbol for symbol, _, kind in direct if kind in ("sàn", "chứng khoán")}
+    confirmed = ({symbol for _, _, symbol, _, kind, _ in direct if kind in ("sàn", "chứng khoán")}
                  | {symbol for symbols, _ in company_names + shared_names for symbol in symbols})
 
     found: dict[str, dict] = {}
     # Mã ghi trong bài trước (kể cả mã mơ hồ đã xác nhận), rồi mới đến tên công ty: công ty
     # có cả mã lẫn tên thì được ghi nhận theo mã. Bằng chứng ưu tiên mã kèm tên sàn ("HOSE: AGF").
-    for symbol, evidence, kind in sorted(direct, key=lambda d: d[2] != "sàn"):
+    for _, _, symbol, evidence, kind, _ in sorted(direct, key=lambda d: d[4] != "sàn"):
         if kind != "mơ hồ" or symbol in confirmed:
             found.setdefault(symbol, {"symbol": symbol, "matched_by": "mã CK", "evidence": evidence})
     brands = load_brands()
@@ -698,23 +1004,42 @@ def extract_symbols_offline(title, description, content) -> list[dict]:
             return [{"symbol": "", "matched_by": SHARED_NAME_EXCLUDED,
                      "evidence": f"{evidence} ({'/'.join(symbols)})"}]
 
-    mentions = Counter(symbol for symbol, _, _ in direct)
-    mentions.update(symbol for symbols, _ in names for symbol in symbols)
-    in_title, in_sapo = symbols_in_part(title), symbols_in_part(description)
+    # Các đoạn nhắc tới từng mã: mã (trừ mã nằm trong tên của chính nó), tên (cả tên dùng chung),
+    # tên thường gọi của mã đã có - ở chữ chưa thuộc tên nào / khoảng bị chặn
+    events = [(start, stop, (symbol,)) for start, stop, symbol, _, _, inner in direct if not inner]
+    events += [(start, stop, symbols) for start, stop, symbols, _ in names]
+    sources = {item["evidence"] if item["matched_by"] == "cùng công ty" else symbol for symbol, item in found.items()}
+    used = [covered[k] or _inside(w.start, w.end, blocked) for k, w in enumerate(info)]
+    events += [(*chars(i, end), (symbol,)) for symbol, i, end in popular_name_spans(words, info, used, sources)]
+    spans_of: dict[str, list[tuple[int, int]]] = {}
+    for start, stop, symbols in events:
+        for symbol in symbols:
+            spans_of.setdefault(symbol, []).append((start, stop))
+    mentions, body_mentions, first = Counter(), Counter(), {}
+    for symbol, spans in spans_of.items():
+        spans.sort()
+        first[symbol], last = spans[0][0], None
+        for start, stop in spans:
+            if last is not None and (start < last or ADJACENT_GAP.match(text[last:start])):
+                last = max(last, stop)  # cùng 1 lần nhắc: "Tên (HOSE: MÃ)"
+                continue
+            mentions[symbol] += 1
+            if part_of(start)[0] == "nội dung":
+                body_mentions[symbol] += 1
+            last = stop
+
     for symbol, item in found.items():
         # "cùng công ty" (ANI thêm từ SIC): lấy vị trí và số lần nhắc của mã đã khớp
         source = item["evidence"] if item["matched_by"] == "cùng công ty" else symbol
-        item["position"] = "tiêu đề" if source in in_title else "sapo" if source in in_sapo else "nội dung"
+        item["position"] = part_of(first[source])[0] if source in first else "nội dung"
         item["mentions"] = mentions[source]
+        item["body_mentions"] = body_mentions[source]
+        # Số chữ đứng trước lần nhắc đầu tiên, đếm từ đầu tiêu đề (tiêu đề + sapo + nội dung nối nhau):
+        # 0 = chữ đầu tiên của tiêu đề - cho luật Tetlock "tên trong 25 chữ đầu, tính cả tiêu đề"
+        item["first_word"] = len(WORD_RE.findall(text, 0, first[source])) if source in first else None
+        if with_spans:
+            item["spans"] = [(label, start - begin, stop - begin)
+                             for start, stop in spans_of.get(source, ())
+                             for label, begin in [part_of(start)]]
     return list(found.values())
 
-
-def symbols_in_part(text) -> set[str]:
-    """Các mã nhận ra trong 1 phần của bài (tiêu đề hoặc sapo), để biết vị trí của mã.
-
-    Không xét lại luật mã mơ hồ: mã đã được extract_symbols_offline nhận ở cấp cả bài.
-    """
-    if not isinstance(text, str) or not text.strip():
-        return set()
-    return ({symbol for symbol, _, _ in find_symbols_in_text(text)}
-            | {symbol for symbols, _ in find_names_in_text(text) for symbol in symbols})

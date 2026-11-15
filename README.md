@@ -1,7 +1,7 @@
 # FinNews Tracker
 
 Phân tích cảm xúc tin tức tài chính Việt Nam theo từng công ty niêm yết. Hệ thống crawl bài từ
-vietstock.vn, diendandoanhnghiep.vn, baodautu.vn (backfill lịch sử + cập nhật hằng ngày), gắn mỗi bài
+vietstock.vn, baodautu.vn, stockbiz.vn, dantri.com.vn (backfill lịch sử + cập nhật hằng ngày), gắn mỗi bài
 với các công ty được nhắc tới, rồi phân loại tích cực / tiêu cực / trung lập **đối với từng công ty**.
 Web app cho phép chọn mã + khoảng ngày để xem số bài tích cực, tiêu cực kèm link.
 
@@ -20,7 +20,8 @@ Crawler/                  crawl_vietstock.py - crawl danh sách + meta bài viet
                             robots.txt: ai-train=no - KHÔNG dùng nội dung để train / fine-tune mô hình
                           crawl_store.py - lưu parquet + csv mẫu 1000 bài, duyệt danh sách phân trang
                             và phase content dùng chung
-                          (diendandoanhnghiep.vn chặn crawler - trả 403 "Access Denied" - nên không có crawler)
+                          (diendandoanhnghiep.vn chặn mọi bot - trả 403 "Access Denied", kể cả bot Common Crawl -
+                            nên đã bỏ nguồn này; bộ dữ liệu thử chỉ có bài 01/2018–12/2023 của trang)
 EDA_clean/                làm sạch dữ liệu thô -> corpus tin doanh nghiệp
 call_firm_extractor.py    luật tìm mã CK / tên công ty / thương hiệu trong 1 bài
 run_firm_extractor.py     chạy bộ tìm công ty cho cả corpus

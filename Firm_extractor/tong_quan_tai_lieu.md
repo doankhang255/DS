@@ -28,7 +28,7 @@ Các nghiên cứu đều cho thấy: phần lớn tin có nhắc tên công ty 
 
 -> ở bài báo đầu tiên tôi muốn bám sát các bước này 
 
-* Chỉ dùng tên công ty mẹ / công ty niêm yết:** Tác giả tập trung vào tên của công ty holding (công ty niêm yết trực tiếp gắn vớ cổ phiếu), **không sử dụng tên của các công ty con hay thương hiệu sản phẩm (ý này cũng hay)
+* Chỉ dùng tên công ty mẹ / công ty niêm yết:** Tác giả tập trung vào tên của công ty holding (công ty niêm yết trực tiếp gắn với cổ phiếu), **không sử dụng tên của các công ty con hay thương hiệu sản phẩm (ý này cũng hay)
 
 * Tên pháp lý của công ty trong cơ sở dữ liệu chứng khoán CRSP thường bị viết tắt rất khó tra trên báo chí (ví dụ: `PAN AMERN WORLD AWYS INC`). Vì vậy, tác giả kết hợp **4 nguồn dữ liệu** để tìm ra "tên thường gọi" (*common/popular names*) trên báo chí[2]:
 
@@ -53,6 +53,12 @@ Các nghiên cứu đều cho thấy: phần lớn tin có nhắc tên công ty 
   - R² của mô hình thị trường là 15% vào ngày có tin đã nhận diện, so với 34% vào ngày không có tin. Nghĩa là vào ngày có tin, giá biến động theo thông tin riêng của công ty nhiều hơn.
   - Sau biến động mạnh: ngày không có tin thì giá đảo chiều khoảng 80 điểm cơ bản, ngày có tin đã nhận diện thì giá tiếp tục đi cùng chiều.
 - **Liên hệ với pipeline:** ủng hộ việc loại bài "nhắc qua" thay vì giữ mọi bài có mã. Còn cho thấy luật viết tay, chỉnh trên mẫu có nhãn, là cách làm được chấp nhận.
+
+" Sau khi học máy xác định được tên doanh nghiệp trong bài báo, hệ thống TSS áp dụng các kỹ thuật xử lý ngữ cảnh để trích xuất sự kiện và điểm sắc thái chính xác cho doanh nghiệp đó:
+
+* **Khoanh vùng phạm vi từ quanh tên công ty (Range of mention):** Một bài báo tài chính thường đề cập đến nhiều doanh nghiệp cùng lúc. Để tránh nhầm lẫn sắc thái của công ty này sang công ty khác, TSS xác định chính xác đoạn văn bản liên quan trực tiếp và chỉ tính toán điểm sắc thái dựa trên **các từ và cụm từ nằm trong một bán kính/phạm vi cố định xung quanh tên công ty đó**[4].
+* **Lọc bỏ sự kiện lịch sử (Past vs. Present Tenses):** Hệ thống phân biệt thì của động từ (thì quá khứ và thì hiện tại) để nhận biết và loại bỏ các sự kiện lịch sử hoặc số liệu cũ được bài báo nhắc lại, đảm bảo chỉ trích xuất các thông tin sự kiện mới phát sinh[4].
+* **Huấn luyện và tinh chỉnh bộ luật (Training &amp; Test Sets):** Việc gán ghép sự kiện và sắc thái vào đúng tên doanh nghiệp được xây dựng thông qua một tập bài báo huấn luyện (training set) có gán nhãn thủ công để chỉnh sửa bộ luật (rulebook) liên tục, sau đó đánh giá độ chính xác độc lập trên tập kiểm thử (test set)[4][7]. "
 
 ### 1.3. Điểm relevance của RavenPack
 
