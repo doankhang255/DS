@@ -13,3 +13,4 @@ __pycache__/
 # !data_news/name_history.csv
 # !data_news/subsidiary_names.csv
 *.txt
+*.log

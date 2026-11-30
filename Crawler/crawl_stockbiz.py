@@ -1,19 +1,18 @@
-"""Crawl tin của stockbiz.vn ở 4 mục như bộ thử: Doanh nghiệp, Kinh tế (nay là /vi-mo), Thị trường,
-Tài chính; xuất theo format của news_common.py.
+"""Crawl stockbiz.vn, 4 mục: Doanh nghiệp, Kinh tế (/vi-mo), Thị trường, Tài chính (tin có từ ~09/2021).
 
-Cách lấy danh sách bài: trang danh mục /{mục}?trang={N}, 20 bài/trang, bài mới trước, mỗi bài có
-thời gian đăng (<time datetime>), nên dừng khi cả trang cũ hơn --start. Tin trên stockbiz có từ
-khoảng 9/2021. Bài nằm ở nhiều mục thì lấy category của mục quét trước. Ngày đăng lấy từ
-datePublished (JSON-LD) của trang bài, content từ các <p> của .article-body, author là báo gốc
-(stockbiz tổng hợp tin từ báo khác).
+Trang danh mục /{mục}?trang={N} (20 bài, mới trước, có ngày đăng): dừng mục khi cả trang cũ hơn ngày bắt
+đầu của mục (mặc định ngày mới nhất của mục trong file, lùi vài ngày; hoặc --start). Ngày đăng từ
+datePublished (JSON-LD), content từ <p> của .article-body.
 
-Lưu ý: robots.txt của stockbiz khai báo Content-Signal "ai-train=no" (không cho dùng nội dung để
-huấn luyện / fine-tune mô hình AI).
+Lưu ý: robots.txt khai báo "ai-train=no" - không dùng nội dung để huấn luyện mô hình AI.
 
 Ví dụ (từ thư mục gốc dự án):
     python Crawler\\crawl_stockbiz.py --start 2026-10-01 --max-articles 20   # chạy thử
-    python Crawler\\crawl_stockbiz.py                   # toàn bộ, chạy tiếp được
-    python Crawler\\crawl_stockbiz.py --export-only     # chỉ xuất lại 2 file parquet
+    python Crawler\\crawl_stockbiz.py                   # crawl tiếp từ ngày mới nhất trong file tới hôm nay
+    python Crawler\\crawl_stockbiz.py --export-only     # chỉ gộp part vào stockbiz_news.parquet
+    python Crawler\\crawl_stockbiz.py --categories doanh-nghiep --start 2021-09-01   # chỉ 1 mục
+    python Crawler\\crawl_stockbiz.py --categories doanh-nghiep --start-page 3000 --end 2023-05-18
+        # crawl bù đoạn cũ, bỏ qua các trang mới hơn
 """
 
 from __future__ import annotations
@@ -45,21 +44,46 @@ CATEGORIES = {
     "thi-truong": "Thị trường",
     "tai-chinh": "Tài chính",
 }
+selected_categories = dict(CATEGORIES)  # đặt bằng --categories
+start_page = 1  # đặt bằng --start-page
 MAX_PAGES = 20000
-# Trang danh sách tải lỗi / không đọc ra bài thì bỏ qua trang đó; chỉ coi là hết mục khi gặp liền
-# chừng này trang như vậy (trước đây 1 trang lỗi là bỏ luôn phần còn lại của mục)
-MAX_BAD_PAGES = 5
+MAX_BAD_PAGES = 5  # trang lỗi / không có bài thì bỏ qua; liền chừng này trang thì coi là hết mục
 
 ARTICLE_LINK_PATTERN = re.compile(r"^/tin-tuc/[^/]+/\d+$")
 TITLE_SUFFIX_PATTERN = re.compile(r"\s*·\s*Stockbiz\s*$", re.IGNORECASE)
-# Danh sách chính nằm ở cột trái; cột phải (<aside>) và cuối trang là bài nổi bật của mục khác
+# Chỉ cột trái; cột phải và cuối trang là bài của mục khác
 LIST_ITEM_XPATH = '//div[contains(@class, "lg:col-span-8")]//article'
 
 
-def list_batches(fetcher, start: date, end: date):
-    for slug, category in CATEGORIES.items():
+def add_arguments(parser) -> None:
+    parser.add_argument(
+        "--categories",
+        nargs="+",
+        choices=list(CATEGORIES),
+        default=list(CATEGORIES),
+        help="chi quet cac muc nay (slug), mac dinh ca 4 muc",
+    )
+    parser.add_argument(
+        "--start-page",
+        type=int,
+        default=1,
+        help="bat dau tu trang danh sach nay o moi muc (bo qua cac trang moi hon), mac dinh 1",
+    )
+
+
+def configure(args) -> None:
+    global start_page
+    start_page = max(1, args.start_page)
+    # Giữ thứ tự CATEGORIES: bài ở nhiều mục lấy mục quét trước
+    selected_categories.clear()
+    selected_categories.update((slug, name) for slug, name in CATEGORIES.items() if slug in args.categories)
+
+
+def list_batches(fetcher, start: date, end: date, resume):
+    for slug, category in selected_categories.items():
+        start = resume.start_for(category)  # ngày bắt đầu riêng của mục
         bad_pages = 0
-        for page in range(1, MAX_PAGES + 1):
+        for page in range(start_page, MAX_PAGES + 1):
             if fetcher.stop_event.is_set():
                 return
             response = fetcher.request("GET", f"{BASE_URL}/{slug}?trang={page}")
@@ -109,7 +133,6 @@ def parse_article(content: bytes, link: str, category: str) -> dict | None:
         title=title,
         description=first_attribute(document, '//meta[@name="description"]/@content'),
         keywords=keywords_json(first_attribute(document, '//meta[@name="keywords"]/@content')),
-        author=ld_json_value(document, "name"),
         publication_date=publication_date,
         content=paragraphs(body[0] if body else None),
     )

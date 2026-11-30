@@ -1,15 +1,13 @@
-"""Phần dùng chung cho crawler các trang tin ngoài vietstock / cafef:
-crawl_baodautu.py, crawl_dantri.py, crawl_stockbiz.py.
+"""Phần dùng chung cho các crawler (stockbiz, baodautu, dantri; vietstock dùng phần lưu file).
 
-Mỗi file crawl_<trang>.py khai báo:
-    NAME, DOMAIN, DEFAULT_DELAY
-    list_batches(fetcher, start, end) -> lần lượt từng nhóm (nhãn, [(link, category), ...])
-    parse_article(content, link, category) -> dict theo RAW_COLUMNS, None nếu không đọc được bài
-rồi gọi run(module). Bài tải xong ghi nối vào Crawler/data/<NAME>_articles.jsonl, nên bị ngắt
-chạy lại sẽ bỏ qua bài đã có. Cuối mỗi lần chạy (kể cả khi Ctrl+C) xuất 2 file:
-    <NAME>_dataset_news.parquet: RAW_COLUMNS (keywords là JSON {tag: href} như vietstock)
-    <NAME>_equity_news_clean_content.parquet: đúng 9 cột của equity_news_clean_content.parquet,
-        content làm sạch bằng các hàm của EDA_clean/clean_content.py
+Mỗi crawl_<trang>.py khai báo NAME, DOMAIN, DEFAULT_DELAY, list_batches(fetcher, start, end, resume) ->
+(nhãn, [(link, category), ...]), parse_article(content, link, category) -> dict theo RAW_COLUMNS; tuỳ chọn
+add_arguments(parser), configure(args), COLUMNS. Rồi gọi run(module).
+
+Mỗi trang 1 file thô <out-dir>/<NAME>_news.parquet. Lúc crawl ghi dần file tạm <NAME>_parts/part-*.parquet,
+khi dừng (kể cả Ctrl+C) gộp vào file chính rồi xoá. Mặc định crawl tiếp từ ngày mới nhất của từng mục trong
+file (lùi RECRAWL_DAYS ngày) tới hôm nay; --start để crawl bù. File tên cũ (_articles.jsonl,
+_dataset_news.parquet, bản 9 cột đã làm sạch) vẫn đọc và gộp được.
 """
 
 from __future__ import annotations
@@ -22,7 +20,9 @@ import re
 import sys
 import threading
 import time
+import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -34,8 +34,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 OUTPUT_DIR = Path(__file__).resolve().parent / "data"
-# Muốn ghi liên hệ cho trang báo thì tự đặt biến môi trường, vd:
-#   export CRAWLER_USER_AGENT="Mozilla/5.0 (research crawler; contact: <email>)"
+# Muốn ghi liên hệ cho trang báo thì đặt biến môi trường CRAWLER_USER_AGENT
 USER_AGENT = os.environ.get("CRAWLER_USER_AGENT", "Mozilla/5.0 (research crawler)")
 
 RAW_COLUMNS = [
@@ -45,31 +44,22 @@ RAW_COLUMNS = [
     "title",
     "description",
     "keywords",
-    "author",
     "publication_date",
     "year",
     "content",
 ]
-CLEAN_COLUMNS = [
-    "source_row_id",
-    "link",
-    "publication_date",
-    "domain_norm",
-    "category",
-    "title",
-    "description",
-    "keywords_norm",
-    "content",
-]
+
+DEFAULT_START = date(2010, 1, 1)  # file còn trống thì crawl từ ngày này
+RECRAWL_DAYS = 3  # crawl tiếp: lùi từng ấy ngày (bài đăng muộn, bài lần trước lỗi)
+PART_FLUSH_EVERY = 20  # bị kill cứng chỉ mất tối đa ngần ấy bài chưa ghi
 
 TIMEZONE_SUFFIX_PATTERN = re.compile(r"(Z|[+-]\d{2}:?\d{2})$")
 FRACTION_PATTERN = re.compile(r"\.\d+$")
-# Phần tử chứa <p> không thuộc thân bài: ảnh, chú thích ảnh, bảng
-NON_BODY_TAGS = {"figure", "figcaption", "table"}
+NON_BODY_TAGS = {"figure", "figcaption", "table"}  # <p> trong các thẻ này không thuộc thân bài
 
 
 class NetworkDown(RuntimeError):
-    """Quá nhiều lỗi kết nối liên tiếp: trang bị chặn / mất mạng, dừng thay vì thử mãi."""
+    """Quá nhiều lỗi kết nối liên tiếp: bị chặn / mất mạng."""
 
 
 class Fetcher:
@@ -84,15 +74,14 @@ class Fetcher:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT})
         if proxy:
-            # vd: http://127.0.0.1:8080 hoac socks5h://127.0.0.1:1080 (socks can `pip install requests[socks]`)
+            # vd http://127.0.0.1:8080, socks5h://127.0.0.1:1080 (cần requests[socks])
             self.session.proxies.update({"http": proxy, "https": proxy})
         self.min_interval = min_interval
         self.timeout = timeout
         self.retries = retries
         self.max_consecutive_errors = max_consecutive_errors
         self._consecutive_errors = 0
-        # Ctrl+C: dat co nay de cac luong tai ngung ngay, khong ngu cho thu lai nua
-        self.stop_event = threading.Event()
+        self.stop_event = threading.Event()  # Ctrl+C: các luồng dừng ngay, không chờ thử lại
         self._lock = threading.Lock()
         self._next_slot = 0.0
 
@@ -116,8 +105,7 @@ class Fetcher:
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
         if threading.current_thread() is not threading.main_thread():
             return self.session.request(method, url, timeout=self.timeout, **kwargs)
-        # Luong chinh (lay danh sach bai): request chay o luong phu, luong chinh cho tung nhip ngan
-        # de Ctrl+C khong phai doi het timeout cua socket
+        # Luồng chính: gửi ở luồng phụ để Ctrl+C không phải chờ hết timeout
         box: dict = {}
 
         def target() -> None:
@@ -182,7 +170,7 @@ def first_text(document, xpath: str) -> str:
 
 
 def ld_json_value(document, key: str) -> str:
-    """Giá trị chuỗi đầu tiên của `key` trong các thẻ <script type="application/ld+json">."""
+    """Giá trị chuỗi đầu tiên của `key` trong <script type="application/ld+json">."""
     pattern = re.compile(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)"')
     for script in document.xpath('//script[@type="application/ld+json"]/text()'):
         match = pattern.search(script)
@@ -197,7 +185,7 @@ def normalize_datetime(raw: str) -> str:
 
 
 def keywords_json(raw: str) -> str:
-    """Meta keywords "a, b" -> JSON {"a": "", "b": ""}, cùng dạng cột keywords của vietstock/cafef."""
+    """Chuỗi "a, b" -> JSON {"a": "", "b": ""} (cùng dạng cột keywords của vietstock)."""
     tags = {}
     for tag_name in raw.split(","):
         tag_name = " ".join(tag_name.split())
@@ -207,7 +195,7 @@ def keywords_json(raw: str) -> str:
 
 
 def paragraphs(container, skip_classes: set[str] = frozenset(), skip_ancestor_classes: set[str] = frozenset()) -> str:
-    """Mỗi <p> trong container thành 1 dòng; bỏ <p> trong ảnh/bảng và <p> / khối có class bị loại."""
+    """Mỗi <p> thành 1 dòng; bỏ <p> trong ảnh / bảng và trong khối có class bị loại."""
     if container is None:
         return ""
     lines = []
@@ -238,7 +226,6 @@ def make_row(
     title: str,
     description: str,
     keywords: str,
-    author: str,
     publication_date: str,
     content: str,
 ) -> dict:
@@ -251,7 +238,6 @@ def make_row(
         "title": title,
         "description": description,
         "keywords": keywords,
-        "author": author,
         "publication_date": publication_date,
         "year": publication_date[:4],
         "content": content,
@@ -259,83 +245,170 @@ def make_row(
 
 
 # ---------------------------------------------------------------------------
-# Xuất file
+# Lưu file
 # ---------------------------------------------------------------------------
 
 
-def load_done_links(path: Path) -> set[str]:
-    if not path.exists():
-        return set()
+class PartWriter:
+    """Gom bài, cứ flush_every bài ghi 1 part-*.parquet vào `folder`."""
+
+    def __init__(self, folder: Path, flush_every: int = PART_FLUSH_EVERY, columns: list[str] = RAW_COLUMNS) -> None:
+        self.folder = folder
+        self.flush_every = flush_every
+        self.columns = columns
+        self.rows: list[dict] = []
+        self.count = 0
+
+    def add(self, row: dict) -> None:
+        self.rows.append(row)
+        if len(self.rows) >= self.flush_every:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self.rows:
+            return
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.count += 1
+        # Đoạn ngẫu nhiên: không đè part chưa gộp của lần chạy trước
+        name = f"part-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{self.count:05d}-{uuid.uuid4().hex[:8]}.parquet"
+        frame = pd.DataFrame(self.rows, columns=self.columns).astype("string")
+        tmp = self.folder / (name + ".tmp")
+        frame.to_parquet(tmp, index=False)
+        os.replace(tmp, self.folder / name)  # không để lại part ghi dở
+        self.rows = []
+
+
+def dataset_path(output_dir: Path, name: str) -> Path:
+    return output_dir / f"{name}_news.parquet"
+
+
+def parts_dir(output_dir: Path, name: str) -> Path:
+    return output_dir / f"{name}_parts"
+
+
+def legacy_jsonl_path(output_dir: Path, name: str) -> Path:
+    return output_dir / f"{name}_articles.jsonl"
+
+
+def legacy_dataset_path(output_dir: Path, name: str) -> Path:
+    return output_dir / f"{name}_dataset_news.parquet"
+
+
+def to_raw_columns(frame: pd.DataFrame, domain: str, columns: list[str] = RAW_COLUMNS) -> pd.DataFrame:
+    """Đưa bảng về `columns`, kiểu chuỗi. Bản 9 cột đã làm sạch: thêm domain, keywords_norm -> JSON, ngày -> chuỗi."""
+    out = frame.copy()
+    if "domain" not in out.columns:
+        out["domain"] = domain
+    if "keywords" not in out.columns and "keywords_norm" in out.columns:
+        out["keywords"] = [keywords_json(value) if isinstance(value, str) else pd.NA for value in out["keywords_norm"]]
+    if pd.api.types.is_datetime64_any_dtype(out["publication_date"]):
+        out["publication_date"] = out["publication_date"].dt.strftime("%Y-%m-%d %H:%M:%S")
+    if "year" not in out.columns:
+        out["year"] = out["publication_date"].astype("string").str[:4]
+    return out.reindex(columns=columns).astype("string")
+
+
+def part_paths(output_dir: Path, name: str) -> list[Path]:
+    folder = parts_dir(output_dir, name)
+    return sorted(folder.glob("part-*.parquet")) if folder.exists() else []
+
+
+def read_legacy_jsonl(path: Path) -> pd.DataFrame:
+    """Đọc jsonl của bản cũ; bỏ dòng ghi dở."""
+    rows = []
+    if path.exists():
+        with path.open(encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    return pd.DataFrame(rows, columns=RAW_COLUMNS)
+
+
+def stored_paths(output_dir: Path, name: str) -> list[Path]:
+    """<NAME>_news.parquet và file tên cũ, nếu có."""
+    return [path for path in (dataset_path(output_dir, name), legacy_dataset_path(output_dir, name)) if path.exists()]
+
+
+def load_done_links(output_dir: Path, name: str) -> set[str]:
+    """Link đã tải: file chính, part chưa gộp, file tên cũ."""
     done: set[str] = set()
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if line:
-                done.add(json.loads(line)["link"])
+    for path in [*stored_paths(output_dir, name), *part_paths(output_dir, name)]:
+        done.update(pd.read_parquet(path, columns=["link"])["link"].dropna())
+    done.update(read_legacy_jsonl(legacy_jsonl_path(output_dir, name))["link"].dropna())
     return done
 
 
-def export_parquet(jsonl_path: Path, parquet_path: Path) -> pd.DataFrame:
-    rows = []
-    with jsonl_path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
-    result = pd.DataFrame(rows, columns=RAW_COLUMNS).astype("string")
+@dataclass
+class Resume:
+    """Cho list_batches biết phần còn thiếu."""
+
+    known_links: set[str]  # link đã có, cập nhật dần lúc crawl
+    incremental: bool  # True: không có --start
+    category_starts: dict[str, date] = field(default_factory=dict)  # mục -> ngày bắt đầu
+    default_start: date = DEFAULT_START  # mục không có trong category_starts
+
+    def start_for(self, category: str) -> date:
+        return self.category_starts.get(category, self.default_start)
+
+
+def latest_dates(output_dir: Path, name: str, key: str = "category") -> dict[str, date]:
+    """Ngày đăng mới nhất theo từng giá trị của cột `key` (vietstock dùng channel_id)."""
+    frames = [pd.read_parquet(path, columns=[key, "publication_date"])
+              for path in [*stored_paths(output_dir, name), *part_paths(output_dir, name)]]
+    frames.append(read_legacy_jsonl(legacy_jsonl_path(output_dir, name)).reindex(columns=[key, "publication_date"]))
+    table = pd.concat(
+        [pd.DataFrame({"key": frame[key].astype("string").fillna(""),
+                       "published": pd.to_datetime(frame["publication_date"], errors="coerce")}) for frame in frames],
+        ignore_index=True,
+    ).dropna(subset=["published"])
+    return {value: published.date() for value, published in table.groupby("key")["published"].max().items()}
+
+
+def resolve_resume(output_dir: Path, name: str, start: date | None, known_links: set[str]) -> tuple[date, Resume]:
+    """(ngày bắt đầu sớm nhất, Resume). Không có --start: mỗi mục từ ngày mới nhất của nó - RECRAWL_DAYS, mục
+    chưa có bài từ ngày mới nhất của cả file - RECRAWL_DAYS, file trống từ DEFAULT_START."""
+    if start is not None:
+        return start, Resume(known_links, incremental=False, default_start=start)
+    latest = latest_dates(output_dir, name)
+    if not latest:
+        return DEFAULT_START, Resume(known_links, incremental=True)
+    margin = timedelta(days=RECRAWL_DAYS)
+    starts = {category: value - margin for category, value in latest.items()}
+    resume = Resume(known_links, incremental=True, category_starts=starts, default_start=max(latest.values()) - margin)
+    return min(starts.values()), resume
+
+
+def write_parquet_atomic(frame: pd.DataFrame, path: Path) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    frame.to_parquet(tmp, index=False)
+    os.replace(tmp, path)
+
+
+def export_parquet(output_dir: Path, name: str, domain: str, columns: list[str] = RAW_COLUMNS) -> pd.DataFrame:
+    """Gộp file chính + file tên cũ + part -> <NAME>_news.parquet (trùng link giữ bản trước). Chỉ xoá part
+    khi file mới có đủ link của chúng."""
+    path = dataset_path(output_dir, name)
+    parts = part_paths(output_dir, name)
+    frames = [pd.read_parquet(stored) for stored in stored_paths(output_dir, name)]
+    frames.append(read_legacy_jsonl(legacy_jsonl_path(output_dir, name)))
+    frames.extend(pd.read_parquet(part) for part in parts)
+    result = pd.concat([to_raw_columns(frame, domain, columns) for frame in frames], ignore_index=True)
     result = result.mask(result.eq("")).drop_duplicates(subset=["link"]).sort_values("publication_date", kind="mergesort")
     result = result.reset_index(drop=True)
-    result.to_parquet(parquet_path, index=False)
+    write_parquet_atomic(result, path)
+
+    if parts:
+        written = set(pd.read_parquet(path, columns=["link"])["link"].dropna())
+        part_links = set().union(*(set(pd.read_parquet(part, columns=["link"])["link"].dropna()) for part in parts))
+        if not part_links <= written:
+            raise RuntimeError(f"{path.name} thieu {len(part_links - written)} link cua cac part: giu nguyen cac part")
+        for part in parts:
+            part.unlink()
+        if not any(parts_dir(output_dir, name).iterdir()):
+            parts_dir(output_dir, name).rmdir()
     return result
-
-
-def keywords_to_norm(raw: object) -> object:
-    # Giống news_clean.parse_dict_like_keywords: {"tag": "/tag/..."} -> "tag1, tag2"
-    if pd.isna(raw) or not str(raw).strip():
-        return pd.NA
-    keys = [key for key in json.loads(raw) if key]
-    return ", ".join(keys) if keys else pd.NA
-
-
-def export_clean_parquet(raw: pd.DataFrame, parquet_path: Path, domain: str) -> int:
-    """Đưa bản crawl về đúng format equity_news_clean_content.parquet."""
-    from EDA_clean.EDA_raw_news import count_words_in_text, normalize_text_columns
-    from EDA_clean.clean_content import (
-        keep_content_before_interest_marker,
-        keep_content_between_dic_and_nav,
-        remove_records_by_content1,
-        remove_title_description_from_content,
-        replace_short_content_with_description,
-    )
-
-    out = normalize_text_columns(raw, ["link", "category", "title", "description", "keywords"])
-    out["publication_date"] = pd.to_datetime(out["publication_date"], errors="coerce").dt.floor("min")
-    out = out.loc[out["publication_date"].notna() & out["publication_date"].dt.year.ge(2010)]
-    out = out.loc[out["description"].apply(count_words_in_text).ge(5)]
-    out = out.loc[out["content"].notna() | out["description"].notna()].copy()
-    out["domain_norm"] = pd.Series(domain, index=out.index, dtype="string")
-    out["keywords_norm"] = out["keywords"].apply(keywords_to_norm).astype("string")
-    out["content"] = out["content"].fillna("").astype(str)
-
-    for step in (
-        remove_records_by_content1,
-        keep_content_between_dic_and_nav,
-        keep_content_before_interest_marker,
-        remove_title_description_from_content,
-        replace_short_content_with_description,
-    ):
-        # 0 bài (trang chặn / chưa tải được bài nào): các bước làm sạch đổi kiểu cột của bảng rỗng
-        # rồi lỗi .str, nên bỏ qua và xuất file rỗng đúng cột
-        if out.empty:
-            break
-        out, _ = step(out)
-
-    out = out.sort_values("publication_date", kind="mergesort").reset_index(drop=True)
-    out.insert(0, "source_row_id", range(len(out)))
-    out = out[CLEAN_COLUMNS]
-    out["content"] = out["content"].astype(str)
-    out.to_parquet(parquet_path, index=False)
-    return len(out)
 
 
 # ---------------------------------------------------------------------------
@@ -358,75 +431,85 @@ def fetch_article(site, fetcher: Fetcher, link: str, category: str) -> tuple[str
 def crawl_range(
     site,
     fetcher: Fetcher,
-    jsonl_path: Path,
+    writer: PartWriter,
     start: date,
     end: date,
     done_links: set[str],
     workers: int,
     max_articles: int | None,
+    resume: Resume,
 ) -> tuple[int, list[tuple[str, str]]]:
     new_articles = 0
     failed: list[tuple[str, str]] = []
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
     try:
-        with jsonl_path.open("a", encoding="utf-8") as sink:
-            for label, items in site.list_batches(fetcher, start, end):
-                todo = list(dict.fromkeys((link, category) for link, category in items if link not in done_links))
-                if max_articles is not None:
-                    todo = todo[: max_articles - new_articles]
-                futures = [pool.submit(fetch_article, site, fetcher, link, category) for link, category in todo]
-                batch_new = 0
-                pending = set(futures)
-                while pending:
-                    # Cho tung nhip ngan de Ctrl+C tren Windows duoc xu ly ngay
-                    finished, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
-                    for future in finished:
-                        link, row, error = future.result()
-                        if row is None:
-                            failed.append((link, error))
-                            continue
-                        sink.write(json.dumps(row, ensure_ascii=False) + "\n")
-                        sink.flush()
-                        done_links.add(link)
-                        batch_new += 1
-                new_articles += batch_new
-                print(f"{label}: liet ke {len(items)} bai, tai moi {batch_new}/{len(todo)} (tong moi {new_articles})")
-                if max_articles is not None and new_articles >= max_articles:
-                    break
+        for label, items in site.list_batches(fetcher, start, end, resume):
+            todo = list(dict.fromkeys((link, category) for link, category in items if link not in done_links))
+            if max_articles is not None:
+                todo = todo[: max_articles - new_articles]
+            futures = [pool.submit(fetch_article, site, fetcher, link, category) for link, category in todo]
+            batch_new = 0
+            pending = set(futures)
+            while pending:
+                # Chờ từng nhịp ngắn để Ctrl+C được xử lý ngay
+                finished, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    link, row, error = future.result()
+                    if row is None:
+                        failed.append((link, error))
+                        continue
+                    writer.add(row)
+                    done_links.add(link)
+                    batch_new += 1
+            new_articles += batch_new
+            print(f"{label}: liet ke {len(items)} bai, tai moi {batch_new}/{len(todo)} (tong moi {new_articles})")
+            if max_articles is not None and new_articles >= max_articles:
+                break
     finally:
-        # Ctrl+C / loi: bao cac luong dung, bo cac bai con trong hang doi thay vi cho tai het
+        # Dừng các luồng, bỏ việc còn chờ, ghi nốt bài đã tải
         fetcher.stop_event.set()
         pool.shutdown(wait=False, cancel_futures=True)
+        writer.flush()
     return new_articles, failed
 
 
 def export_all(site, output_dir: Path) -> None:
-    jsonl_path = output_dir / f"{site.NAME}_articles.jsonl"
-    if not jsonl_path.exists():
+    """Gộp các part vào <NAME>_news.parquet, theo site.COLUMNS nếu có."""
+    path = dataset_path(output_dir, site.NAME)
+    has_legacy = legacy_jsonl_path(output_dir, site.NAME).exists()
+    parts = part_paths(output_dir, site.NAME)
+    if not stored_paths(output_dir, site.NAME) and not parts and not has_legacy:
         print("Chua co bai nao de xuat")
         return
-    raw = export_parquet(jsonl_path, output_dir / f"{site.NAME}_dataset_news.parquet")
-    print(f"Tong trong file: {len(raw)} bai -> {output_dir / f'{site.NAME}_dataset_news.parquet'}")
-    clean_path = output_dir / f"{site.NAME}_equity_news_clean_content.parquet"
-    clean_rows = export_clean_parquet(raw, clean_path, site.DOMAIN)
-    print(f"Format equity_news_clean_content: {clean_rows} bai -> {clean_path}")
+    raw = export_parquet(output_dir, site.NAME, site.DOMAIN, getattr(site, "COLUMNS", RAW_COLUMNS))
+    print(f"Tong trong file: {len(raw)} bai -> {path} (gop va xoa {len(parts)} part)")
+    for legacy in (legacy_jsonl_path(output_dir, site.NAME), legacy_dataset_path(output_dir, site.NAME)):
+        if legacy.exists():
+            print(f"Da gop {legacy.name} (ban cu) vao {path.name}; co the xoa {legacy.name}")
 
 
 def parse_args(site) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=site.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--start", type=date.fromisoformat, default=date(2010, 1, 1))
+    parser.add_argument(
+        "--start",
+        type=date.fromisoformat,
+        default=None,
+        help=f"mac dinh: moi muc tu ngay moi nhat trong file - {RECRAWL_DAYS} ngay ({DEFAULT_START} neu file trong)",
+    )
     parser.add_argument("--end", type=date.fromisoformat, default=None, help="mac dinh: hom nay")
     parser.add_argument("--max-articles", type=int, default=None, help="dung sau khi lay du N bai moi (de chay thu)")
     parser.add_argument(
         "--delay", type=float, default=site.DEFAULT_DELAY, help="khoang cach toi thieu (giay) giua 2 request"
     )
     parser.add_argument("--workers", type=int, default=4, help="so luong tai bai song song (van chiu --delay chung)")
-    parser.add_argument("--export-only", action="store_true", help="khong crawl, chi xuat lai parquet tu jsonl")
+    parser.add_argument(
+        "--export-only", action="store_true", help="khong crawl, chi gop cac part vao <NAME>_news.parquet"
+    )
     parser.add_argument(
         "--watch-hours",
         type=float,
         default=0,
-        help="sau khi crawl xong, cu moi N gio crawl lai 3 ngay gan nhat (0 = chay 1 lan roi thoat)",
+        help="sau khi crawl xong, cu moi N gio crawl tiep tu ngay moi nhat trong file (0 = chay 1 lan roi thoat)",
     )
     parser.add_argument("--out-dir", type=Path, default=OUTPUT_DIR, help="thu muc ghi ket qua")
     parser.add_argument(
@@ -444,6 +527,8 @@ def parse_args(site) -> argparse.Namespace:
     parser.add_argument(
         "--timeout", type=float, default=30.0, help="giay cho moi request (giam xuong khi mang chap chon)"
     )
+    if hasattr(site, "add_arguments"):
+        site.add_arguments(parser)
     return parser.parse_args()
 
 
@@ -451,8 +536,8 @@ def run(site) -> None:
     try:
         _run(site)
     except KeyboardInterrupt:
-        # parquet da xuat trong finally cua _run; thoat ngay, khong cho cac request dang treo
-        print("\n[Ctrl+C] Da dung, bai da tai van con trong jsonl/parquet.", flush=True)
+        # Đã gộp part trong finally của _run; thoát ngay, không chờ request đang treo
+        print("\n[Ctrl+C] Da dung, bai da tai da gop vao parquet.", flush=True)
         sys.stderr.flush()
         os._exit(130)
 
@@ -462,26 +547,34 @@ def _run(site) -> None:
         sys.stdout.reconfigure(encoding="utf-8")
 
     args = parse_args(site)
+    if hasattr(site, "configure"):
+        site.configure(args)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if args.export_only:
         export_all(site, args.out_dir)
         return
 
-    jsonl_path = args.out_dir / f"{site.NAME}_articles.jsonl"
-    fetcher = Fetcher(min_interval=args.delay, timeout=args.timeout, proxy=args.proxy)
-    done_links = load_done_links(jsonl_path)
+    writer = PartWriter(parts_dir(args.out_dir, site.NAME))
+    done_links = load_done_links(args.out_dir, site.NAME)
+    print(f"Da co {len(done_links)} bai trong {dataset_path(args.out_dir, site.NAME).name} (+ part chua gop, file ban cu)")
     for path in args.skip_links:
         skipped = set(pd.read_parquet(path, columns=["link"])["link"].dropna())
         print(f"Bo qua {len(skipped)} bai da co trong {path}")
         done_links |= skipped
-    start = args.start
+    start_arg = args.start
     while True:
         end = args.end or date.today()
-        print(f"{site.DOMAIN}: khoang {start} .. {end} | da co {len(done_links)} bai trong {jsonl_path.name}")
-        # Bị ngắt (Ctrl+C) vẫn xuất parquet từ những bài đã tải; chạy lại sẽ tải tiếp
+        start, resume = resolve_resume(args.out_dir, site.NAME, start_arg, done_links)
+        print(f"{site.DOMAIN}: khoang {start} .. {end} | bo qua {len(done_links)} bai da co")
+        if resume.incremental:
+            for category, category_start in sorted(resume.category_starts.items(), key=lambda item: item[1]):
+                print(f"  muc {category}: tu {category_start}")
+            print(f"  muc chua co bai: tu {resume.default_start} (muon lay lich su thi truyen --start)")
+        # Fetcher mới mỗi lượt: lượt trước đã đặt stop_event
+        fetcher = Fetcher(min_interval=args.delay, timeout=args.timeout, proxy=args.proxy)
         try:
             new_articles, failed = crawl_range(
-                site, fetcher, jsonl_path, start, end, done_links, args.workers, args.max_articles
+                site, fetcher, writer, start, end, done_links, args.workers, args.max_articles, resume
             )
             print(f"\nBai moi lan nay: {new_articles} | loi/bo qua: {len(failed)}")
             for link, error in failed[:10]:
@@ -490,10 +583,10 @@ def _run(site) -> None:
             print(f"\n[dung] {error}")
             return
         finally:
-            export_all(site, args.out_dir)
+            export_all(site, args.out_dir)  # kể cả khi Ctrl+C / lỗi
 
         if args.watch_hours <= 0 or args.end is not None:
             break
         print(f"Cho {args.watch_hours} gio roi crawl lai bai moi...")
         time.sleep(args.watch_hours * 3600)
-        start = date.today() - timedelta(days=3)
+        start_arg = None  # lượt sau crawl tiếp từ file

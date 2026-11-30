@@ -19,10 +19,7 @@ nếu mỗi trang chỉ đếm chữ ký của mình thì 582 bài giữ lại d
 
     python EDA_clean/clean_content.py [--input data_news/raw_news.parquet] [--output ...]
 
-Crawler/news_common.py (export_clean_parquet) import 5 hàm chung ở đây: remove_records_by_content1,
-keep_content_between_dic_and_nav, keep_content_before_interest_marker,
-remove_title_description_from_content, replace_short_content_with_description - giữ tên và tham số
-mặc định.
+Từ 30/11/2026 crawler chỉ ghi bản thô (<trang>_news.parquet), không gọi hàm nào ở đây nữa.
 """
 from __future__ import annotations
 
@@ -55,17 +52,13 @@ OUTPUT_COLUMNS = ["source_row_id", *RAW_COLUMNS, "content_from_description"]
 # ---------------------------------------------------------------------------
 
 MIN_YEAR = 2010
-# Lọc sapo < 5 chữ như crawler đã làm khi xuất (stockbiz, baodautu). Không áp cho vietstock: 5.586 bài
+# Lọc sapo < 5 chữ như crawler bản cũ đã làm khi xuất (stockbiz, baodautu). Không áp cho vietstock: 5.586 bài
 # vietstock có content mà không có sapo. dantri chỉ bỏ bài sapo ngắn khi content cũng < SHORT_CONTENT_WORDS
 # chữ: đo 25/11/2026, 5.741 bài dantri (chủ yếu 2015-2018) có sapo < 5 chữ (5.739 bài sapo rỗng), chỉ 22 bài
 # trong đó không có nội dung (content rỗng / chỉ tên tác giả); số còn lại trung vị khoảng 735 chữ.
 MIN_DESCRIPTION_WORDS = 5
-# Mặc định của remove_records_by_content1 (crawler gọi không truyền phrases)
+# Cụm từ mặc định của remove_records_by_content1
 CONTENT_REMOVE_PHRASES = ("Khóa học online - Phân tích Ngành",)
-# Khoảng DIC / Nam Việt: không còn bài nào khớp (đo 16/11/2026) nên không trang nào gọi; giữ vì crawler
-# còn import keep_content_between_dic_and_nav.
-CONTENT_KEEP_START = "DIC Corp hoàn tất mua thêm để nâng sở hữu công ty con DIC Hospitality lên 99,36% vốn"
-CONTENT_KEEP_END = "Chủ tịch Nam Việt đăng ký thoái toàn bộ 900.000 cổ phiếu -"
 RELATED_CONTENT_MARKER = (
     "Có thể bạn quan tâm",
     "Xem đáp án tại đây",
@@ -85,7 +78,7 @@ SIGNATURE_PATTERN = re.compile(
 )
 # Hộp "Có thể bạn quan tâm:" (+ các dòng "* tiêu đề bài khác" ngay sau) và cụm "Xem thêm / đáp án tại đây"
 # chỉ bỏ đúng phần đó: hộp hay nằm gần đầu bài, cụm "Xem thêm tại đây" nằm giữa câu (105 bài vietstock),
-# cắt từ đó tới hết bài như keep_content_before_interest_marker thì mất nội dung phía sau.
+# cắt từ đó tới hết bài (như luật cũ) thì mất nội dung phía sau.
 RELATED_BOX_HEADER = re.compile(r"(?i)^\s*có thể bạn quan tâm\b")
 RELATED_LINK_PHRASE = re.compile(r"(?i)\s*(?:>+\s*)?xem (?:thêm|đáp án) tại đây(?:\s*>+)?")
 # Không bỏ tự động mọi đoạn dài lặp ở nhiều bài: đo 16/11/2026 thấy lẫn cả nội dung thật theo khuôn ("-
@@ -333,7 +326,7 @@ def filter_records(
     keep_if_content_words: int | None = None,
 ) -> tuple[pd.DataFrame, int]:
     """Bỏ bài không có ngày đăng / đăng trước MIN_YEAR; nếu có min_description_words thì bỏ cả bài sapo
-    ít hơn N chữ và bài không có cả content lẫn sapo (như crawler đã lọc khi xuất). keep_if_content_words:
+    ít hơn N chữ và bài không có cả content lẫn sapo (như crawler bản cũ đã lọc khi xuất). keep_if_content_words:
     bài sapo ngắn vẫn giữ nếu content có từ ngần ấy chữ trở lên."""
     keep = df["publication_date"].notna() & df["publication_date"].dt.year.ge(MIN_YEAR)
     if min_description_words is not None:
@@ -406,46 +399,6 @@ def remove_records_by_title(df: pd.DataFrame, pattern: re.Pattern) -> tuple[pd.D
     )
     return df.loc[~remove_mask].copy(), int(remove_mask.sum())
 
-
-def keep_content_between_dic_and_nav(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
-    """Giữ đoạn giữa 2 mốc của bài DIC / Nam Việt (không còn bài nào khớp; giữ cho crawler)."""
-
-    def keep_between_markers(raw: object) -> tuple[object, bool]:
-        if pd.isna(raw):
-            return raw, False
-        text = str(raw)
-        search_text = text.casefold()
-        start_index = search_text.find(CONTENT_KEEP_START.casefold())
-        if start_index == -1:
-            return raw, False
-        content_start_index = start_index + len(CONTENT_KEEP_START)
-        end_index = search_text.find(CONTENT_KEEP_END.casefold(), content_start_index)
-        if end_index == -1:
-            return raw, False
-        return text[content_start_index:end_index].strip(), True
-
-    out = df.copy()
-    cleaned = [keep_between_markers(value) for value in out["content"]]
-    out["content"] = [value for value, _ in cleaned]
-    return out, sum(changed for _, changed in cleaned)
-
-
-def keep_content_before_interest_marker(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
-    """Cắt content từ "Có thể bạn quan tâm" / "Xem đáp án tại đây" / "Xem thêm tại đây" tới hết bài."""
-
-    def keep_before_marker(raw: object) -> tuple[object, bool]:
-        if pd.isna(raw):
-            return raw, False
-        text = str(raw)
-        marker_index = _first_marker_index(text, RELATED_CONTENT_MARKER)
-        if marker_index == -1:
-            return raw, False
-        return text[:marker_index].strip(), True
-
-    out = df.copy()
-    cleaned = [keep_before_marker(value) for value in out["content"]]
-    out["content"] = [value for value, _ in cleaned]
-    return out, sum(changed for _, changed in cleaned)
 
 
 def remove_title_description_from_content(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
@@ -794,7 +747,7 @@ def clean_baodautu(df: pd.DataFrame, signatures: set[str]) -> tuple[pd.DataFrame
 
 
 def clean_dantri(df: pd.DataFrame, signatures: set[str]) -> tuple[pd.DataFrame, dict[str, int]]:
-    """dantri: bản thô (jsonl của crawler). Bài sapo ngắn / rỗng vẫn giữ nếu content có từ
+    """dantri: bản thô (dantri_news.parquet của crawler). Bài sapo ngắn / rỗng vẫn giữ nếu content có từ
     SHORT_CONTENT_WORDS chữ; dòng tên tác giả cuối bài ("An Hạ", "Phương Mai - Quốc Thắng") do bước chữ
     ký bỏ."""
     return run_steps(df, "dantri.com.vn", [

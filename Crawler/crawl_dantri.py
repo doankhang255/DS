@@ -1,6 +1,4 @@
-"""Crawl mục "Kinh doanh" của dantri.com.vn (category "Kinh doanh" như bộ thử), xuất theo format
-của news_common.py.
-
+"""
 Cách lấy danh sách bài: sitemap theo tháng của chính trang
 (https://dantri.com.vn/sitemaps/Article-{năm}-{tháng}-01.xml, có từ 2005), giữ link trong thư mục
 /kinh-doanh/. Không quét trang danh mục vì robots.txt của dantri cấm các trang /trang-N. Ngày đăng
@@ -9,8 +7,8 @@ chú thích ảnh); bài cũ (khoảng 2010) không có <p> thì lấy từng <d
 
 Ví dụ (từ thư mục gốc dự án):
     python Crawler\\crawl_dantri.py --start 2024-01-01 --max-articles 20   # chạy thử
-    python Crawler\\crawl_dantri.py                     # 2010-01-01 .. hôm nay, chạy tiếp được
-    python Crawler\\crawl_dantri.py --export-only       # chỉ xuất lại 2 file parquet
+    python Crawler\\crawl_dantri.py --delay 6 --workers 1   # crawl tiếp từ ngày mới nhất trong file tới hôm nay
+    python Crawler\\crawl_dantri.py --export-only       # chỉ gộp part vào dantri_news.parquet
 """
 
 from __future__ import annotations
@@ -37,19 +35,18 @@ from news_common import (
 
 NAME = "dantri"
 DOMAIN = "dantri.com.vn"
-# robots.txt của dantri đặt Crawl-delay: 1 cho các bot lớn
-DEFAULT_DELAY = 1.0
+DEFAULT_DELAY = 1.0  # Crawl-delay của robots.txt; thực tế cần --delay 6
 CATEGORY = "Kinh doanh"
 SITEMAP_URL = "https://dantri.com.vn/sitemaps/Article-{year}-{month:02d}-01.xml"
 SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 
-# /kinh-doanh/<slug>-<yyyymmddHHMMSS + ms>.htm (từ khoảng 2016); bài cũ hơn: <slug>-<10 chữ số>.htm,
-# không có ngày trong link (VD ...-1265170719.htm đăng 31/01/2010)
+# /kinh-doanh/<slug>-<yyyymmddHHMMSS + ms>.htm; bài trước ~2016: <slug>-<10 chữ số>.htm, không có ngày
 ARTICLE_LINK_PATTERN = re.compile(r"^https://dantri\.com\.vn/kinh-doanh/[a-z0-9-]+-(?:(\d{8})\d{9}|\d{10})\.htm$")
 TITLE_SUFFIX_PATTERN = re.compile(r"\s*\|\s*Báo Dân trí\s*$", re.IGNORECASE)
 
 
-def list_batches(fetcher, start: date, end: date):
+def list_batches(fetcher, start: date, end: date, resume=None):
+    # Chỉ 1 mục nên dùng thẳng start
     for year, month in iter_months(start, end):
         response = fetcher.request("GET", SITEMAP_URL.format(year=year, month=month))
         if response is None or response.status_code != 200:
@@ -62,15 +59,14 @@ def list_batches(fetcher, start: date, end: date):
             match = ARTICLE_LINK_PATTERN.match(link)
             if not match:
                 continue
-            # Link cũ không có ngày: sitemap đã chia theo tháng nên giữ cả tháng
+            # Link cũ không có ngày: giữ cả tháng
             if match.group(1) is None or start <= datetime.strptime(match.group(1), "%Y%m%d").date() <= end:
                 items.append((link, CATEGORY))
         yield f"{year}-{month:02d}", items
 
 
 def div_lines(container) -> str:
-    """Bài cũ (khoảng 2010) không có <p>: mỗi đoạn là 1 <div> con trực tiếp của khung nội dung.
-    Bỏ khối có ảnh / bảng (ảnh kèm chú thích)."""
+    """Bài cũ không có <p>: mỗi <div> con là 1 đoạn; bỏ khối có ảnh / bảng."""
     if container is None:
         return ""
     lines = []
@@ -103,7 +99,6 @@ def parse_article(content: bytes, link: str, category: str) -> dict | None:
         title=title,
         description=first_attribute(document, '//meta[@name="description"]/@content'),
         keywords=keywords_json(first_attribute(document, '//meta[@name="keywords"]/@content')),
-        author=first_text(document, '//*[contains(@class, "author-name")]'),
         publication_date=publication_date,
         content=paragraphs(body[0] if body else None) or div_lines(body[0] if body else None),
     )

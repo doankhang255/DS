@@ -6,16 +6,11 @@
 - "Thông tin doanh nghiệp" (/thong-tin-doanh-nghiep-d36): tin sản phẩm, dịch vụ của doanh nghiệp.
 category ghi theo đường dẫn mục như bộ thử ("/suc-khoe-doanh-nghiep-d53").
 
-Cách lấy danh sách bài: trang danh mục /{mục}/p{trang}, quét lần lượt từng mục đến trang không
-còn bài mới (sitemap theo tháng của trang đang lỗi "Not found act function sitemap_month"). Trang
-danh mục không ghi ngày nên lần nào cũng quét hết các trang; bài đã tải thì bỏ qua. Bài nằm ở
-nhiều mục thì lấy category của mục quét trước. Thông tin bài lấy từ thẻ meta, ngày đăng từ dòng
-"tác giả - dd/mm/yyyy HH:MM", content từ các <p> của #content_detail_news.
-
 Ví dụ (từ thư mục gốc dự án):
     python Crawler\\crawl_baodautu.py --max-articles 20   # chạy thử
-    python Crawler\\crawl_baodautu.py                     # toàn bộ mục, chạy tiếp được
-    python Crawler\\crawl_baodautu.py --export-only       # chỉ xuất lại 2 file parquet
+    python Crawler\\crawl_baodautu.py                     # crawl tiếp tới bài mới nhất lần trước
+    python Crawler\\crawl_baodautu.py --start 2010-01-01  # quét hết các trang của mọi mục
+    python Crawler\\crawl_baodautu.py --export-only       # chỉ gộp part vào baodautu_news.parquet
 """
 
 from __future__ import annotations
@@ -37,11 +32,12 @@ CATEGORIES = [
 ]
 LIST_URL = "https://baodautu.vn{category}/p{page}"
 MAX_PAGES = 5000
-MAX_BAD_PAGES = 5  # trang danh sách tải lỗi liên tiếp thì coi như hết mục
+MAX_BAD_PAGES = 5  # liền chừng này trang lỗi thì coi là hết mục
+KNOWN_PAGES_TO_STOP = 2  # crawl tiếp: liền chừng này trang toàn bài đã có thì dừng mục
 
 ARTICLE_LINK_PATTERN = re.compile(r"^https://baodautu\.vn/[a-z0-9-]+-d\d+\.html$")
 POST_TIME_PATTERN = re.compile(r"(\d{2}/\d{2}/\d{4} \d{2}:\d{2})")
-# Danh sách bài của mục; cột phải (col300) và khối doanh nghiệp (long_form_home) là bài mục khác
+# Bài của mục; cột phải (col300) và long_form_home là bài mục khác
 LIST_XPATH = (
     '//div[contains(@class, "list_news_home") or contains(@class, "news_focus")'
     ' or contains(@class, "news_top_box") or contains(@class, "col235")]//a/@href'
@@ -49,28 +45,33 @@ LIST_XPATH = (
 MAIN_LIST_XPATH = '//div[contains(@class, "list_news_home")]//a/@href'
 
 
-def list_batches(fetcher, start: date, end: date):
+def list_batches(fetcher, start: date, end: date, resume):
     for category in CATEGORIES:
         seen_main_links: set[str] = set()
         bad_pages = 0
+        known_pages = 0  # số trang liền toàn bài đã có
         for page in range(1, MAX_PAGES + 1):
             if fetcher.stop_event.is_set():
                 return
             response = fetcher.request("GET", LIST_URL.format(category=category, page=page))
             if response is None or response.status_code != 200:
-                # 1 trang lỗi thì bỏ qua trang đó, không bỏ cả phần còn lại của mục
-                bad_pages += 1
+                bad_pages += 1  # bỏ qua trang lỗi, không bỏ cả mục
                 print(f"  [bo qua] {category} trang {page}: khong lay duoc danh sach ({bad_pages}/{MAX_BAD_PAGES})")
                 if bad_pages >= MAX_BAD_PAGES:
                     break
                 continue
             bad_pages = 0
             document = parse_html(response.content)
-            # Quá trang cuối, trang danh mục vẫn hiện lại danh sách cũ thay vì trang trống
+            # Quá trang cuối thì trang hiện lại danh sách cũ
             main_links = {link for link in document.xpath(MAIN_LIST_XPATH) if ARTICLE_LINK_PATTERN.match(link)}
             if not main_links - seen_main_links:
                 break
             seen_main_links |= main_links
+            # Crawl tiếp: đã tới phần có sẵn trong file thì dừng mục
+            known_pages = known_pages + 1 if main_links <= resume.known_links else 0
+            if resume.incremental and known_pages >= KNOWN_PAGES_TO_STOP:
+                print(f"  {category} trang {page}: {KNOWN_PAGES_TO_STOP} trang lien nhau toan bai da co, dung muc")
+                break
             links = [link for link in document.xpath(LIST_XPATH) if ARTICLE_LINK_PATTERN.match(link)]
             yield f"{category} trang {page}", [(link, category) for link in dict.fromkeys(links)]
 
@@ -91,7 +92,6 @@ def parse_article(content: bytes, link: str, category: str) -> dict | None:
         title=title,
         description=first_attribute(document, '//meta[@name="description"]/@content'),
         keywords=keywords_json(first_attribute(document, '//meta[@name="keywords"]/@content')),
-        author=first_text(document, '//a[contains(@class, "author")]'),
         publication_date=publication_date,
         content=paragraphs(body[0] if body else None),
     )

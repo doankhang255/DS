@@ -3,18 +3,17 @@
     python EDA_clean/EDA_raw_news.py      # ghép 4 nguồn -> data_news/raw_news.parquet
 
 Bảng thô có 7 cột RAW_NEWS_COLUMNS, chưa qua bước làm sạch nào (lọc năm, lọc sapo, làm sạch content
-đều nằm ở EDA_clean/clean_content.py). Riêng stockbiz / baodautu chỉ còn bản crawler đã đưa về format
-kho và chạy 5 bước của clean_content.py lúc xuất, không còn bản thô.
+đều nằm ở EDA_clean/clean_content.py). Mỗi trang 1 file Crawler/data/.../<trang>_news.parquet. Riêng
+stockbiz_news / baodautu_news hiện là bản crawler cũ đã đưa về format kho và chạy 5 bước của
+clean_content.py lúc xuất, không còn bản thô; từ 30/11/2026 crawler chỉ ghi bản thô (lần gộp sau đưa 2 file
+này về cột thô).
 
-Các hàm tiện ích bên dưới: normalize_text_columns và count_words_in_text được code crawler và
-EDA_clean/clean_content.py import, nên giữ tên và cách gọi.
+count_words_in_text bên dưới được EDA_clean/clean_content.py import, nên giữ tên và cách gọi.
 """
 from __future__ import annotations
-import json
 import os
 from pathlib import Path
 import re
-from typing import Iterable
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -22,13 +21,17 @@ DATA_NEWS_DIR = PROJECT_ROOT / "data_news"
 CRAWLER_DATA_DIR = PROJECT_ROOT / "Crawler" / "data"
 RAW_NEWS_PATH = DATA_NEWS_DIR / "raw_news.parquet"
 RAW_NEWS_COLUMNS = ["link", "publication_date", "domain_norm", "category", "title", "description", "content"]
-VIETSTOCK_PATH = CRAWLER_DATA_DIR / "vietstock" / "vietstock_news.parquet"
+VIETSTOCK_PATH = CRAWLER_DATA_DIR / "vietstock_news.parquet"
 STOCKBIZ_PATH = CRAWLER_DATA_DIR / "stockbiz_news.parquet"
-# Crawl bù stockbiz (bài chưa có trong STOCKBIZ_PATH), bản thô dạng jsonl; chưa có thì bỏ qua
-STOCKBIZ_BACKFILL_PATH = CRAWLER_DATA_DIR / "stockbiz_backfill" / "stockbiz_articles.jsonl"
+# Crawl bù stockbiz (bài chưa có trong STOCKBIZ_PATH): bản thô crawler xuất cuối mỗi lần chạy; chưa có thì bỏ
+# qua. Đọc file đầu tiên có trong danh sách: tên mới, rồi tên của crawler bản cũ (_dataset_news).
+STOCKBIZ_BACKFILL_PATHS = (
+    CRAWLER_DATA_DIR / "stockbiz_backfill" / "stockbiz_news.parquet",
+    CRAWLER_DATA_DIR / "stockbiz_backfill" / "stockbiz_dataset_news.parquet",
+)
 BAODAUTU_PATH = CRAWLER_DATA_DIR / "baodautu_news.parquet"
-# Crawler dantri ghi nối từng bài vào jsonl (bản thô đầy đủ nhất, kể cả khi đang crawl)
-DANTRI_PATH = CRAWLER_DATA_DIR / "dantri_articles.jsonl"
+# dantri: bản thô đầy đủ crawler xuất cuối mỗi lần chạy (bài đang crawl dở nằm trong dantri_parts/, chưa tính)
+DANTRI_PATH = CRAWLER_DATA_DIR / "dantri_news.parquet"
 
 TEXT_COLUMNS = [
     "link",
@@ -37,7 +40,6 @@ TEXT_COLUMNS = [
     "title",
     "description",
     "keywords",
-    "author",
 ]
 NULL_LIKE_VALUES = {"", "0", "null", "nan", "none"}
 
@@ -51,15 +53,6 @@ def load_input_data(path: str | Path) -> pd.DataFrame:
     else:
         raise ValueError("INPUT_PATH must point to a .parquet file.")
     return df
-
-
-def normalize_text_columns(df: pd.DataFrame, text_columns: Iterable[str]) -> pd.DataFrame:
-    out = df.copy()
-    for column in text_columns:
-        out[column] = out[column].astype("string")
-        out[column] = out[column].str.replace(r"[\x00-\x1F\x7F-\x9F]", " ", regex=True)
-        out[column] = out[column].str.replace(r"\s+", " ", regex=True).str.strip()
-    return out
 
 
 def build_missing_records(df: pd.DataFrame) -> pd.DataFrame:
@@ -263,18 +256,6 @@ def build_domain_record_counts(df: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
-def read_jsonl(path: Path) -> pd.DataFrame:
-    """Đọc file jsonl của crawler (chỉ đọc). Crawler có thể đang ghi nối: dòng cuối ghi dở thì bỏ qua."""
-    rows = []
-    with open(path, encoding="utf-8") as handle:
-        for line in handle:
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-    return pd.DataFrame(rows)
-
-
 def to_raw_news(df: pd.DataFrame, domain: str) -> pd.DataFrame:
     """Đưa bảng của 1 trang về RAW_NEWS_COLUMNS: giữ nguyên chữ, chỉ đặt domain_norm và đọc ngày đăng."""
     out = pd.DataFrame(index=df.index)
@@ -291,15 +272,16 @@ def to_raw_news(df: pd.DataFrame, domain: str) -> pd.DataFrame:
 
 
 def load_vietstock(path: Path = VIETSTOCK_PATH) -> pd.DataFrame:
-    """Bản thô của crawler vietstock (13 cột); bỏ article_id (mã số của vietstock), author, source..."""
+    """Bản thô của crawler vietstock (12 cột); bỏ article_id (mã số của vietstock), source..."""
     return to_raw_news(pd.read_parquet(path), "vietstock.vn")
 
 
-def load_stockbiz(path: Path = STOCKBIZ_PATH, backfill_path: Path = STOCKBIZ_BACKFILL_PATH) -> pd.DataFrame:
+def load_stockbiz(path: Path = STOCKBIZ_PATH, backfill_paths: tuple[Path, ...] = STOCKBIZ_BACKFILL_PATHS) -> pd.DataFrame:
     """File đã xuất (đã qua 5 bước làm sạch) + phần crawl bù (thô); trùng link giữ bản trong file đã xuất."""
     frames = [to_raw_news(pd.read_parquet(path), "stockbiz.vn")]
-    if backfill_path.exists():
-        frames.append(to_raw_news(read_jsonl(backfill_path), "stockbiz.vn"))
+    backfill_path = next((candidate for candidate in backfill_paths if candidate.exists()), None)
+    if backfill_path is not None:
+        frames.append(to_raw_news(pd.read_parquet(backfill_path), "stockbiz.vn"))
     return pd.concat(frames, ignore_index=True).drop_duplicates(subset=["link"], keep="first")
 
 
@@ -308,7 +290,7 @@ def load_baodautu(path: Path = BAODAUTU_PATH) -> pd.DataFrame:
 
 
 def load_dantri(path: Path = DANTRI_PATH) -> pd.DataFrame:
-    return to_raw_news(read_jsonl(path), "dantri.com.vn").drop_duplicates(subset=["link"], keep="first")
+    return to_raw_news(pd.read_parquet(path), "dantri.com.vn").drop_duplicates(subset=["link"], keep="first")
 
 
 # Thứ tự cũng là thứ tự ưu tiên khi trùng link giữa 2 trang

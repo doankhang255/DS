@@ -13,13 +13,13 @@ Kế hoạch và phân công: [docs/FinNews_Tracker_Ke_hoach_trien_khai.pdf](doc
 ## Cấu trúc
 
 ```
-Crawler/                  crawl_vietstock.py - crawl danh sách + meta bài vietstock.vn
-                          crawl_vietstock_ver2.py - equity news vietstock (13 kênh con): meta trước, nội dung sau
-                          crawl_baodautu.py - baodautu.vn (Sức khỏe doanh nghiệp, Đầu tư tài chính), cùng cách làm
+Crawler/                  mỗi trang 1 file parquet thô trong Crawler/data/ (<trang>_news.parquet)
+                          crawl_vietstock.py - equity news vietstock (13 kênh con), liệt kê + tải bài 1 lượt
+                          crawl_baodautu.py - baodautu.vn (Sức khỏe doanh nghiệp, Đầu tư tài chính, Thông tin DN)
                           crawl_stockbiz.py - stockbiz.vn (Doanh nghiệp, Thị trường, Tài chính), từ 09/2021;
                             robots.txt: ai-train=no - KHÔNG dùng nội dung để train / fine-tune mô hình
-                          crawl_store.py - lưu parquet + csv mẫu 1000 bài, duyệt danh sách phân trang
-                            và phase content dùng chung
+                          crawl_dantri.py - dantri.com.vn (giãn request >= 6 giây, nhanh hơn bị chặn IP)
+                          news_common.py - phần dùng chung: tải trang, ghi part tạm, gộp vào <trang>_news.parquet
                           (diendandoanhnghiep.vn chặn mọi bot - trả 403 "Access Denied", kể cả bot Common Crawl -
                             nên đã bỏ nguồn này; bộ dữ liệu thử chỉ có bài 01/2018–12/2023 của trang)
 EDA_clean/                làm sạch dữ liệu thô -> corpus tin doanh nghiệp
@@ -63,19 +63,18 @@ thức, tên cũ trước khi đổi tên tìm từ kho tin, tên thương hiệ
 ## Chạy
 
 ```bash
-# Crawl vietstock (mặc định 2010-01-01 -> hôm nay, chạy tiếp được khi bị ngắt)
-python Crawler/crawl_vietstock.py --start 2024-01-01 --max-articles 20
-
-# Crawl equity news, 2 phase (chạy tiếp được khi bị ngắt), dữ liệu parquet trong Crawler/data/<trang>/:
-# 1. meta: tiêu đề, ngày, chuyên mục, sapo từ trang danh sách -> meta.parquet + meta_sample_1000.csv
-python Crawler/crawl_vietstock_ver2.py --phase meta --start 2010-01-01 --end 2015-12-31 --workers 4 --delay 0.5
-# 2. content: nội dung, tác giả, nguồn từ trang bài -> vietstock_news.parquet + vietstock_news_sample_1000.csv (1000 bài ngẫu nhiên để kiểm tra)
-python Crawler/crawl_vietstock_ver2.py --phase content --start 2010-01-01 --end 2010-12-31 --workers 4 --delay 0.5
-# các trang khác: cùng tham số (baodautu có từ 10/2019, stockbiz từ 09/2021)
-python Crawler/crawl_baodautu.py --phase meta --start 2019-01-01
-python Crawler/crawl_baodautu.py --phase content --workers 4
-python Crawler/crawl_stockbiz.py --phase meta --start 2021-09-01
-python Crawler/crawl_stockbiz.py --phase content --workers 4
+# Crawl: mỗi trang chỉ 1 file thô (chạy tiếp được khi bị ngắt; trong lúc crawl có file tạm
+# <trang>_parts/part-*.parquet, gộp vào file chính khi dừng). Mặc định crawl tiếp từ ngày đăng mới nhất trong
+# file tới hôm nay: mỗi kênh / mục từ ngày mới nhất của nó (lùi 3 ngày), mục chưa có bài thì từ ngày mới nhất
+# của cả file; baodautu (trang danh mục không ghi ngày) dừng mục khi gặp 2 trang liền toàn bài đã có.
+# --start để crawl bù 1 khoảng cũ / lấy lịch sử mục mới.
+# vietstock -> Crawler/data/vietstock_news.parquet (liệt kê + tải bài 1 lượt)
+python Crawler/crawl_vietstock.py --workers 4 --delay 0.5
+python Crawler/crawl_vietstock.py --start 2024-01-01 --end 2024-01-31 --max-articles 20   # chạy thử
+# các trang khác -> Crawler/data/<trang>_news.parquet
+python Crawler/crawl_baodautu.py --workers 4
+python Crawler/crawl_stockbiz.py --workers 4
+python Crawler/crawl_dantri.py --delay 6 --workers 1
 
 # Làm sạch: ghép bộ dữ liệu crawl của các trang -> data_news/raw_news.parquet,
 # rồi làm sạch theo từng trang (tách bài theo domain_norm) -> data_news/equity_news_clean_content.parquet
