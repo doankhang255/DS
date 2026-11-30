@@ -48,12 +48,13 @@ không phụ thuộc thư mục đang đứng.
 
 ## Dữ liệu
 
-Git chỉ chứa `categories.csv`, `domain_norm.csv`, `vn_stock_symbols.csv` (mã, tên công ty chính
+Git chỉ chứa `vn_stock_symbols.csv` (mã, tên công ty chính
 thức, tên cũ trước khi đổi tên tìm từ kho tin, tên thương hiệu (tuyển tay và tra trên web, đã lọc trên kho tin), sàn, trạng thái). Các file còn lại lấy từ nơi lưu chung của nhóm rồi đặt đúng chỗ:
 
 | File | Dùng cho |
 |---|---|
-| `data_news/equity_news_clean_content.parquet` | corpus đã làm sạch (bộ thử) |
+| `data_news/raw_news.parquet` | bảng thô ghép bộ dữ liệu crawl của các trang (`EDA_clean/EDA_raw_news.py`) |
+| `data_news/equity_news_clean_content.parquet` | kho tin đã làm sạch, mỗi trang 1 bộ luật (`EDA_clean/clean_content.py`) |
 | `data_news/GT.csv`, `data_news/Đức_GT.csv` | nhãn tay của 2 người gán |
 | `data_news/data_tokenized/equity_news_tokenized_vncorenlp.parquet` | đầu vào PhoBERT |
 | `sentiment_label_method/Traditional_ML/Common/tune_holdout/*.csv` | chia Tune/Holdout cho `improve/` |
@@ -68,7 +69,7 @@ python Crawler/crawl_vietstock.py --start 2024-01-01 --max-articles 20
 # Crawl equity news, 2 phase (chạy tiếp được khi bị ngắt), dữ liệu parquet trong Crawler/data/<trang>/:
 # 1. meta: tiêu đề, ngày, chuyên mục, sapo từ trang danh sách -> meta.parquet + meta_sample_1000.csv
 python Crawler/crawl_vietstock_ver2.py --phase meta --start 2010-01-01 --end 2015-12-31 --workers 4 --delay 0.5
-# 2. content: nội dung, tác giả, nguồn từ trang bài -> news.parquet + news_sample_1000.csv (1000 bài ngẫu nhiên để kiểm tra)
+# 2. content: nội dung, tác giả, nguồn từ trang bài -> vietstock_news.parquet + vietstock_news_sample_1000.csv (1000 bài ngẫu nhiên để kiểm tra)
 python Crawler/crawl_vietstock_ver2.py --phase content --start 2010-01-01 --end 2010-12-31 --workers 4 --delay 0.5
 # các trang khác: cùng tham số (baodautu có từ 10/2019, stockbiz từ 09/2021)
 python Crawler/crawl_baodautu.py --phase meta --start 2019-01-01
@@ -76,10 +77,12 @@ python Crawler/crawl_baodautu.py --phase content --workers 4
 python Crawler/crawl_stockbiz.py --phase meta --start 2021-09-01
 python Crawler/crawl_stockbiz.py --phase content --workers 4
 
-# Làm sạch: dataset_news -> clean_news -> equity_news -> equity_news_clean_content
-python EDA_clean/news_clean.py
-python EDA_clean/to_equity_news.py
+# Làm sạch: ghép bộ dữ liệu crawl của các trang -> data_news/raw_news.parquet,
+# rồi làm sạch theo từng trang (tách bài theo domain_norm) -> data_news/equity_news_clean_content.parquet
+python EDA_clean/EDA_raw_news.py
 python EDA_clean/clean_content.py
+# EDA trước / sau khi làm sạch, theo docs/quy_trinh_eda_truoc_sau_lam_sach.pdf: mở notebook
+# EDA_clean/eda_truoc_sau_lam_sach.ipynb, chạy lần lượt từng ô (kết quả ghi ra data_news/eda/)
 
 # Gắn công ty vào bài -> data_news/firm_extract/ (đổi luật/danh sách thì xoá firm_extract/chunks trước)
 python run_firm_extractor.py --limit 2000      # bỏ --limit để chạy cả corpus
@@ -93,6 +96,3 @@ python sentiment_label_method/model/frozen_feature_probe.py          # E2
 python sentiment_label_method/model/finetune_phobert.py              # E3
 python sentiment_label_method/inference/score_corpus_phobert.py      # chấm cả corpus
 ```
-
-`EDA_clean/to_equity_news.py` đọc `clean_news_tokenized.parquet`, file này chưa có script nào trong repo
-tạo ra; pipeline làm sạch sẽ được gom lại khi crawl dữ liệu chính thức.

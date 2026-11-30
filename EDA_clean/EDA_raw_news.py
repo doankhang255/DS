@@ -1,4 +1,17 @@
+"""Khâu dữ liệu thô: đọc bộ dữ liệu crawl của từng trang, ghép thành 1 bảng thô, in số liệu EDA.
+
+    python EDA_clean/EDA_raw_news.py      # ghép 4 nguồn -> data_news/raw_news.parquet
+
+Bảng thô có 7 cột RAW_NEWS_COLUMNS, chưa qua bước làm sạch nào (lọc năm, lọc sapo, làm sạch content
+đều nằm ở EDA_clean/clean_content.py). Riêng stockbiz / baodautu chỉ còn bản crawler đã đưa về format
+kho và chạy 5 bước của clean_content.py lúc xuất, không còn bản thô.
+
+Các hàm tiện ích bên dưới: normalize_text_columns và count_words_in_text được code crawler và
+EDA_clean/clean_content.py import, nên giữ tên và cách gọi.
+"""
 from __future__ import annotations
+import json
+import os
 from pathlib import Path
 import re
 from typing import Iterable
@@ -6,7 +19,16 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_NEWS_DIR = PROJECT_ROOT / "data_news"
-INPUT_PATH = DATA_NEWS_DIR / "dataset_news.parquet"
+CRAWLER_DATA_DIR = PROJECT_ROOT / "Crawler" / "data"
+RAW_NEWS_PATH = DATA_NEWS_DIR / "raw_news.parquet"
+RAW_NEWS_COLUMNS = ["link", "publication_date", "domain_norm", "category", "title", "description", "content"]
+VIETSTOCK_PATH = CRAWLER_DATA_DIR / "vietstock" / "vietstock_news.parquet"
+STOCKBIZ_PATH = CRAWLER_DATA_DIR / "stockbiz_news.parquet"
+# Crawl bù stockbiz (bài chưa có trong STOCKBIZ_PATH), bản thô dạng jsonl; chưa có thì bỏ qua
+STOCKBIZ_BACKFILL_PATH = CRAWLER_DATA_DIR / "stockbiz_backfill" / "stockbiz_articles.jsonl"
+BAODAUTU_PATH = CRAWLER_DATA_DIR / "baodautu_news.parquet"
+# Crawler dantri ghi nối từng bài vào jsonl (bản thô đầy đủ nhất, kể cả khi đang crawl)
+DANTRI_PATH = CRAWLER_DATA_DIR / "dantri_articles.jsonl"
 
 TEXT_COLUMNS = [
     "link",
@@ -236,48 +258,105 @@ def build_domain_record_counts(df: pd.DataFrame) -> pd.DataFrame:
     return domain_record_counts
 
 
+# ---------------------------------------------------------------------------
+# Đọc bộ dữ liệu crawl của từng trang -> bảng thô 7 cột
+# ---------------------------------------------------------------------------
+
+
+def read_jsonl(path: Path) -> pd.DataFrame:
+    """Đọc file jsonl của crawler (chỉ đọc). Crawler có thể đang ghi nối: dòng cuối ghi dở thì bỏ qua."""
+    rows = []
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return pd.DataFrame(rows)
+
+
+def to_raw_news(df: pd.DataFrame, domain: str) -> pd.DataFrame:
+    """Đưa bảng của 1 trang về RAW_NEWS_COLUMNS: giữ nguyên chữ, chỉ đặt domain_norm và đọc ngày đăng."""
+    out = pd.DataFrame(index=df.index)
+    for column in RAW_NEWS_COLUMNS:
+        out[column] = df[column] if column in df.columns else pd.NA
+    out["domain_norm"] = domain
+    if not pd.api.types.is_datetime64_any_dtype(out["publication_date"]):
+        out["publication_date"] = parse_publication_date_series(out["publication_date"])
+    out["publication_date"] = out["publication_date"].astype("datetime64[us]")
+    for column in RAW_NEWS_COLUMNS:
+        if column != "publication_date":
+            out[column] = out[column].astype("string")
+    return out.reset_index(drop=True)
+
+
+def load_vietstock(path: Path = VIETSTOCK_PATH) -> pd.DataFrame:
+    """Bản thô của crawler vietstock (13 cột); bỏ article_id (mã số của vietstock), author, source..."""
+    return to_raw_news(pd.read_parquet(path), "vietstock.vn")
+
+
+def load_stockbiz(path: Path = STOCKBIZ_PATH, backfill_path: Path = STOCKBIZ_BACKFILL_PATH) -> pd.DataFrame:
+    """File đã xuất (đã qua 5 bước làm sạch) + phần crawl bù (thô); trùng link giữ bản trong file đã xuất."""
+    frames = [to_raw_news(pd.read_parquet(path), "stockbiz.vn")]
+    if backfill_path.exists():
+        frames.append(to_raw_news(read_jsonl(backfill_path), "stockbiz.vn"))
+    return pd.concat(frames, ignore_index=True).drop_duplicates(subset=["link"], keep="first")
+
+
+def load_baodautu(path: Path = BAODAUTU_PATH) -> pd.DataFrame:
+    return to_raw_news(pd.read_parquet(path), "baodautu.vn")
+
+
+def load_dantri(path: Path = DANTRI_PATH) -> pd.DataFrame:
+    return to_raw_news(read_jsonl(path), "dantri.com.vn").drop_duplicates(subset=["link"], keep="first")
+
+
+# Thứ tự cũng là thứ tự ưu tiên khi trùng link giữa 2 trang
+LOADERS = (
+    ("vietstock.vn", load_vietstock),
+    ("stockbiz.vn", load_stockbiz),
+    ("baodautu.vn", load_baodautu),
+    ("dantri.com.vn", load_dantri),
+)
+
+
+def build_raw_store() -> pd.DataFrame:
+    """Ghép bộ dữ liệu thô của các trang, bỏ trùng link (giữ bản của trang đứng trước trong LOADERS)."""
+    frames = []
+    for domain, loader in LOADERS:
+        frame = loader()
+        print(f"Doc {domain}: {len(frame)} bai")
+        frames.append(frame)
+    raw = pd.concat(frames, ignore_index=True)
+    duplicated = raw["link"].duplicated(keep="first")
+    print("Trung link giua cac trang:", int(duplicated.sum()))
+    return raw.loc[~duplicated, RAW_NEWS_COLUMNS].reset_index(drop=True)
+
+
+def write_parquet_atomic(df: pd.DataFrame, path: Path) -> None:
+    """Ghi ra file tạm rồi đổi tên: bị ngắt giữa chừng không để lại file hỏng."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    df.to_parquet(tmp, index=False)
+    os.replace(tmp, path)
+
+
+def print_raw_summary(raw: pd.DataFrame) -> None:
+    year = raw["publication_date"].dt.year.astype("Int64")
+    print("\nSo bai theo trang x nam:")
+    print(pd.crosstab(year, raw["domain_norm"], margins=True, margins_name="Tong").to_string())
+    print("\nSo bai thieu (rong / null) theo cot x trang:")
+    empty = raw[["title", "description", "content"]].apply(lambda s: s.fillna("").str.strip().eq(""))
+    empty["publication_date"] = raw["publication_date"].isna()
+    print(empty.groupby(raw["domain_norm"]).sum().to_string())
+
+
 def main() -> None:
-    raw_df = load_input_data(INPUT_PATH)
-    normal_text = normalize_text_columns(raw_df, TEXT_COLUMNS)
-    parsed_publication_date = parse_publication_date_series(normal_text["publication_date"])
-    has_description_df, missing_description_df = split_missing_description_rows(normal_text)
-    missing_records = build_missing_records(normal_text)
-    duplicate_rows = build_duplicate_link_date_rows(normal_text)
-    year_record_counts = build_year_record_counts(normal_text)
-    unique_domains = build_unique_domains(normal_text)
-    description_word_count_percentiles = calculate_description_word_count_percentiles(has_description_df)
-    build_domain_record_counts_df = build_domain_record_counts(normal_text)
-    unique_categories = build_unique_categories(normal_text)
-    year_before_2010_rows = build_year_before_2010_rows(normal_text)
+    raw = build_raw_store()
+    write_parquet_atomic(raw, RAW_NEWS_PATH)
+    print(f"Bang tho: {len(raw)} bai -> {RAW_NEWS_PATH}")
+    print_raw_summary(raw)
 
-
-    print("Input records:", len(raw_df))
-    print("Unique domains:", len(unique_domains))
-    print("Duplicate rows by link + publication_date:", len(duplicate_rows))
-    print("Unique categories:", len(unique_categories))
-    if parsed_publication_date.notna().any():
-        print("Min publication date:", parsed_publication_date.min().strftime("%Y-%m-%d %H:%M:%S.0"))
-        print("Max publication date:", parsed_publication_date.max().strftime("%Y-%m-%d %H:%M:%S.0"))
-    else:
-        print("Min publication date:", pd.NA)
-        print("Max publication date:", pd.NA)
-    print("Rows with year < 2010:", len(year_before_2010_rows))
-    print(f"Maximum description word count: {has_description_df['description_word_count'].max()}")
-    print(f"Minimum description word count: {has_description_df['description_word_count'].min()}")
-    print(f"Average description word count: {has_description_df['description_word_count'].mean():.2f}")
-    print(f"Description word count p50: {description_word_count_percentiles['p50']}")
-    print(f"Description word count p90: {description_word_count_percentiles['p90']}")
-    print(f"Description word count p99: {description_word_count_percentiles['p99']}")
-    print(f"Description word count p5: {description_word_count_percentiles['p5']}")
-    
-    for _, row in year_record_counts.iterrows():
-        print(f"number of records in year {int(row['year'])}: {row['number_of_records']}")
-
-    for _, row in missing_records.iterrows():
-        print(f"number of missing rows in {row['column']}: {row['number_of_missing_rows']}")
-
-    for _, row in build_domain_record_counts_df.iterrows():
-        print(f"number of records per domain: {row['domain']} - {row['number_of_records']}")
 
 if __name__ == "__main__":
     main()

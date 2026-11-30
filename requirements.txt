@@ -5,6 +5,14 @@ numpy
 requests
 lxml
 
+# Notebook EDA trước / sau khi làm sạch (EDA_clean/eda_truoc_sau_lam_sach.ipynb)
+ipykernel
+matplotlib
+
+# Database Neon (db/load_data.py, db/pull_cache.py; chuỗi kết nối trong .env)
+psycopg[binary]
+python-dotenv
+
 # Đánh giá (StratifiedKFold, LogisticRegression cho E2)
 scikit-learn
 

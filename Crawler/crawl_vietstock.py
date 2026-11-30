@@ -15,17 +15,21 @@
      source, thời gian đăng đến giây (đều nằm trên trang bài nên lấy chung 1 request). Bỏ qua bài
      đã có. Bài lỗi vĩnh viễn (404, không có thời gian đăng) ghi vào failed.parquet và bỏ qua; lỗi
      mạng thì lần sau thử lại. --shard K/N chia meta cho N máy (máy thứ K lấy bài có
-     article_id % N == K - 1); chép article_parts/ của các máy về 1 máy rồi chạy --phase export.
+     article_id % N == K - 1); chép vietstock_news.parquet của các máy kia vào article_parts/ của 1
+     máy, đặt tên part-<tên máy>.parquet, rồi chạy --phase export trên máy đó.
   Mặc định (--phase all) chạy meta rồi content.
 
-Đầu ra: Crawler/data/vietstock/. Parquet không ghi nối được, nên trong lúc crawl các dòng được gom
-lại rồi ghi thành nhiều file nhỏ part-*.parquet: bị ngắt / crash chỉ mất phần chưa ghi (tối đa 300
-bài), lần sau tải lại.
-    meta_parts/, article_parts/   part-*.parquet ghi dần trong lúc crawl
+Đầu ra: Crawler/data/vietstock/. vietstock_news.parquet là bộ dữ liệu thô của trang, đủ mọi cột kể cả
+content; meta.parquet là danh sách bài đã liệt kê (cột của trang danh sách), crawler dùng để biết bài
+nào còn phải tải. Hai file tổng này (khử trùng theo link) là gốc của mọi lần chạy: bài đã có thì không
+liệt kê / tải lại. Parquet không ghi nối được, nên trong lúc crawl các dòng mới được gom lại rồi ghi
+thành file tạm part-*.parquet: bị ngắt / crash chỉ mất phần chưa ghi (tối đa 300 bài), lần sau tải
+lại. Khi dừng (chạy xong, Ctrl+C, mất mạng) part được gộp vào file tổng rồi xoá.
+    meta_parts/, article_parts/   part-*.parquet tạm, chỉ có trong lúc crawl
     windows.parquet               (kênh, tháng) đã liệt kê xong
     failed.parquet                bài lỗi vĩnh viễn (404...), không thử lại
-    meta.parquet, news.parquet    file gộp (khử trùng theo link), ghi lại cuối mỗi phase
-    meta_sample_1000.csv, news_sample_1000.csv   1000 bài ngẫu nhiên để kiểm tra bằng mắt
+    meta.parquet, vietstock_news.parquet   file tổng = file tổng cũ + part mới, ghi lại khi dừng
+    meta_sample_1000.csv, vietstock_news_sample_1000.csv   1000 bài ngẫu nhiên để kiểm tra bằng mắt
 Cột của news: link, article_id, domain, channel_id, category, title, description, content,
 keywords, author, source, publication_date, year. Phần tải trang (giãn request, thử lại, dừng khi
 mất mạng, --proxy) dùng chung Fetcher của news_common.py.
@@ -186,7 +190,7 @@ class SiteStore:
         self.windows_path = folder / "windows.parquet"
         self.failed_path = folder / "failed.parquet"
         self.meta_path = folder / "meta.parquet"
-        self.news_path = folder / "news.parquet"
+        self.news_path = folder / "vietstock_news.parquet"
 
     # --- bảng nhỏ: (kênh, tháng) đã xong, bài lỗi vĩnh viễn ---
     def _read_table(self, path: Path, columns: list[str]) -> pd.DataFrame:
@@ -212,37 +216,52 @@ class SiteStore:
     def add_failed(self, rows: list[dict]) -> None:
         self._append_table(self.failed_path, rows, FAILED_COLUMNS)
 
-    # --- meta / bài ---
+    # --- meta / bài: file tổng + part tạm ---
     def meta_writer(self) -> PartWriter:
         return PartWriter(self.meta_parts, META_COLUMNS, flush_every=5000)
 
     def article_writer(self) -> PartWriter:
         return PartWriter(self.article_parts, OUTPUT_COLUMNS, flush_every=300)
 
+    def _read_total(self, path: Path, columns: list[str] | None = None) -> pd.DataFrame:
+        return pd.read_parquet(path, columns=columns) if path.exists() else pd.DataFrame(columns=columns or [])
+
     def known_meta_links(self) -> set[str]:
-        return set(read_parts(self.meta_parts, ["link"])["link"])
+        return set(self._read_total(self.meta_path, ["link"])["link"]) | set(read_parts(self.meta_parts, ["link"])["link"])
 
     def read_meta(self) -> pd.DataFrame:
-        return read_parts(self.meta_parts).reindex(columns=META_COLUMNS).drop_duplicates(subset=["link"])
+        frame = pd.concat([self._read_total(self.meta_path), read_parts(self.meta_parts)], ignore_index=True)
+        return frame.reindex(columns=META_COLUMNS).drop_duplicates(subset=["link"])
 
     def done_article_links(self) -> set[str]:
-        return set(read_parts(self.article_parts, ["link"])["link"])
+        return set(self._read_total(self.news_path, ["link"])["link"]) | set(read_parts(self.article_parts, ["link"])["link"])
 
     def export(self, kind: str) -> int:
-        """Gộp part -> meta.parquet / news.parquet + <kind>_sample_1000.csv (bài ngẫu nhiên, để kiểm tra)."""
+        """Gộp file tổng + part -> meta.parquet / news.parquet, xoá part đã gộp, ghi <kind>_sample_1000.csv
+        (bài ngẫu nhiên, để kiểm tra). Không có part mới thì giữ nguyên file tổng."""
         folder, columns, out_path = (
             (self.meta_parts, META_COLUMNS, self.meta_path)
             if kind == "meta"
             else (self.article_parts, OUTPUT_COLUMNS, self.news_path)
         )
-        frame = read_parts(folder).reindex(columns=columns).astype("string")
+        parts = sorted(folder.glob("part-*.parquet")) if folder.exists() else []
+        if not parts and out_path.exists():
+            print(f"[{kind}] khong co part moi, giu nguyen {out_path}")
+            return len(self._read_total(out_path, ["link"]))
+        # File tổng đứng trước: bài trùng link giữ bản đã có
+        frame = pd.concat([self._read_total(out_path), read_parts(folder)], ignore_index=True)
+        frame = frame.reindex(columns=columns).astype("string")
         frame = frame.mask(frame.eq("")).drop_duplicates(subset=["link"]).sort_values("publication_date", kind="mergesort")
         frame = frame.reset_index(drop=True)
         write_parquet(frame, out_path)
-        sample_path = self.folder / f"{kind}_sample_{SAMPLE_SIZE}.csv"
+        # Ghi file tổng xong mới xoá part: bị ngắt giữa chừng thì part còn nguyên, lần sau gộp lại
+        for path in parts:
+            path.unlink()
+        sample_path = self.folder / f"{out_path.stem}_sample_{SAMPLE_SIZE}.csv"
         sample = frame.sample(min(SAMPLE_SIZE, len(frame)), random_state=0).sort_values("publication_date", kind="mergesort")
         sample.to_csv(sample_path, index=False, encoding="utf-8-sig")  # utf-8-sig: Excel đọc đúng tiếng Việt
-        print(f"[{kind}] tong {len(frame)} bai -> {out_path} | mau {len(sample)} bai -> {sample_path}")
+        print(f"[{kind}] tong {len(frame)} bai -> {out_path} (gop va xoa {len(parts)} part) | "
+              f"mau {len(sample)} bai -> {sample_path}")
         return len(frame)
 
 
@@ -480,7 +499,7 @@ def crawl_content(args: argparse.Namespace, fetcher: Fetcher) -> None:
     first_month, last_month = f"{args.start:%Y-%m}", f"{args.end:%Y-%m}"
     in_range = meta[(meta["month"] >= first_month) & (meta["month"] <= last_month)] if len(meta) else meta
     if in_range.empty:
-        print(f"[content] meta chua co bai nao trong {first_month} .. {last_month} ({STORE.meta_parts}). "
+        print(f"[content] meta chua co bai nao trong {first_month} .. {last_month} ({STORE.meta_path}). "
               f"Chay --phase meta cho khoang nay truoc.")
         return
     done_links = STORE.done_article_links()
@@ -565,12 +584,22 @@ def main() -> None:
         if args.phase == "export":
             STORE.export("meta")
     except NetworkDown as error:
-        print(f"\n[dung] {error}\nPart da ghi van con; chay lai de lam tiep, --phase export de gop parquet.")
+        print(f"\n[dung] {error}\nGop part vao file tong; chay lai de lam tiep.")
+        export_on_stop()
     except KeyboardInterrupt:
-        # Part đã ghi trong finally; thoát ngay, không chờ các request đang treo
-        print("\n[Ctrl+C] Da dung; part da ghi van con, chay lai de lam tiep (--phase export de gop parquet).",
-              flush=True)
-        os._exit(130)
+        # Part đã ghi trong finally; gộp vào file tổng rồi thoát ngay, không chờ các request đang treo.
+        # Ctrl+C lần nữa trong lúc gộp thì part vẫn còn (chỉ xoá sau khi ghi xong), lần sau gộp tiếp.
+        print("\n[Ctrl+C] Da dung; gop part vao file tong, chay lai de lam tiep.", flush=True)
+        try:
+            export_on_stop()
+        finally:
+            os._exit(130)
+
+
+def export_on_stop() -> None:
+    """Dừng giữa chừng: gộp part đã ghi vào meta.parquet / news.parquet."""
+    STORE.export("meta")
+    STORE.export("news")
 
 
 if __name__ == "__main__":

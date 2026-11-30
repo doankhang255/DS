@@ -34,7 +34,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 OUTPUT_DIR = Path(__file__).resolve().parent / "data"
-USER_AGENT = "Mozilla/5.0 (research crawler; contact: doankhangll255@gmail.com)"
+# Muốn ghi liên hệ cho trang báo thì tự đặt biến môi trường, vd:
+#   export CRAWLER_USER_AGENT="Mozilla/5.0 (research crawler; contact: <email>)"
+USER_AGENT = os.environ.get("CRAWLER_USER_AGENT", "Mozilla/5.0 (research crawler)")
 
 RAW_COLUMNS = [
     "link",
@@ -428,6 +430,13 @@ def parse_args(site) -> argparse.Namespace:
     )
     parser.add_argument("--out-dir", type=Path, default=OUTPUT_DIR, help="thu muc ghi ket qua")
     parser.add_argument(
+        "--skip-links",
+        type=Path,
+        nargs="+",
+        default=[],
+        help="file parquet (co cot link) cua lan crawl khac: bo qua cac bai da co, vd khi crawl bu vao --out-dir rieng",
+    )
+    parser.add_argument(
         "--proxy",
         default=None,
         help="di qua proxy khi trang chan IP, vd http://127.0.0.1:8080 hoac socks5h://127.0.0.1:1080",
@@ -461,6 +470,10 @@ def _run(site) -> None:
     jsonl_path = args.out_dir / f"{site.NAME}_articles.jsonl"
     fetcher = Fetcher(min_interval=args.delay, timeout=args.timeout, proxy=args.proxy)
     done_links = load_done_links(jsonl_path)
+    for path in args.skip_links:
+        skipped = set(pd.read_parquet(path, columns=["link"])["link"].dropna())
+        print(f"Bo qua {len(skipped)} bai da co trong {path}")
+        done_links |= skipped
     start = args.start
     while True:
         end = args.end or date.today()

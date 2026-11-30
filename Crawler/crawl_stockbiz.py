@@ -46,6 +46,9 @@ CATEGORIES = {
     "tai-chinh": "Tài chính",
 }
 MAX_PAGES = 20000
+# Trang danh sách tải lỗi / không đọc ra bài thì bỏ qua trang đó; chỉ coi là hết mục khi gặp liền
+# chừng này trang như vậy (trước đây 1 trang lỗi là bỏ luôn phần còn lại của mục)
+MAX_BAD_PAGES = 5
 
 ARTICLE_LINK_PATTERN = re.compile(r"^/tin-tuc/[^/]+/\d+$")
 TITLE_SUFFIX_PATTERN = re.compile(r"\s*·\s*Stockbiz\s*$", re.IGNORECASE)
@@ -55,11 +58,17 @@ LIST_ITEM_XPATH = '//div[contains(@class, "lg:col-span-8")]//article'
 
 def list_batches(fetcher, start: date, end: date):
     for slug, category in CATEGORIES.items():
+        bad_pages = 0
         for page in range(1, MAX_PAGES + 1):
+            if fetcher.stop_event.is_set():
+                return
             response = fetcher.request("GET", f"{BASE_URL}/{slug}?trang={page}")
             if response is None or response.status_code != 200:
-                print(f"  [bo qua] {slug} trang {page}: khong lay duoc danh sach")
-                break
+                bad_pages += 1
+                print(f"  [bo qua] {slug} trang {page}: khong lay duoc danh sach ({bad_pages}/{MAX_BAD_PAGES})")
+                if bad_pages >= MAX_BAD_PAGES:
+                    break
+                continue
             items = []
             published_dates = []
             for article in parse_html(response.content).xpath(LIST_ITEM_XPATH):
@@ -72,7 +81,12 @@ def list_batches(fetcher, start: date, end: date):
                 if start <= published <= end:
                     items.append((urljoin(BASE_URL, hrefs[0]), category))
             if not published_dates:
-                break
+                bad_pages += 1
+                print(f"  [bo qua] {slug} trang {page}: khong doc ra bai nao ({bad_pages}/{MAX_BAD_PAGES})")
+                if bad_pages >= MAX_BAD_PAGES:  # đã quá trang cuối của mục
+                    break
+                continue
+            bad_pages = 0
             yield f"{slug} trang {page} ({max(published_dates)})", items
             if max(published_dates) < start:
                 break
