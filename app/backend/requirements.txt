@@ -1,0 +1,10 @@
+# Thư viện riêng cho web (không cần torch / transformers của phần model).
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic-settings>=2.4
+psycopg[binary]>=3.2
+psycopg-pool>=3.2
+duckdb>=1.1          # chỉ để đọc sapo từ R2 (/api/articles/{id})
+# test
+pytest>=8
+httpx>=0.27

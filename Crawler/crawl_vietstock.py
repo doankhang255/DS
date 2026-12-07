@@ -232,7 +232,8 @@ def list_channel_window(
                 "channelID": channel_id,
                 "page": page,
                 "fromdate": window_start.isoformat(),
-                "todate": window_end.isoformat(),
+                # API không tính ngày todate (đo 30/11/2026: 31/10..31/10 ra 0 bài) nên gửi ngày hôm sau
+                "todate": (window_end + timedelta(days=1)).isoformat(),
             },
             headers={"X-Requested-With": "XMLHttpRequest"},
         )

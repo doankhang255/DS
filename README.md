@@ -23,9 +23,10 @@ Crawler/                  mỗi trang 1 file parquet thô trong Crawler/data/ (<
                           (diendandoanhnghiep.vn chặn mọi bot - trả 403 "Access Denied", kể cả bot Common Crawl -
                             nên đã bỏ nguồn này; bộ dữ liệu thử chỉ có bài 01/2018–12/2023 của trang)
 EDA_clean/                làm sạch dữ liệu thô -> corpus tin doanh nghiệp
-call_firm_extractor.py    luật tìm mã CK / tên công ty / thương hiệu trong 1 bài
-run_firm_extractor.py     chạy bộ tìm công ty cho cả corpus
-filter_equity_news.py     lọc equity news theo profile từng báo + chuyên mục (sau bước gắn công ty)
+Firm_extractor/           gắn mã công ty vào bài, lọc equity news
+  call_firm_extractor.py  luật tìm mã CK / tên công ty / thương hiệu trong 1 bài
+  extract_firm.ipynb      chạy cho 4 file sạch: gắn mã (firm_symbols.csv) rồi lọc equity news
+                          (equity_news_articles.csv)
 sentiment_label_method/   PhoBERT
   pretrain/               E1 - domain-adaptive pretraining
   model/                  E2 (frozen probe), E3 (fine-tune), common.py
@@ -53,8 +54,8 @@ thức, tên cũ trước khi đổi tên tìm từ kho tin, tên thương hiệ
 
 | File | Dùng cho |
 |---|---|
-| `data_news/raw_news.parquet` | bảng thô ghép bộ dữ liệu crawl của các trang (`EDA_clean/EDA_raw_news.py`) |
-| `data_news/equity_news_clean_content.parquet` | kho tin đã làm sạch, mỗi trang 1 bộ luật (`EDA_clean/clean_content.py`) |
+| `Crawler/data/<trang>_news.parquet` | bộ dữ liệu thô của từng trang (crawler ghi) |
+| `data_news/clean/<trang>_clean.parquet` | bộ đã làm sạch của từng trang, mỗi trang 1 bộ luật (`EDA_clean/clean_content.ipynb`) |
 | `data_news/GT.csv`, `data_news/Đức_GT.csv` | nhãn tay của 2 người gán |
 | `data_news/data_tokenized/equity_news_tokenized_vncorenlp.parquet` | đầu vào PhoBERT |
 | `sentiment_label_method/Traditional_ML/Common/tune_holdout/*.csv` | chia Tune/Holdout cho `improve/` |
@@ -76,18 +77,21 @@ python Crawler/crawl_baodautu.py --workers 4
 python Crawler/crawl_stockbiz.py --workers 4
 python Crawler/crawl_dantri.py --delay 6 --workers 1
 
-# Làm sạch: ghép bộ dữ liệu crawl của các trang -> data_news/raw_news.parquet,
-# rồi làm sạch theo từng trang (tách bài theo domain_norm) -> data_news/equity_news_clean_content.parquet
-python EDA_clean/EDA_raw_news.py
-python EDA_clean/clean_content.py
-# EDA trước / sau khi làm sạch, theo docs/quy_trinh_eda_truoc_sau_lam_sach.pdf: mở notebook
-# EDA_clean/eda_truoc_sau_lam_sach.ipynb, chạy lần lượt từng ô (kết quả ghi ra data_news/eda/)
+# Làm sạch từng trang: mở notebook EDA_clean/clean_content.ipynb, chạy lần lượt các ô; ô tham số gần cuối
+# chọn trang (SITES_TO_RUN) và đặt RUN_CLEAN = True, rồi chạy ô cuối. Crawler/data/<trang>_news.parquet -> data_news/clean/<trang>_clean.parquet
+# (không ghép các trang; danh sách chữ ký chung ở data_news/clean/signatures.txt)
+# EDA sau khi làm sạch, từng trang: notebook EDA_clean/EDA_after_clean.ipynb (đặt SITE ở ô đầu, chạy lần lượt;
+# kết quả ghi ra data_news/eda/<trang>/). Đạt ngưỡng thì giao file sạch cho bước tách công ty.
 
-# Gắn công ty vào bài -> data_news/firm_extract/ (đổi luật/danh sách thì xoá firm_extract/chunks trước)
-python run_firm_extractor.py --limit 2000      # bỏ --limit để chạy cả corpus
-
-# Lọc equity news -> data_news/firm_extract/equity_news_articles.csv (cần firm_symbols.csv cả corpus)
-python filter_equity_news.py
+# Gắn công ty vào bài và lọc equity news: mở notebook Firm_extractor/extract_firm.ipynb, chạy lần lượt các ô;
+# ô tham số (tag parameters) đặt RUN_EXTRACT (bước 1: gắn mã) / RUN_FILTER (bước 2: lọc) = True. LIMIT = N: chạy thử N bài đầu
+# mỗi trang vào data_news/firm_extract/chay_thu/. data_news/clean/<trang>_clean.parquet (4 trang) ->
+# data_news/firm_extract/firm_symbols.csv, equity_news_articles.csv, theo_loai/. chunks/ là file tạm, bước 1
+# gộp xong thì tự xoá; chỉ khi lần chạy bị ngắt mà đổi luật / danh sách mã hay chạy lại làm sạch thì chuyển
+# data_news/firm_extract/chunks vào Thùng rác trước khi chạy lại bước 1.
+# INCREMENTAL = True (nút Cập nhật, chạy bằng papermill): chỉ gắn mã + phân loại bài mới / bài đổi nội dung so
+# với data_news/firm_extract/tagged_hashes.csv, kết quả y hệt chạy đầy đủ; chưa có file này thì chạy đầy đủ 1 lần
+# hoặc ô bootstrap cuối notebook.
 
 # PhoBERT
 python sentiment_label_method/pretrain/domain_adaptive_pretrain.py   # E1

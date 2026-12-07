@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Web và API khác địa chỉ (VD web trên Cloudflare Pages): điền gốc API vào content, VD https://api.example.com -->
+  <meta name="api-base" content="">
+  <title>Công ty · FinNews Tracker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/company.js"></script>
+</head>
+<body>
+  <header id="site-header"></header>
+  <main class="wrap">
+    <nav class="crumb" aria-label="Vị trí"><a href="index.html">Trang chủ</a><span aria-hidden="true">›</span><span id="crumb-sym">Công ty</span></nav>
+    <div id="notice"></div>
+
+    <section class="pick hidden" id="no-symbol">
+      <h1>Xem tin về một công ty</h1>
+      <p>Gõ mã (HPG) hoặc tên công ty (hoa phat).</p>
+      <div id="pick-search"></div>
+    </section>
+
+    <div id="company-area">
+      <section class="card cohead" id="cohead"></section>
+
+      <div class="toolbar" id="toolbar" aria-label="Bộ lọc" role="group">
+        <div class="seg" id="f-presets" role="group" aria-label="Khoảng ngày nhanh"></div>
+        <div class="daterange" role="group" aria-label="Khoảng ngày">
+          <span data-icon="calendar"></span>
+          <input type="date" id="f-from" aria-label="Từ ngày"><span aria-hidden="true">–</span><input type="date" id="f-to" aria-label="Đến ngày">
+        </div>
+        <label class="select"><span class="sr-only">Nguồn tin</span>
+          <select id="f-source"><option value="all">Tất cả nguồn</option></select><span data-icon="chevron"></span>
+        </label>
+        <label class="toggle"><input type="checkbox" class="switch" id="f-mentions"> Tính cả bài chỉ nhắc qua công ty</label>
+      </div>
+
+      <div class="stats" id="cards" aria-live="polite"></div>
+
+      <section class="card" style="margin-top:18px" aria-labelledby="chart-title">
+        <div class="card-h"><h2 id="chart-title">Số tin theo tuần</h2>
+          <div class="r"><div class="legend" id="legend"></div>
+            <div class="seg hidden" id="f-group" role="group" aria-label="Chia cột theo"></div></div></div>
+        <div class="chart-wrap" id="chart"></div>
+        <div class="card-f" id="model-note"></div>
+      </section>
+
+      <div class="grid-co">
+        <section class="card" aria-labelledby="list-title">
+          <div class="card-h" id="list-top"><h2 id="list-title"><span id="list-name">Tin</span> <span class="c num" id="list-count"></span></h2>
+            <span id="list-filter"></span>
+            <div class="r"><label class="select"><span class="sr-only">Sắp xếp</span>
+              <select id="f-sort">
+                <option value="date_desc">Mới nhất</option>
+                <option value="date_asc">Cũ nhất</option>
+                <option value="score_desc" data-sentiment>Tích cực nhất</option>
+                <option value="score_asc" data-sentiment>Tiêu cực nhất</option>
+              </select><span data-icon="chevron"></span></label></div>
+          </div>
+          <div id="list"></div>
+        </section>
+        <div class="stack">
+          <section class="card" aria-labelledby="src-title"><div class="card-h"><h2 id="src-title">Theo nguồn</h2></div>
+            <div class="card-b" id="by-source"></div></section>
+          <section class="card" aria-labelledby="names-title"><div class="card-h"><h2 id="names-title">Tên gọi &amp; mã</h2></div>
+            <div class="card-b"><ul class="namelist" id="names"></ul></div></section>
+          <p class="note" id="side-note" style="margin:0 4px">Nhãn tin do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+  <footer id="site-footer"></footer>
+</body>
+</html>

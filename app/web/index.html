@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Web và API khác địa chỉ (VD web trên Cloudflare Pages): điền gốc API vào content, VD https://api.example.com -->
+  <meta name="api-base" content="">
+  <title>FinNews Tracker · Tin tức doanh nghiệp niêm yết</title>
+  <meta name="description" content="Tin tức mới nhất về các công ty niêm yết Việt Nam từ Vietstock, Stockbiz, Dân trí, Báo Đầu tư, gắn theo mã cổ phiếu.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/merriweather-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/home.js"></script>
+</head>
+<body>
+  <header id="site-header"></header>
+  <main class="wrap">
+    <div class="dateline" id="dateline"></div>
+
+    <section class="front" aria-label="Tin nổi bật">
+      <article class="card lead" id="lead" aria-labelledby="lead-title"></article>
+      <section class="card hot" aria-labelledby="hot-title">
+        <div class="card-h"><h2 id="hot-title">Tin mới nhất</h2><div class="r"><a class="more" href="bai-bao.html">Xem tất cả</a></div></div>
+        <ol id="hot"></ol>
+      </section>
+    </section>
+
+    <div class="sec-h" id="movers-head">
+      <h2>Mã được nhắc nhiều</h2><span class="sub" id="movers-sub"></span>
+      <a href="xep-hang.html?metric=mentions&amp;window=7" id="movers-link">Bảng xếp hạng</a>
+    </div>
+    <div class="movers" id="movers"></div>
+
+    <div class="grid-main">
+      <section class="card" aria-labelledby="feed-title">
+        <div class="card-h"><h2 id="feed-title">Dòng tin doanh nghiệp</h2>
+          <div class="r chips-row" id="feed-sources" role="group" aria-label="Lọc theo báo"></div></div>
+        <ul class="tfeed" id="feed" aria-live="polite"></ul>
+        <button class="morelink" type="button" id="feed-more">Xem thêm tin</button>
+      </section>
+      <div class="stack" id="side"></div>
+    </div>
+  </main>
+  <footer id="site-footer"></footer>
+</body>
+</html>

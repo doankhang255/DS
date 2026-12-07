@@ -360,7 +360,8 @@ def latest_dates(output_dir: Path, name: str, key: str = "category") -> dict[str
     frames.append(read_legacy_jsonl(legacy_jsonl_path(output_dir, name)).reindex(columns=[key, "publication_date"]))
     table = pd.concat(
         [pd.DataFrame({"key": frame[key].astype("string").fillna(""),
-                       "published": pd.to_datetime(frame["publication_date"], errors="coerce")}) for frame in frames],
+                       "published": pd.to_datetime(frame["publication_date"], errors="coerce", format="ISO8601")})
+         for frame in frames],
         ignore_index=True,
     ).dropna(subset=["published"])
     return {value: published.date() for value, published in table.groupby("key")["published"].max().items()}

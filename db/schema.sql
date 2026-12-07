@@ -1,7 +1,7 @@
 -- Lược đồ database FinNews trên Neon (PostgreSQL 18).
 -- Chạy lại nhiều lần được: mọi lệnh đều có IF NOT EXISTS hoặc bắt lỗi "đã có".
--- Không có cột content / description: 2 cột này ở lại file parquet kho sạch trên máy,
--- nối với database theo link / article_id.
+-- Không có cột content / description: 2 cột này nằm trên Cloudflare R2 (db/push_content.py,
+-- content/v1/<trang>/<YYYY-MM>.parquet), nối với database theo article_id.
 --
 --   python db/load_data.py --apply-schema       # tạo bảng (load_data.py chạy file này)
 
@@ -98,25 +98,16 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
   note            text
 );
 
--- Nhóm tin trùng giữa các báo (làm sau). Bài không trùng bài nào: articles.event_id NULL.
-CREATE TABLE IF NOT EXISTS events (
-  event_id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  cluster_version  varchar(50) NOT NULL,
-  created_at       timestamptz NOT NULL DEFAULT now()
-);
-
 -- Bài báo, không có content / description. article_id = 16 ký tự đầu sha1(link)
--- (hàm article_id trong Firm_extractor/filter_equity_news.py). section / article_type /
--- is_equity là kết quả Firm_extractor: NULL khi bài chưa được gắn mã.
+-- (hàm article_id trong Firm_extractor/call_firm_extractor.py). article_type / is_equity là kết quả
+-- Firm_extractor: NULL khi bài chưa được gắn mã. is_equity = article_type là 'tin công ty' hoặc
+-- 'tin tổng hợp và thị trường' (như nhau ở mọi trang, không còn chia chuyên mục hẹp / rộng).
 CREATE TABLE IF NOT EXISTS articles (
   article_id                char(16)    PRIMARY KEY CHECK (article_id ~ '^[0-9a-f]{16}$'),
   link                      text        NOT NULL UNIQUE,
   source_id                 smallint    NOT NULL REFERENCES sources,
-  event_id                  bigint      REFERENCES events ON DELETE SET NULL,
   category                  text,
-  section                   text        CHECK (section IN ('hẹp', 'rộng')),
   title                     text        NOT NULL,
-  content_from_description  boolean     NOT NULL DEFAULT false,
   publication_date          timestamptz NOT NULL,
   first_seen_at             timestamptz NOT NULL DEFAULT now(),
   first_run_id              bigint      REFERENCES pipeline_runs,
@@ -125,6 +116,13 @@ CREATE TABLE IF NOT EXISTS articles (
                               'không có công ty niêm yết', 'tin tức khác', 'nội dung rỗng', 'quảng cáo')),
   is_equity                 boolean
 );
+-- 05/12/2026: bỏ phần gom tin trùng giữa các báo (bảng events, cột event_id; người dùng chưa cần) và cột
+-- content_from_description (làm sạch không còn lấy sapo thay content, cột luôn false). Database tạo trước ngày
+-- này vẫn có 3 thứ đó: chạy lại file này (load_data.py --apply-schema) thì bỏ.
+ALTER TABLE articles DROP COLUMN IF EXISTS event_id;
+ALTER TABLE articles DROP COLUMN IF EXISTS content_from_description;
+DROP TABLE IF EXISTS events;
+
 CREATE INDEX IF NOT EXISTS articles_pubdate ON articles (publication_date);
 CREATE INDEX IF NOT EXISTS articles_source_pubdate ON articles (source_id, publication_date);
 

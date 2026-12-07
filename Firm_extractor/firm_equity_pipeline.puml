@@ -1,6 +1,6 @@
 @startuml firm_equity_pipeline
-' Luồng tách công ty (call_firm_extractor.py + run_firm_extractor.py) và lọc equity news
-' (filter_equity_news.py). Render: plantuml -tsvg docs/firm_equity_pipeline.puml
+' Luồng tách công ty (call_firm_extractor.py + bước 1 của extract_firm.ipynb) và lọc equity news
+' (bước 2 của extract_firm.ipynb). Render: plantuml -tsvg docs/firm_equity_pipeline.puml
 skinparam defaultFontName Arial
 skinparam defaultFontSize 12
 skinparam ActivityBackgroundColor #FDFDFD
@@ -17,7 +17,7 @@ title Luồng tách tên công ty và lọc equity news (bộ thử 126.576 bài
 start
 
 :**Đầu vào**
-* data_news/equity_news_clean_content.parquet
+* data_news/clean/<trang>_clean.parquet (4 trang)
   (title, description = sapo, content, domain_norm, category)
 * data_news/vn_stock_symbols.csv
   (symbol, organ_name, old_names, brand_name, exchange, status);
@@ -55,9 +55,10 @@ partition "PHẦN 0 - Dựng danh sách tên (load_symbols, name_patterns - ch�
      tuyển tay + tra trên web, đã lọc trên kho tin;
 }
 
-partition "run_firm_extractor.py" {
+partition "extract_firm.ipynb - bước 1: gắn mã" {
   :Chia corpus thành chunk 5.000 bài (data_news/firm_extract/chunks/),
   chạy song song, chạy tiếp được khi bị ngắt;
+  gộp xong firm_symbols.csv thì xoá chunks/;
   :Mỗi bài: **text = tiêu đề + sapo + nội dung**;
 }
 
@@ -145,15 +146,12 @@ partition "PHẦN 3 - Kết hợp mã và tên của 1 bài (extract_symbols_off
   endif
 }
 
-partition "filter_equity_news.py - Lọc equity news (mỗi bài 1 dòng)" {
+partition "extract_firm.ipynb - bước 2: lọc equity news (mỗi bài 1 dòng)" {
   :Mỗi bài tính:
   * **finance_hits**: số từ tài chính doanh nghiệp trong cả bài
     (lợi nhuận, doanh thu, cổ tức, cổ đông, phát hành, niêm yết, ĐHĐCĐ, HĐQT, BCTC...)
   * **market**: tiêu đề/sapo có từ thị trường cổ phiếu
-    (VN-Index, HNX-Index, VN30, chứng khoán, cổ phiếu, khối ngoại, ETF, mua/bán ròng, tự doanh...)
-  * **section**: (báo, chuyên mục) trong SECTION_PROFILES -> "rộng", còn lại "hẹp"
-    (rộng: diendandoanhnghiep/Doanh nghiệp, dantri/Kinh doanh, stockbiz/Kinh tế,
-    vietstock/Trái phiếu, Chính sách, Phân tích);
+    (VN-Index, HNX-Index, VN30, chứng khoán, cổ phiếu, khối ngoại, ETF, mua/bán ròng, tự doanh...);
   if (Bài không có mã nào?) then (đúng)
     if (market?) then (có)
       :**tin thị trường chung**;
@@ -178,13 +176,13 @@ partition "filter_equity_news.py - Lọc equity news (mỗi bài 1 dòng)" {
   if (Không phải tin công ty và\n* nội dung ngắn (dưới 300 ký tự) chỉ có "danh sách các mã tăng..."\n* hoặc tiêu đề quảng cáo (khóa học, khai giảng, ưu đãi học phí, lớp học)?) then (có)
     :đổi thành **nội dung rỗng** / **quảng cáo**;
   endif
-  if (is_equity?\n* tin công ty / tin tổng hợp nhiều mã / tin thị trường chung: ở mọi mục\n* nhắc qua: chỉ khi ở mục "hẹp") then (đúng)
+  if (is_equity?\n* tin công ty / tin tổng hợp nhiều mã / tin thị trường chung\n* nhắc qua: không (bỏ chia mục hẹp / rộng 03/12/2026)) then (đúng)
     :is_equity = True; <<#E2F5E2>>
   else (sai)
     :is_equity = False; <<#FFE0E0>>
   endif
   :-> **equity_news_articles.csv**
-  (row, publication_date, domain_norm, category, section, article_type, is_equity,
+  (row, publication_date, domain_norm, category, article_type, is_equity,
   n_symbols, subject_symbols, symbols, title, link)
   hiện tại: 111.026 / 126.576 bài là equity news;
 }

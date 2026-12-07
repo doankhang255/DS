@@ -1,19 +1,22 @@
 """Nạp dữ liệu từ file trên máy lên database Neon (lược đồ db/schema.sql).
 
 Đọc:
-- kho tin đã làm sạch (parquet): link, ngày, nguồn, chuyên mục, tiêu đề, content_from_description, và
+- kho tin đã làm sạch: 4 file data_news/clean/<trang>_clean.parquet (vietstock, stockbiz, dantri, baodautu).
+  Lấy link, ngày, nguồn, chuyên mục, tiêu đề, và
   content_hash = sha1(title, description, content). content / description KHÔNG được gửi lên database.
-- data_news/firm_extract/equity_news_articles.csv (section, article_type, is_equity, subject_symbols, run_id)
+- data_news/firm_extract/equity_news_articles.csv (article_type, is_equity, subject_symbols, run_id)
   và firm_symbols.csv (cặp bài–mã).
 - data_news/vn_stock_symbols.csv, name_history.csv, subsidiary_names.csv (danh mục công ty).
 - file điểm sentiment (--scores, nếu có): link, prob_negative, prob_neutral, prob_positive của cả bài;
-  nhãn cả bài được gán cho mọi công ty chủ thể của bài.
+  nhãn cả bài được gán cho mọi công ty chủ thể của bài. File là bản đầy đủ của model --model-version: điểm của
+  model đó trên database mà không còn trong file (vd cặp không còn là chủ thể) bị xoá, cùng ngưỡng
+  --max-delete-share. Chỉ ghi dòng điểm mới / đổi (scored_at = lúc ghi). Không có --scores thì không đụng điểm.
 
 Ghi: so với bản đang có trên database theo khoá, rồi thêm / sửa / xoá trong 1 giao dịch (web vẫn đọc bản cũ
-cho tới khi xong). Bài không còn trong kho thì bị xoá (kèm cặp bài–mã và điểm); từ chối nếu số bài bị xoá
-vượt --max-delete-share, trừ khi có --force-delete. Mỗi lần chạy ghi 1 dòng pipeline_runs.
+cho tới khi xong). Bài không còn trong kho thì bị xoá (kèm cặp bài–mã và điểm); từ chối nếu số bài (hay số điểm
+của model) bị xoá vượt --max-delete-share, trừ khi có --force-delete. Mỗi lần chạy ghi 1 dòng pipeline_runs.
 
-Khoá: article_id = 16 ký tự đầu sha1(link), dùng đúng hàm của Firm_extractor/filter_equity_news.py.
+Khoá: article_id = 16 ký tự đầu sha1(link), dùng đúng hàm article_id của Firm_extractor/call_firm_extractor.py.
 Công ty: 1 dòng vn_stock_symbols.csv = 1 công ty, trừ nhóm SAME_COMPANY_SYMBOLS của Firm_extractor
 (ANI + SIC = 1 công ty, mã chính là mã đang niêm yết). Cặp bài–mã trùng công ty sau khi gộp nhóm thì gộp làm
 1 dòng: giữ dòng không phải "cùng công ty", số lần nhắc lớn nhất, vị trí sớm nhất.
@@ -22,6 +25,7 @@ Công ty: 1 dòng vn_stock_symbols.csv = 1 công ty, trừ nhóm SAME_COMPANY_SY
     python db/load_data.py --apply-schema              # tạo bảng (db/schema.sql) rồi nạp
     python db/load_data.py                             # cập nhật sau khi kho / Firm_extractor / model chạy lại
     python db/load_data.py --scores PATH --model-version E3-article
+    python db/load_data.py --corpus data_news/clean/dantri_clean.parquet ...   # chỉ định từng file kho
 
 Kết nối: biến DATABASE_URL_DIRECT trong .env (chuỗi direct của Neon, không có -pooler).
 """
@@ -42,11 +46,11 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from Firm_extractor.call_firm_extractor import SAME_COMPANY_SYMBOLS  # noqa: E402
-from Firm_extractor.filter_equity_news import article_id  # noqa: E402
+from Firm_extractor.call_firm_extractor import SAME_COMPANY_SYMBOLS, article_id  # noqa: E402
 
 DATA_DIR = ROOT / "data_news"
-DEFAULT_CORPUS = DATA_DIR / "equity_news_clean_content.parquet"
+DEFAULT_CORPUS = DATA_DIR / "clean"                 # thư mục chứa <trang>_clean.parquet
+CORPUS_GLOB = "*_clean.parquet"
 DEFAULT_FIRM_DIR = DATA_DIR / "firm_extract"
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 TZ = "Asia/Ho_Chi_Minh"
@@ -58,7 +62,6 @@ SAME_COMPANY_COPY = "cùng công ty"        # dòng Firm_extractor chép sang m�
 POSITION_ORDER = {"tiêu đề": 0, "sapo": 1, "nội dung": 2}
 ARTICLE_TYPES = {"tin công ty", "tin tổng hợp và thị trường", "không có công ty niêm yết",
                  "tin tức khác", "nội dung rỗng", "quảng cáo"}
-SECTIONS = {"hẹp", "rộng"}
 NAME_TYPES = {"tên hiện tại": "official", "tên cũ": "old"}
 RULE_PREFIX = "luật ngày - "
 LABELS = ["negative", "neutral", "positive"]   # thứ tự cột prob_*
@@ -185,26 +188,48 @@ def build_companies(lookup_dir: Path) -> dict:
             "subsidiary_names": subsidiaries, "key_to_company": key_to_company}
 
 
-def build_articles(corpus_path: Path, firm_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(articles, equity_news_articles.csv đã đọc). content / description chỉ dùng để tính content_hash."""
-    columns = ["link", "publication_date", "domain_norm", "category", "title", "description", "content",
-               "content_from_description"]
-    df = pd.read_parquet(corpus_path, columns=columns)
-    df["article_id"] = df["link"].map(article_id)
+def corpus_files(paths: list[Path]) -> list[Path]:
+    """Thư mục -> mọi <trang>_clean.parquet trong đó (phải đủ 4 trang); file -> giữ nguyên."""
+    files = []
+    for path in paths:
+        if path.is_dir():
+            found = sorted(path.glob(CORPUS_GLOB))
+            if len(found) < len(SOURCE_NAMES):
+                sys.exit(f"{path}: chỉ có {len(found)} file {CORPUS_GLOB} ({[f.name for f in found]}), "
+                         f"cần đủ {len(SOURCE_NAMES)} trang. Muốn nạp riêng vài trang thì chỉ định từng file.")
+            files.extend(found)
+        elif path.is_file():
+            files.append(path)
+        else:
+            sys.exit(f"Không thấy kho: {path}")
+    return files
+
+
+def content_hashes(df: pd.DataFrame) -> list[str]:
+    """sha1(title, description, content): cột articles.content_hash trên Neon, cũng ghi trong file R2."""
     sep = "\x1f"
-    df["content_hash"] = [hashlib.sha1(f"{t}{sep}{d}{sep}{c}".encode("utf-8")).hexdigest()
-                          for t, d, c in zip(df["title"].fillna(""), df["description"].fillna(""),
-                                             df["content"].fillna(""))]
+    return [hashlib.sha1(f"{t}{sep}{d}{sep}{c}".encode("utf-8")).hexdigest()
+            for t, d, c in zip(df["title"].fillna(""), df["description"].fillna(""), df["content"].fillna(""))]
+
+
+def local_time(values: pd.Series) -> pd.Series:
+    """Giờ trong kho là giờ Việt Nam, không có múi giờ: gắn Asia/Ho_Chi_Minh."""
+    published = pd.to_datetime(values)
+    return published.dt.tz_localize(TZ) if published.dt.tz is None else published
+
+
+def build_articles(corpus: list[Path], firm_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(articles, equity_news_articles.csv đã đọc). content / description chỉ dùng để tính content_hash."""
+    columns = ["link", "publication_date", "domain_norm", "category", "title", "description", "content"]
+    df = pd.concat([pd.read_parquet(path, columns=columns) for path in corpus], ignore_index=True)
+    df["article_id"] = df["link"].map(article_id)
+    df["content_hash"] = content_hashes(df)
     df = df.drop(columns=["description", "content"])
-    published = pd.to_datetime(df["publication_date"])
-    if published.dt.tz is None:
-        published = published.dt.tz_localize(TZ)          # giờ trong kho là giờ Việt Nam, không có múi giờ
-    df["publication_date"] = published
-    df["content_from_description"] = df["content_from_description"].fillna(False).astype(bool)
+    df["publication_date"] = local_time(df["publication_date"])
 
     ea = read_csv(firm_dir / "equity_news_articles.csv")
-    extract = ea[["article_id", "section", "article_type", "is_equity", "run_id"]].copy()
-    for column in ("section", "article_type", "run_id"):
+    extract = ea[["article_id", "article_type", "is_equity", "run_id"]].copy()
+    for column in ("article_type", "run_id"):
         extract[column] = empty_to_none(extract[column])
     extract["is_equity"] = extract["is_equity"].map({"True": True, "False": False})
     df = df.merge(extract, on="article_id", how="left")
@@ -283,9 +308,8 @@ def check(data: dict, extract_stats: dict, ea: pd.DataFrame) -> tuple[list[str],
     if articles["title"].isna().any():
         errors.append(f"{int(articles['title'].isna().sum())} bài không có tiêu đề")
     bad_type = set(articles["article_type"].dropna()) - ARTICLE_TYPES
-    bad_section = set(articles["section"].dropna()) - SECTIONS
-    if bad_type or bad_section:
-        errors.append(f"article_type / section lạ: {sorted(bad_type | bad_section)}")
+    if bad_type:
+        errors.append(f"article_type lạ: {sorted(bad_type)}")
     for name in ("unknown_symbols", "bad_matched_by", "bad_position"):
         if extract_stats[name]:
             errors.append(f"firm_symbols.csv, {name}: {extract_stats[name][:10]}")
@@ -346,8 +370,8 @@ CREATE TEMP TABLE stg_company_symbols (company_symbol text, symbol text, exchang
 CREATE TEMP TABLE stg_company_names (company_symbol text, name text, name_type text, valid_from date, valid_to date,
   basis text, source_url text, confidence text, note text) ON COMMIT DROP;
 CREATE TEMP TABLE stg_subsidiary_names (name text, parent_symbol text, note text) ON COMMIT DROP;
-CREATE TEMP TABLE stg_articles (article_id text, link text, domain text, category text, section text, title text,
-  content_from_description boolean, publication_date timestamptz, content_hash text, article_type text,
+CREATE TEMP TABLE stg_articles (article_id text, link text, domain text, category text, title text,
+  publication_date timestamptz, content_hash text, article_type text,
   is_equity boolean, legacy_run text) ON COMMIT DROP;
 CREATE TEMP TABLE stg_pairs (article_id text, company_symbol text, matched_by text, evidence text, mention_count integer,
   body_mentions integer, position text, first_word integer, is_subject boolean) ON COMMIT DROP;
@@ -362,7 +386,7 @@ STAGE_COLUMNS = {
     "stg_company_names": ["company_symbol", "name", "name_type", "valid_from", "valid_to", "basis", "source_url",
                           "confidence", "note"],
     "stg_subsidiary_names": ["name", "parent_symbol", "note"],
-    "stg_articles": ["article_id", "link", "domain", "category", "section", "title", "content_from_description",
+    "stg_articles": ["article_id", "link", "domain", "category", "title",
                      "publication_date", "content_hash", "article_type", "is_equity", "legacy_run"],
     "stg_pairs": ["article_id", "company_symbol", "matched_by", "evidence", "mention_count", "body_mentions",
                   "position", "first_word", "is_subject"],
@@ -440,6 +464,7 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                    WHERE s.legacy_run IS NOT NULL AND NOT EXISTS (
                      SELECT 1 FROM pipeline_runs r WHERE r.kind = 'legacy' AND r.note = s.legacy_run)""")
 
+    scores_before = scalar(cur, "SELECT count(*) FROM sentiment_predictions")
     existing = scalar(cur, "SELECT count(*) FROM articles")
     to_delete = scalar(cur, """SELECT count(*) FROM articles a
                                WHERE NOT EXISTS (SELECT 1 FROM stg_articles s WHERE s.article_id = a.article_id)""")
@@ -450,20 +475,19 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                    WHERE NOT EXISTS (SELECT 1 FROM stg_articles s WHERE s.article_id = a.article_id)""")
     n["articles_deleted"] = cur.rowcount
     cur.execute("""UPDATE articles a SET link = s.link, source_id = src.source_id, category = s.category,
-                     section = s.section, title = s.title, content_from_description = s.content_from_description,
-                     publication_date = s.publication_date, content_hash = s.content_hash,
+                     title = s.title, publication_date = s.publication_date, content_hash = s.content_hash,
                      article_type = s.article_type, is_equity = s.is_equity
                    FROM stg_articles s JOIN sources src ON src.domain = s.domain
                    WHERE a.article_id = s.article_id
-                     AND (a.link, a.source_id, a.category, a.section, a.title, a.content_from_description,
+                     AND (a.link, a.source_id, a.category, a.title,
                           a.publication_date, a.content_hash, a.article_type, a.is_equity)
-                     IS DISTINCT FROM (s.link, src.source_id, s.category, s.section, s.title, s.content_from_description,
+                     IS DISTINCT FROM (s.link, src.source_id, s.category, s.title,
                           s.publication_date, s.content_hash, s.article_type, s.is_equity)""")
     n["articles_updated"] = cur.rowcount
-    cur.execute("""INSERT INTO articles (article_id, link, source_id, category, section, title, content_from_description,
+    cur.execute("""INSERT INTO articles (article_id, link, source_id, category, title,
                      publication_date, first_run_id, content_hash, article_type, is_equity)
-                   SELECT s.article_id, s.link, src.source_id, s.category, s.section, s.title,
-                     s.content_from_description, s.publication_date, coalesce(lr.run_id, %s), s.content_hash,
+                   SELECT s.article_id, s.link, src.source_id, s.category, s.title,
+                     s.publication_date, coalesce(lr.run_id, %s), s.content_hash,
                      s.article_type, s.is_equity
                    FROM stg_articles s JOIN sources src ON src.domain = s.domain
                    LEFT JOIN pipeline_runs lr ON lr.kind = 'legacy' AND lr.note = s.legacy_run
@@ -494,23 +518,50 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                           EXCLUDED.body_mentions, EXCLUDED.position, EXCLUDED.first_word, EXCLUDED.is_subject)""")
     n["pairs_updated"] = cur.rowcount - n["pairs_new"]
 
+    # Điểm. Bài / cặp bị xoá ở trên thì điểm của chúng đã đi theo FK CASCADE.
+    cur.execute("""CREATE TEMP TABLE stg_scores_r ON COMMIT DROP AS
+                   SELECT s.*, c.company_id FROM stg_scores s JOIN companies c ON c.symbol = s.company_symbol""")
+    cur.execute("ANALYZE stg_scores_r")
+    if args.scores:
+        # File điểm là bản đầy đủ của model này: dòng của model không còn trong file thì xoá.
+        stale = """FROM sentiment_predictions sp WHERE sp.model_version = %s AND NOT EXISTS (
+                     SELECT 1 FROM stg_scores_r s WHERE s.article_id = sp.article_id AND s.company_id = sp.company_id
+                       AND s.model_version = sp.model_version)"""
+        model_rows = scalar(cur, "SELECT count(*) FROM sentiment_predictions WHERE model_version = %s",
+                            (args.model_version,))
+        to_delete = scalar(cur, "SELECT count(*) " + stale, (args.model_version,))
+        if model_rows and to_delete > args.max_delete_share * model_rows and not args.force_delete:
+            raise SystemExit(f"Sẽ xoá {to_delete:,} / {model_rows:,} điểm của {args.model_version} "
+                             f"(> {args.max_delete_share:.0%}). Kiểm tra lại file điểm, hoặc chạy lại với --force-delete.")
+        cur.execute("DELETE " + stale, (args.model_version,))
+    n["scored_new"] = scalar(cur, """SELECT count(*) FROM stg_scores_r s WHERE NOT EXISTS (
+                                       SELECT 1 FROM sentiment_predictions sp WHERE sp.article_id = s.article_id
+                                         AND sp.company_id = s.company_id AND sp.model_version = s.model_version)""")
     cur.execute("""INSERT INTO sentiment_predictions (article_id, company_id, model_version, label, prob_negative,
                      prob_neutral, prob_positive)
-                   SELECT s.article_id, c.company_id, s.model_version, s.label::sentiment_label, s.prob_negative,
-                     s.prob_neutral, s.prob_positive
-                   FROM stg_scores s JOIN companies c ON c.symbol = s.company_symbol
+                   SELECT article_id, company_id, model_version, label::sentiment_label, prob_negative,
+                     prob_neutral, prob_positive FROM stg_scores_r
                    ON CONFLICT (article_id, company_id, model_version) DO UPDATE SET label = EXCLUDED.label,
                      prob_negative = EXCLUDED.prob_negative, prob_neutral = EXCLUDED.prob_neutral,
-                     prob_positive = EXCLUDED.prob_positive, scored_at = now()""")
-    n["scored"] = cur.rowcount
+                     prob_positive = EXCLUDED.prob_positive, scored_at = now()
+                   WHERE (sentiment_predictions.label, sentiment_predictions.prob_negative,
+                          sentiment_predictions.prob_neutral, sentiment_predictions.prob_positive)
+                     IS DISTINCT FROM (EXCLUDED.label, EXCLUDED.prob_negative, EXCLUDED.prob_neutral,
+                          EXCLUDED.prob_positive)""")
+    n["scored_updated"] = cur.rowcount - n["scored_new"]
+    # Gồm cả điểm đi theo bài / cặp bị xoá (CASCADE), mọi model.
+    n["scored_deleted"] = (scores_before + n["scored_new"]
+                           - scalar(cur, "SELECT count(*) FROM sentiment_predictions"))
 
     cur.execute("""INSERT INTO app_settings (key, value)
                    SELECT 'data_through', max(publication_date)::date::text FROM articles
                    UNION ALL SELECT 'last_load_run', %s::text
                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""", (run_id,))
-    cur.execute("""UPDATE pipeline_runs SET status = 'success', finished_at = now(), n_new_articles = %s,
+    # clock_timestamp(): now() là giờ bắt đầu giao dịch, nên finished_at - started_at luôn bằng 0
+    cur.execute("""UPDATE pipeline_runs SET status = 'success', finished_at = clock_timestamp(), n_new_articles = %s,
                      n_updated = %s, n_deleted = %s, n_scored = %s WHERE run_id = %s""",
-                (n["articles_new"], n["articles_updated"], n["articles_deleted"], n["scored"], run_id))
+                (n["articles_new"], n["articles_updated"], n["articles_deleted"],
+                 n["scored_new"] + n["scored_updated"], run_id))
 
     counts = {t: scalar(cur, f"SELECT count(*) FROM {t}") for t in (
         "companies", "company_symbols", "company_names", "subsidiary_names", "articles", "article_company",
@@ -522,7 +573,8 @@ def write(conn, data: dict, args, input_path: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS, help="kho tin đã làm sạch (parquet)")
+    parser.add_argument("--corpus", type=Path, nargs="+", default=[DEFAULT_CORPUS],
+                        help="thư mục kho sạch (đủ 4 file <trang>_clean.parquet) hoặc từng file parquet")
     parser.add_argument("--firm-dir", type=Path, default=DEFAULT_FIRM_DIR, help="thư mục đầu ra Firm_extractor")
     parser.add_argument("--lookup-dir", type=Path, default=DATA_DIR, help="thư mục vn_stock_symbols.csv...")
     parser.add_argument("--scores", type=Path, help="file điểm sentiment (parquet, theo link)")
@@ -538,8 +590,10 @@ def main() -> None:
     args = parser.parse_args()
 
     started = time.time()
-    print(f"Đọc kho: {args.corpus}")
-    articles, ea = build_articles(args.corpus, args.firm_dir)
+    corpus = corpus_files(args.corpus)
+    input_path = ", ".join(str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path) for path in corpus)
+    print(f"Đọc kho: {input_path}")
+    articles, ea = build_articles(corpus, args.firm_dir)
     lookup = build_companies(args.lookup_dir)
     pairs, extract_stats = build_pairs(args.firm_dir, ea, lookup["key_to_company"], set(articles["article_id"]))
     scores = (build_scores(args.scores, args.model_version, pairs) if args.scores
@@ -568,14 +622,14 @@ def main() -> None:
         sys.exit(f"Thiếu biến {args.url_env} (đặt trong .env)")
     with psycopg.connect(url, connect_timeout=30) as conn:
         try:
-            result = write(conn, data, args, str(args.corpus))
+            result = write(conn, data, args, input_path)
         except BaseException as exc:
             conn.rollback()
             if not args.rollback and not isinstance(exc, KeyboardInterrupt):
                 with conn.cursor() as cur:
                     if scalar(cur, "SELECT to_regclass('pipeline_runs') IS NOT NULL"):
                         cur.execute("""INSERT INTO pipeline_runs (kind, status, finished_at, input_path, error)
-                                       VALUES ('load', 'failed', now(), %s, %s)""", (str(args.corpus), str(exc)[:2000]))
+                                       VALUES ('load', 'failed', now(), %s, %s)""", (input_path, str(exc)[:2000]))
                 conn.commit()
             raise
         if args.rollback:

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Web và API khác địa chỉ (VD web trên Cloudflare Pages): điền gốc API vào content, VD https://api.example.com -->
+  <meta name="api-base" content="">
+  <title>Tin tức · FinNews Tracker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/articles.js"></script>
+</head>
+<body>
+  <header id="site-header"></header>
+  <main class="wrap">
+    <div class="phead">
+      <div><h1>Tin tức</h1><p id="intro">Tất cả tin từ các báo, lọc theo loại tin, nguồn, ngày hoặc công ty.</p></div>
+      <div class="r m-only"><button class="btn" type="button" id="f-toggle" aria-expanded="false" aria-controls="filters"></button></div>
+    </div>
+    <div class="layout-side">
+      <aside class="card fside closed" id="filters" aria-label="Bộ lọc">
+        <div class="fgroup"><h3 id="types-title">Loại tin</h3><div class="opts" id="f-types" role="radiogroup" aria-labelledby="types-title"></div></div>
+        <div class="fgroup"><h3 id="sources-title">Nguồn</h3><div class="opts" id="f-sources" role="radiogroup" aria-labelledby="sources-title"></div></div>
+        <div class="fgroup"><h3>Khoảng ngày</h3>
+          <label class="inp"><span class="lbl">Từ</span><input type="date" id="f-from" aria-label="Từ ngày"></label>
+          <label class="inp"><span class="lbl">Đến</span><input type="date" id="f-to" aria-label="Đến ngày"></label>
+        </div>
+        <div class="fgroup"><h3>Công ty</h3><div id="f-symbol-slot"></div><div id="f-symbol-tag"></div></div>
+        <div class="fgroup"><button class="btn block" type="button" id="f-reset">Xoá bộ lọc</button></div>
+      </aside>
+      <section class="card" aria-labelledby="list-title">
+        <h2 class="sr-only" id="list-title">Danh sách tin</h2>
+        <div class="listbar" id="list-top">
+          <label class="inp"><span data-icon="search"></span><span class="sr-only">Tìm trong tiêu đề</span>
+            <input type="search" id="f-q" placeholder="Tìm trong tiêu đề, VD: cổ tức, lợi nhuận quý" autocomplete="off"></label>
+          <label class="select"><span class="sr-only">Sắp xếp</span>
+            <select id="f-sort"><option value="date_desc">Mới nhất</option><option value="date_asc">Cũ nhất</option></select>
+            <span data-icon="chevron"></span></label>
+          <span class="cnt" id="list-count" aria-live="polite"></span>
+        </div>
+        <div id="list"></div>
+      </section>
+    </div>
+  </main>
+  <footer id="site-footer"></footer>
+</body>
+</html>

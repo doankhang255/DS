@@ -14,3 +14,8 @@ __pycache__/
 # !data_news/subsidiary_names.csv
 *.txt
 *.log
+# Log + notebook đã chạy của mỗi lần Cập nhật (pipeline/update.py)
+data_news/pipeline_runs/
+
+# Thư viện cho web (backend) -> vẫn đưa vào git
+!app/backend/requirements.txt

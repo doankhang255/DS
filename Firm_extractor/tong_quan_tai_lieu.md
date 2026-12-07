@@ -18,7 +18,7 @@ Các nghiên cứu đều cho thấy: phần lớn tin có nhắc tên công ty 
   - tên thường gọi được nhắc ít nhất 2 lần trong cả bài;
   - bài dài từ 50 chữ trở lên.
 - **Kết quả:** tỷ lệ từ tiêu cực trong tin công ty dự báo được lợi nhuận kế toán và lợi suất cổ phiếu.
-- **Liên hệ với pipeline:** đây là cơ sở trực tiếp cho luật chọn công ty chính trong `filter_equity_news.py`. Luật của mình là mã ở tiêu đề hoặc sapo (`LEAD_POSITIONS`), hoặc được nhắc từ 2 lần (`SUBJECT_MENTIONS = 2`).
+- **Liên hệ với pipeline:** đây là cơ sở trực tiếp cho luật chọn công ty chính ở bước 2 của `extract_firm.ipynb`. Luật của mình là mã ở tiêu đề hoặc sapo (`LEAD_POSITIONS`), hoặc được nhắc từ 2 lần (`SUBJECT_MENTIONS = 2`).
 
 "
 * **Lập danh sách công ty và mã định danh tài chính:** Tác giả lấy danh sách toàn bộ các công ty nằm trong chỉ số **S&amp;P 500** giai đoạn 1980–2004 từ cơ sở dữ liệu **CRSP**[1]. Mỗi công ty đều được liên kết trực tiếp với các mã định danh tài chính như **PERMNO** (mã cổ phiếu trong CRSP), **CUSIP**, hoặc **GVKEY** (trong Compustat) để ghép nối dữ liệu giá và báo cáo tài chính[1].
@@ -137,10 +137,10 @@ Mỗi luật chính của pipeline đều có ít nhất một bài để dẫn.
 
 | Luật trong pipeline | File | Bài để dẫn |
 | --- | --- | --- |
-| Công ty chính: mã ở tiêu đề/sapo, hoặc nhắc ≥ 2 lần | `filter_equity_news.py` | Tetlock et al. (2008) |
-| Phân biệt công ty chính / phụ / nhắc qua | `filter_equity_news.py` | Điểm relevance RavenPack (ngưỡng 75) |
-| Loại bài chỉ nhắc qua công ty | `filter_equity_news.py` | Boudoukh et al. (2013): chỉ 30% tin là sự kiện liên quan |
-| Phân loại loại tin (`article_type`) | `filter_equity_news.py` | Boudoukh et al. (2013); Jeon et al. (2022) |
+| Công ty chính: mã ở tiêu đề/sapo, hoặc nhắc ≥ 2 lần | `extract_firm.ipynb` (bước 2) | Tetlock et al. (2008) |
+| Phân biệt công ty chính / phụ / nhắc qua | `extract_firm.ipynb` (bước 2) | Điểm relevance RavenPack (ngưỡng 75) |
+| Loại bài chỉ nhắc qua công ty | `extract_firm.ipynb` (bước 2) | Boudoukh et al. (2013): chỉ 30% tin là sự kiện liên quan |
+| Phân loại loại tin (`article_type`) | `extract_firm.ipynb` (bước 2) | Boudoukh et al. (2013); Jeon et al. (2022) |
 | Luật viết tay, chỉnh trên mẫu có nhãn (`label_equity_100.csv`) | cả hai | Boudoukh et al. (2013) |
 | Tên cũ, thương hiệu, tên rút gọn | `call_firm_extractor.py` | Repke & Krestel; Xia et al. (2014) |
 | Khớp tên dài nhất theo từ điển | `call_firm_extractor.py` | Loster et al. (trong Repke & Krestel) |

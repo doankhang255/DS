@@ -5,9 +5,11 @@ Cấu trúc file:
   PHẦN 1 - Luật cho MÃ chứng khoán viết trong bài       -> find_symbol_spans (kèm vị trí ký tự)
   PHẦN 2 - Luật cho TÊN công ty viết trong bài           -> _match_name_spans, find_short_name_spans
   PHẦN 3 - Ghép mã và tên theo vị trí thành kết quả 1 bài -> extract_symbols_offline
+  PHẦN 4 - Khoá bài (article_id) và gắn mã cho 1 nhóm bài  -> tag_articles (worker của extract_firm.ipynb)
 Bài được đọc 1 lần; 2 kênh mã / tên cùng trả vị trí ký tự, PHẦN 3 gỡ chỗ chồng nhau (mã nằm trong tên)
 và đếm "Tên (HOSE: MÃ)" là 1 lần nhắc.
 """
+import hashlib
 import re
 import unicodedata
 from collections import Counter
@@ -926,7 +928,7 @@ def extract_symbols_offline(title, description, content, publication_date=None, 
     thì chỉ bỏ tên đó, các mã khác của bài vẫn giữ ("VHC ... so với CTCP Nam Việt" -> VHC).
     Chỉ khi bài không còn mã nào thì loại cả bài - trả về đúng 1 dòng {"symbol": "",
     "matched_by": SHARED_NAME_EXCLUDED, "evidence": "ctcp nam việt (ANV/NAV)"} để
-    run_firm_extractor.py in ra.
+    bước 1 của extract_firm.ipynb in ra.
 
     Nhóm cùng công ty trong SAME_COMPANY_SYMBOLS (SIC = ANI): khớp ra 1 mã thì thêm các mã
     còn lại của nhóm, matched_by "cùng công ty".
@@ -1043,3 +1045,38 @@ def extract_symbols_offline(title, description, content, publication_date=None, 
                              for label, begin in [part_of(start)]]
     return list(found.values())
 
+
+
+# ===========================================================================
+# PHẦN 4 - KHOÁ BÀI VÀ GẮN MÃ CHO 1 NHÓM BÀI
+# ===========================================================================
+# tag_articles nằm ở file .py (không ở notebook) để ProcessPoolExecutor của extract_firm.ipynb gọi được:
+# trên macOS worker khởi động bằng spawn, chỉ import được hàm từ module, không lấy được hàm viết trong notebook.
+
+# Cột của firm_symbols.csv / file chunk
+SYMBOL_COLUMNS = ["article_id", "matched_by", "evidence", "symbol", "position", "mentions", "body_mentions",
+                  "first_word"]
+# Cột của corpus cần để gắn mã
+TAG_COLUMNS = ["article_id", "title", "description", "content", "publication_date"]
+
+
+def article_id(link: str) -> str:
+    """Khoá của bài: 16 ký tự đầu sha1(link). Link là duy nhất trong corpus; không đổi khi corpus được gộp /
+    sắp lại (khác source_row_id)."""
+    return hashlib.sha1(link.encode("utf-8")).hexdigest()[:16]
+
+
+def tag_articles(articles: pd.DataFrame) -> pd.DataFrame:
+    """Gắn mã cho từng bài (cột TAG_COLUMNS) -> các dòng SYMBOL_COLUMNS; bài không có mã: 1 dòng chỉ có
+    article_id."""
+    records = []
+    for key, title, description, content, publication_date in articles[TAG_COLUMNS].itertuples(index=False, name=None):
+        found = extract_symbols_offline(title, description, content, publication_date)
+        if not found:
+            records.append({"article_id": key})
+        for item in found:
+            records.append({"article_id": key, **item})
+    df = pd.DataFrame(records, columns=SYMBOL_COLUMNS)
+    for column in ("mentions", "body_mentions", "first_word"):  # bài không có mã để trống, không thành "6.0"
+        df[column] = df[column].astype("Int64")
+    return df
