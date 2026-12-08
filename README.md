@@ -80,6 +80,10 @@ python Crawler/crawl_dantri.py --delay 6 --workers 1
 # Làm sạch từng trang: mở notebook EDA_clean/clean_content.ipynb, chạy lần lượt các ô; ô tham số gần cuối
 # chọn trang (SITES_TO_RUN) và đặt RUN_CLEAN = True, rồi chạy ô cuối. Crawler/data/<trang>_news.parquet -> data_news/clean/<trang>_clean.parquet
 # (không ghép các trang; danh sách chữ ký chung ở data_news/clean/signatures.txt)
+# Ô tham số còn có RAW_DIR / OUT_DIR / SIGNATURES_PATH (mặc định Crawler/data, data_news/clean, .../signatures.txt).
+# Chế độ "chỉ các bài này" (nút Cập nhật chạy trên mạng): đặt RECENT_DIR (<trang>_recent.parquet: bài đã sạch gần
+# đây, để lọc bài đăng lại), RAW_DIR = thư mục chỉ có file thô bài mới, OUT_DIR = thư mục riêng; ghi
+# OUT_DIR/<trang>_clean.parquet của riêng bài mới, không đụng Crawler/data/ và data_news/clean/.
 # EDA sau khi làm sạch, từng trang: notebook EDA_clean/EDA_after_clean.ipynb (đặt SITE ở ô đầu, chạy lần lượt;
 # kết quả ghi ra data_news/eda/<trang>/). Đạt ngưỡng thì giao file sạch cho bước tách công ty.
 

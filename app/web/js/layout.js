@@ -1,6 +1,7 @@
 // Phần dùng chung: thanh menu (ô tìm, "Dữ liệu tới", chỗ cho nút Cập nhật), dải mã được nhắc nhiều, chân trang,
 // trạng thái đang tải / rỗng / lỗi.
 
+import { checkSession, getToken } from "./admin-auth.js";
 import { api, getMeta } from "./api.js";
 import { $, h, icon } from "./dom.js";
 import { fmtDate, fmtInt } from "./format.js";
@@ -87,8 +88,17 @@ export function renderChrome(page) {
 
   getMeta().then((meta) => {
     freshDate.textContent = fmtDate(meta.data_through);
-    // Nút Cập nhật chỉ có khi backend chạy trên máy có dữ liệu (ENABLE_UPDATE=1): tải code riêng, người xem web không tải.
+    // Nút Cập nhật: tải code riêng khi server có bật nút.
+    // - local: backend chạy trên máy có dữ liệu (ENABLE_UPDATE=1), web mở từ localhost;
+    // - github: ai cũng thấy (update_public); có token quản trị còn hạn (quan-tri.html) thì thêm phần cho admin.
+    //   update_public = false: chỉ admin thấy nút.
     if (meta.can_update) import("./update.js").then((m) => m.mountUpdate(updSlot, meta, header));
+    else if (meta.update_mode === "github") {
+      (getToken() ? checkSession() : Promise.resolve({ admin: false })).then((s) => {
+        if (!s.admin && !meta.update_public) return;
+        import("./update.js").then((m) => m.mountUpdate(updSlot, meta, header, { mode: "github", admin: !!s.admin }));
+      });
+    }
   }).catch(() => { freshDate.textContent = "–"; });
 }
 

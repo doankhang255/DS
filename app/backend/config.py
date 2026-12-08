@@ -48,9 +48,35 @@ class Settings(BaseSettings):
     # không bật trên host web. Bật thì có /api/admin/update, chỉ nhận request từ chính máy đó (localhost).
     enable_update: bool = False
 
+    # Nút "Cập nhật" chạy trên GitHub Actions (routers/online_update.py): ai mở web cũng bấm được.
+    # Bật khi có UPDATE_GH_TOKEN + UPDATE_GH_REPO và không bật ENABLE_UPDATE (chế độ Mac được ưu tiên).
+    update_gh_token: str | None = None      # token fine-grained: chỉ repo này, quyền Actions = Read and write
+    update_gh_repo: str | None = None       # "owner/tên-repo"
+    # Khách bấm được (mặc định): chạy cả 4 trang, chạy thật; mỗi lần cách nhau ít nhất update_cooldown_minutes; chỉ người
+    # bấm (trên trình duyệt đó) hoặc admin mới huỷ được. UPDATE_PUBLIC=0: chỉ admin đã đăng nhập mới thấy nút.
+    update_public: bool = True
+    update_cooldown_minutes: int = 30       # tính từ lúc lần chạy thật gần nhất kết thúc (xong, lỗi hay huỷ); admin không bị chặn
+    # Admin (đăng nhập ở quan-tri.html): chọn từng trang, chạy thử, huỷ mọi lần chạy, không phải chờ.
+    admin_password_hash: str | None = None  # tạo bằng: python -m app.backend.auth (không lưu mật khẩu gốc)
+    update_gh_workflow: str = "update.yml"
+    update_gh_ref: str = "main"
+    update_gh_api: str = "https://api.github.com"
+    admin_token_hours: int = 168            # đăng nhập 1 lần dùng 7 ngày; đổi mật khẩu thì mọi phiên cũ hết hạn
+    run_stale_minutes: int = 5              # running mà không có nhịp tim chừng này phút = máy chạy đã chết
+    run_queue_minutes: int = 10             # bấm nút xong mà chừng này phút chưa thấy lần chạy trên Neon = báo lỗi
+
     @property
     def r2_enabled(self) -> bool:
         return all([self.r2_account_id, self.r2_access_key_id, self.r2_secret_access_key, self.r2_bucket])
+
+    @property
+    def update_mode(self) -> str | None:
+        """"local": nút chạy pipeline trên máy này; "github": nút gọi GitHub Actions; None: không có nút."""
+        if self.enable_update:
+            return "local"
+        if self.update_gh_token and self.update_gh_repo and (self.update_public or self.admin_password_hash):
+            return "github"
+        return None
 
     @property
     def cors_list(self) -> list[str]:

@@ -2,9 +2,10 @@
 
 - metric=mentions: mã có nhiều tin nhất (dùng được cả khi chưa có điểm sentiment).
 - metric=positive / negative: rank_score = (tích cực - tiêu cực) / (số tin đã chấm + 5); chỉ xếp mã có
-  ít nhất 5 tin đã chấm trong cửa sổ, và điểm đúng chiều (positive: > 0, negative: < 0) để bảng "tin tiêu cực"
-  không hiện mã toàn tin tốt khi ít mã đủ điều kiện.
-Cửa sổ 7 / 30 / 90 ngày tính tới ngày cuối có dữ liệu (không tính tới hôm nay, vì dữ liệu có thể trễ).
+  đủ số tin đã chấm tối thiểu (min_scored, giảm theo độ dài cửa sổ vì cả kho chỉ ~70 tin gắn mã mỗi ngày),
+  và điểm đúng chiều (positive: > 0, negative: < 0) để bảng "tin tiêu cực" không hiện mã toàn tin tốt khi ít mã
+  đủ điều kiện.
+Cửa sổ 1–365 ngày (người xem tự chọn) tính tới ngày cuối có dữ liệu (không tính tới hôm nay, vì dữ liệu có thể trễ).
 rank_change = hạng ở cửa sổ liền trước cùng độ dài - hạng hiện tại.
 """
 
@@ -23,16 +24,28 @@ from ..schemas import RankingsOut
 
 router = APIRouter(tags=["xếp hạng"])
 
-MIN_SCORED = 5
 SMOOTHING = 5
+MAX_WINDOW = 365
+# (số ngày tối đa, số tin đã chấm tối thiểu): 1–2 ngày: 1 tin; 3–6: 2; 7–13: 3; từ 14 ngày: 5
+MIN_SCORED_STEPS = ((2, 1), (6, 2), (13, 3))
+MIN_SCORED = 5
+
+
+def min_scored(window: int) -> int:
+    """Số tin đã chấm tối thiểu để một mã vào bảng tích cực / tiêu cực, theo độ dài cửa sổ."""
+    for max_days, need in MIN_SCORED_STEPS:
+        if window <= max_days:
+            return need
+    return MIN_SCORED
 
 
 @router.get("/rankings", response_model=RankingsOut, summary="Top mã theo tin tức")
-def rankings(window: int = Query(30, description="7, 30 hoặc 90 ngày"), source: str = "all",
+def rankings(window: int = Query(30, description="Số ngày, 1–365"), source: str = "all",
              metric: Literal["mentions", "positive", "negative"] = "positive",
              limit: int = Query(10, ge=1, le=50)):
-    if window not in (7, 30, 90):
-        raise ApiError(422, "invalid_params", "window phải là 7, 30 hoặc 90.")
+    if not 1 <= window <= MAX_WINDOW:
+        raise ApiError(422, "invalid_params", f"window phải từ 1 đến {MAX_WINDOW}.")
+    need = min_scored(window)
     src = lookups.resolve_source(source)
     model = lookups.active_model()
     if metric != "mentions" and model is None:
@@ -75,7 +88,7 @@ def rankings(window: int = Query(30, description="7, 30 hoặc 90 ngày"), sourc
             for cid, r in stats.items():
                 n_scored = r["total"] - r["unscored"]
                 score = (r["positive"] - r["negative"]) / (n_scored + SMOOTHING) if n_scored else 0.0
-                if n_scored >= MIN_SCORED and (score > 0 if metric == "positive" else score < 0):
+                if n_scored >= need and (score > 0 if metric == "positive" else score < 0):
                     out.append((cid, r, score))
             sign = -1 if metric == "positive" else 1
             out.sort(key=lambda x: (sign * x[2], -x[1]["total"], x[0]))
@@ -97,5 +110,5 @@ def rankings(window: int = Query(30, description="7, 30 hoặc 90 ngày"), sourc
                 "rank_change": prev_rank[cid] - (i + 1) if cid in prev_rank else None,
             })
         return {"metric": metric, "window": window, "source": src["key"] if src else "all", "as_of": as_of,
-                "model_version": model, "min_articles": MIN_SCORED if metric != "mentions" else 1, "items": items}
+                "model_version": model, "min_articles": need if metric != "mentions" else 1, "items": items}
     return cached(("rankings", tuple(sorted(params.items())), metric, window, limit), load)

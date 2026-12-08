@@ -19,3 +19,5 @@ data_news/pipeline_runs/
 
 # Thư viện cho web (backend) -> vẫn đưa vào git
 !app/backend/requirements.txt
+# Thư viện cho nút Cập nhật chạy trên GitHub Actions -> vẫn đưa vào git
+!pipeline/requirements-online.txt

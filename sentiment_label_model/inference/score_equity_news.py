@@ -18,12 +18,14 @@ net_sentiment_score (= prob_positive - prob_negative), content_hash (= sha1(titl
 công thức db/load_data.content_hashes). Kèm <out-dir>/scored_state.json: dấu vân tay model + cách chấm, dấu vân tay
 đầu vào (kích thước + giờ sửa) của lần chấm gần nhất.
 
-4 chế độ (chạy từ gốc repo):
+5 chế độ (chạy từ gốc repo):
 
     .venv/bin/python sentiment_label_model/inference/score_equity_news.py               # cả kho (~3 giờ)
     .venv/bin/python sentiment_label_model/inference/score_equity_news.py --incremental # chỉ phần đổi (nút Cập nhật)
     .venv/bin/python sentiment_label_model/inference/score_equity_news.py --check       # sẵn sàng chấm phần đổi?
     .venv/bin/python sentiment_label_model/inference/score_equity_news.py --bootstrap   # 1 lần: thêm content_hash
+    .venv/bin/python sentiment_label_model/inference/score_equity_news.py --only --equity-path EQ.csv \
+        --articles NEW.parquet --state scored_state.json --out scores_new.parquet        # chỉ các bài này
     .venv/bin/python sentiment_label_model/inference/score_equity_news.py --limit 100 --out-dir /tmp/thu   # thử
 
 - Cả kho: chạy theo phần (mặc định 5.000 bài / phần) vào <out-dir>/parts/, ghi file tạm rồi đổi tên; bị ngắt thì
@@ -35,6 +37,10 @@ công thức db/load_data.content_hashes). Kèm <out-dir>/scored_state.json: d�
   Dòng cuối "Chấm: ..." là tóm tắt cho web.
 - --check: không nạp model, chỉ kiểm có model, file điểm có content_hash, scored_state.json khớp model + cách chấm.
   Mã thoát 0 = sẵn sàng.
+- --only: cho nút Cập nhật chạy trên máy không có kho (GitHub Actions). Chỉ chấm các bài is_equity trong
+  --equity-path (equity_news_articles.csv của riêng bài mới) + --articles (parquet bài sạch của chúng), ghi điểm
+  (cùng cột file điểm) ra --out. Kiểm model + cách chấm với --state (scored_state.json của file điểm hiện có):
+  khác thì dừng. Không đọc / ghi file điểm cả kho. Model ở chỗ khác thì đặt biến SENTIMENT_MODEL_PATH.
 - --bootstrap: file điểm đã chấm cả kho trước khi có content_hash. Kiểm tập bài khớp kho hiện tại, chấm lại một
   mẫu (mặc định 300 bài) xem có ra đúng điểm cũ không, rồi thêm cột content_hash và ghi scored_state.json.
   Không chấm lại cả kho.
@@ -68,7 +74,9 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 SENTIMENT_DIR = ROOT / "sentiment_label_model"
-MODEL_PATH = SENTIMENT_DIR / "Model_Output" / "phobert_finetuned_ground_truth"
+# Máy chạy khác (GitHub Actions) đặt model ở chỗ khác: biến SENTIMENT_MODEL_PATH (tiến trình con thừa hưởng biến này)
+MODEL_PATH = Path(os.environ.get("SENTIMENT_MODEL_PATH")
+                  or SENTIMENT_DIR / "Model_Output" / "phobert_finetuned_ground_truth")
 # Các file của model quyết định điểm (training_args.bin thì không)
 MODEL_FILES = ("config.json", "model.safetensors", "vocab.txt", "bpe.codes", "added_tokens.json", "tokenizer_config.json")
 EQUITY_PATH = ROOT / "data_news" / "firm_extract" / "equity_news_articles.csv"
@@ -93,6 +101,9 @@ PROB_COLUMNS = ["prob_negative", "prob_neutral", "prob_positive"]
 PART_COLUMNS = ["article_id", "link", "domain_norm", "article_type", "text_source", "n_windows", *PROB_COLUMNS]
 OUT_COLUMNS = [*PART_COLUMNS, "label", "net_sentiment_score", "content_hash"]
 META_COLUMNS = ["link", "domain_norm", "article_type"]
+# Kiểu cột của file điểm: --only không có bài nào vẫn ghi file rỗng đúng kiểu (không thành cột null)
+OUT_DTYPES = {**{c: "str" for c in OUT_COLUMNS}, "n_windows": "int64",
+              **{c: "float64" for c in [*PROB_COLUMNS, "net_sentiment_score"]}}
 
 _TOKENIZER = None
 
@@ -138,7 +149,11 @@ def content_hashes(df: pd.DataFrame) -> list[str]:
             for t, d, c in zip(df["title"].fillna(""), df["description"].fillna(""), df["content"].fillna(""))]
 
 
-def load_articles(limit: int | None, equity_path: Path, clean_dir: Path) -> pd.DataFrame:
+def clean_files(clean_dir: Path) -> list[Path]:
+    return [clean_dir / f"{site}_clean.parquet" for site in CLEAN_SITES]
+
+
+def load_articles(limit: int | None, equity_path: Path, text_files: list[Path]) -> pd.DataFrame:
     """Bài is_equity theo thứ tự equity_news_articles.csv, kèm văn bản để chấm, text_source và content_hash."""
     equity = pd.read_csv(equity_path, encoding="utf-8-sig", dtype=str, keep_default_na=False,
                          usecols=["article_id", "link", "domain_norm", "article_type", "is_equity"])
@@ -147,15 +162,16 @@ def load_articles(limit: int | None, equity_path: Path, clean_dir: Path) -> pd.D
         equity = equity.groupby("domain_norm", sort=False).head(limit).reset_index(drop=True)
     links = set(equity["link"])
     texts = []
-    for site in CLEAN_SITES:
-        frame = pd.read_parquet(clean_dir / f"{site}_clean.parquet", columns=["link", "title", "description", "content"])
+    for path in text_files:
+        frame = pd.read_parquet(path, columns=["link", "title", "description", "content"])
         texts.append(frame[frame["link"].isin(links)])
     texts = pd.concat(texts, ignore_index=True).drop_duplicates("link")
     articles = equity.merge(texts, on="link", how="left", validate="one_to_one")
     articles["link"] = articles["link"].astype(equity["link"].dtype)  # nối với parquet làm cột thành object
     missing = articles["title"].isna()
     if missing.any():
-        raise SystemExit(f"{int(missing.sum()):,} bài is_equity không có trong {clean_dir}: chạy lại extract_firm")
+        raise SystemExit(f"{int(missing.sum()):,} bài is_equity không có trong {', '.join(rel(p) for p in text_files)}: "
+                         "chạy lại extract_firm")
     articles["content_hash"] = content_hashes(articles)
     choose_text(articles)
     return articles.drop(columns=["title", "description", "content"])
@@ -195,7 +211,7 @@ def method_fingerprint() -> str:
 def inputs_fingerprint(equity_path: Path, clean_dir: Path) -> dict[str, list[int]]:
     """Kích thước + giờ sửa của file equity và 4 file sạch."""
     out = {}
-    for path in [equity_path, *(clean_dir / f"{site}_clean.parquet" for site in CLEAN_SITES)]:
+    for path in [equity_path, *clean_files(clean_dir)]:
         stat = path.stat()
         out[rel(path)] = [stat.st_size, stat.st_mtime_ns]
     return out
@@ -235,6 +251,13 @@ def readiness(out_dir: Path, model_version: str) -> list[str]:
         return [f"chưa có {rel(out_path)}: chấm cả kho 1 lần (~3 giờ)"]
     if "content_hash" not in pq.read_schema(out_path).names or state is None:
         return [f"{rel(out_path)} chưa có content_hash / {STATE_NAME}: chạy --bootstrap 1 lần"]
+    return check_state(state, model_version)
+
+
+def check_state(state: dict, model_version: str) -> list[str]:
+    """Model + cách chấm hiện tại có khớp state của file điểm không (rỗng = khớp)."""
+    if not (MODEL_PATH / "model.safetensors").exists():
+        return [f"không thấy model {rel(MODEL_PATH)}"]
     problems = []
     if state.get("model_version") != model_version:
         problems.append(f"file điểm là của model_version {state.get('model_version')}, không phải {model_version}")
@@ -243,7 +266,7 @@ def readiness(out_dir: Path, model_version: str) -> list[str]:
     if state.get("method") != method_fingerprint():
         problems.append("cách chấm (mã chọn văn bản / tách từ / gộp xác suất, bản underthesea) khác lần chấm trước")
     if problems:
-        problems.append("không chấm theo phần đổi được: chấm lại cả kho bằng tay (~3 giờ, bỏ --incremental), "
+        problems.append("không chấm phần mới được: chấm lại cả kho bằng tay (~3 giờ, không có --incremental / --only), "
                         "đổi model_version nếu là model mới và đặt app_settings.active_model_version, rồi bấm Cập nhật lại")
     return problems
 
@@ -251,11 +274,13 @@ def readiness(out_dir: Path, model_version: str) -> list[str]:
 # ---------------------------------------------------------------- chấm
 
 
-def load_model():
+def load_model(device_name: str = "auto"):
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    if device_name == "auto":
+        device_name = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    device = torch.device(device_name)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH, use_fast=False, local_files_only=True)
     model = AutoModelForSequenceClassification.from_pretrained(MODEL_PATH, local_files_only=True).to(device).eval()
     if [model.config.id2label[i] for i in range(len(VALID_LABELS))] != VALID_LABELS:
@@ -374,9 +399,9 @@ def label_counts(scores: pd.DataFrame) -> str:
 
 def run_full(args) -> None:
     inputs = inputs_fingerprint(args.equity_path, args.clean_dir)
-    model, device, pad_id = load_model()
+    model, device, pad_id = load_model(args.device)
     print(f"Model {MODEL_PATH.name} trên {device}, {args.workers} tiến trình tách từ", flush=True)
-    articles = load_articles(args.limit, args.equity_path, args.clean_dir)
+    articles = load_articles(args.limit, args.equity_path, clean_files(args.clean_dir))
     print(f"{len(articles):,} bài is_equity; văn bản chấm: {articles['text_source'].value_counts().to_dict()}", flush=True)
     parts_dir = args.out_dir / "parts"
     scores = score_frame(articles, model, device, pad_id, args.workers, args.batch_size, args.part_size, parts_dir)
@@ -406,7 +431,7 @@ def run_incremental(args) -> None:
         return
 
     old = pd.read_parquet(args.out_dir / OUT_NAME)
-    articles = load_articles(None, args.equity_path, args.clean_dir)
+    articles = load_articles(None, args.equity_path, clean_files(args.clean_dir))
     old_hash = dict(zip(old["article_id"], old["content_hash"]))
     current = set(articles["article_id"])
     in_old = articles["article_id"].isin(old_hash.keys())
@@ -422,7 +447,7 @@ def run_incremental(args) -> None:
     fresh = pd.DataFrame(columns=PART_COLUMNS)
     if len(todo):
         workers = max(1, min(args.workers, math.ceil(len(todo) / ARTICLES_PER_WORKER)))
-        model, device, pad_id = load_model()
+        model, device, pad_id = load_model(args.device)
         print(f"Model {MODEL_PATH.name} trên {device}, {workers} tiến trình tách từ", flush=True)
         fresh = score_frame(todo, model, device, pad_id, workers, args.batch_size, args.part_size)
     if fresh["article_id"].tolist() != todo["article_id"].tolist():
@@ -477,7 +502,7 @@ def run_bootstrap(args) -> None:
     old = pd.read_parquet(out_path)
     if "content_hash" in old.columns:
         raise SystemExit(f"{rel(out_path)} đã có content_hash")
-    articles = load_articles(None, args.equity_path, args.clean_dir).set_index("article_id")
+    articles = load_articles(None, args.equity_path, clean_files(args.clean_dir)).set_index("article_id")
     extra = set(old["article_id"]) - set(articles.index)
     missing = articles.index.difference(pd.Index(old["article_id"]))
     with_text = [a for a in missing if articles.at[a, "text"] != ""]
@@ -493,7 +518,7 @@ def run_bootstrap(args) -> None:
 
     sample = old.sample(n=min(args.sample, len(old)), random_state=0).reset_index(drop=True)
     if len(sample):
-        model, device, pad_id = load_model()
+        model, device, pad_id = load_model(args.device)
         workers = max(1, min(args.workers, math.ceil(len(sample) / ARTICLES_PER_WORKER)))
         print(f"Chấm lại mẫu {len(sample):,} bài trên {device} để so với điểm cũ...", flush=True)
         rescored = score_frame(articles.loc[sample["article_id"]].reset_index(), model, device, pad_id, workers,
@@ -512,27 +537,74 @@ def run_bootstrap(args) -> None:
     print(f"Đã thêm content_hash vào {rel(out_path)} và ghi {rel(args.out_dir / STATE_NAME)}")
 
 
+def run_only(args) -> None:
+    """Chấm riêng các bài được truyền vào (nút Cập nhật trên máy không có kho): không đọc / ghi file điểm cả kho."""
+    state_path = Path(args.state)
+    if not state_path.exists():
+        raise SystemExit(f"Chưa chấm được: không thấy {state_path} (scored_state.json của file điểm hiện có)")
+    problems = check_state(json.loads(state_path.read_text(encoding="utf-8")), args.model_version)
+    if problems:
+        raise SystemExit("Chưa chấm được: " + "; ".join(problems))
+    articles = load_articles(None, args.equity_path, args.articles)
+    empty = articles["text"].eq("")
+    todo = articles[~empty].reset_index(drop=True)
+    print(f"{len(articles):,} bài is_equity; chấm {len(todo):,}, {int(empty.sum())} bài không có chữ", flush=True)
+
+    fresh = pd.DataFrame(columns=PART_COLUMNS)
+    if len(todo):
+        workers = max(1, min(args.workers, math.ceil(len(todo) / ARTICLES_PER_WORKER)))
+        model, device, pad_id = load_model(args.device)
+        print(f"Model {MODEL_PATH.name} trên {device}, {workers} tiến trình tách từ", flush=True)
+        fresh = score_frame(todo, model, device, pad_id, workers, args.batch_size, args.part_size)
+    if fresh["article_id"].tolist() != todo["article_id"].tolist():
+        raise SystemExit("Kết quả chấm không khớp danh sách bài cần chấm")
+    fresh["content_hash"] = todo["content_hash"].to_numpy()
+    no_text = fresh["prob_positive"].isna()
+    fresh = finalize(fresh[~no_text].reset_index(drop=True))
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_name(out_path.name + ".tmp")
+    fresh[OUT_COLUMNS].astype(OUT_DTYPES).to_parquet(tmp, index=False)
+    os.replace(tmp, out_path)
+    n_empty = int(empty.sum() + no_text.sum())
+    print(f"{rel(out_path)}: {len(fresh):,} bài")
+    print(f"Chấm: {len(fresh):,} bài" + (f", {n_empty} bài không có chữ (không chấm)" if n_empty else "")
+          + (f" | {label_counts(fresh)}" if len(fresh) else ""))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--incremental", action="store_true", help="chỉ chấm bài mới / đổi nội dung (nút Cập nhật)")
     mode.add_argument("--check", action="store_true", help="kiểm sẵn sàng chấm phần đổi, không nạp model")
     mode.add_argument("--bootstrap", action="store_true", help="1 lần: thêm content_hash + scored_state.json")
+    mode.add_argument("--only", action="store_true",
+                      help="chỉ chấm các bài trong --equity-path + --articles, ghi ra --out (cần --state)")
     parser.add_argument("--limit", type=int, default=None, help="chấm cả kho: thử N bài is_equity đầu mỗi trang")
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--model-version", default=MODEL_VERSION, help="tên model ghi trong scored_state.json")
     parser.add_argument("--part-size", type=int, default=5000)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 3))
+    parser.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="auto")
     parser.add_argument("--sample", type=int, default=300, help="--bootstrap: số bài chấm lại để so với điểm cũ")
     parser.add_argument("--equity-path", type=Path, default=EQUITY_PATH, help="để thử trên bản chép")
     parser.add_argument("--clean-dir", type=Path, default=CLEAN_DIR, help="để thử trên bản chép")
+    parser.add_argument("--articles", type=Path, nargs="+", help="--only: file parquet bài sạch (link, title, description, content)")
+    parser.add_argument("--state", type=Path, help="--only: scored_state.json của file điểm hiện có (kiểm model)")
+    parser.add_argument("--out", type=Path, help="--only: file parquet điểm của riêng các bài này")
     args = parser.parse_args()
-    if args.limit and (args.incremental or args.check or args.bootstrap):
+    if args.limit and (args.incremental or args.check or args.bootstrap or args.only):
         parser.error("--limit chỉ dùng khi chấm cả kho")
-    args.out_dir.mkdir(parents=True, exist_ok=True)
+    if args.only and not (args.articles and args.state and args.out):
+        parser.error("--only cần --articles, --state và --out (và --equity-path của các bài này)")
+    if not args.only:  # --only không đụng data_news/
+        args.out_dir.mkdir(parents=True, exist_ok=True)
     try:
-        if args.incremental:
+        if args.only:
+            run_only(args)
+        elif args.incremental:
             run_incremental(args)
         elif args.check:
             run_check(args)

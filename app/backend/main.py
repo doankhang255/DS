@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db
 from .config import WEB_DIR, get_settings
 from .errors import ApiError, api_error_handler, validation_error_handler
-from .routers import admin, articles, companies, meta, rankings
+from .routers import admin, articles, companies, meta, online_update, rankings
 
 
 @asynccontextmanager
@@ -38,7 +38,9 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 settings = get_settings()
 if settings.cors_list:
-    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["GET"], allow_headers=["*"])
+    # Chế độ github: web (có thể khác địa chỉ API) gửi POST + header Authorization / X-Update-Key.
+    methods = ["GET", "POST"] if settings.update_mode == "github" else ["GET"]
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=methods, allow_headers=["*"])
 
 _hits: dict[str, list[float]] = {}
 _hits_lock = threading.Lock()
@@ -56,8 +58,10 @@ def _client_ip(request: Request) -> str:
 async def limit_and_cache_headers(request: Request, call_next):
     global _last_sweep
     path = request.url.path
-    # /api/admin chỉ nhận request từ chính máy này (xem routers/admin.py), không tính vào giới hạn.
-    if path.startswith("/api/") and not path.startswith("/api/admin/") and settings.rate_limit_per_minute > 0:
+    # /api/admin ở chế độ Mac chỉ nhận request từ chính máy này: không tính giới hạn. Chế độ github ai cũng gọi được
+    # nên vẫn tính (khung tiến độ hỏi 3 giây/lần = 20 lần/phút, dưới mức 120).
+    local_admin = path.startswith("/api/admin/") and settings.update_mode == "local"
+    if path.startswith("/api/") and not local_admin and settings.rate_limit_per_minute > 0:
         ip = _client_ip(request)
         now = time.monotonic()
         with _hits_lock:
@@ -87,14 +91,15 @@ async def limit_and_cache_headers(request: Request, call_next):
 
 for module in (meta, companies, rankings, articles):
     app.include_router(module.router, prefix="/api")
-if settings.enable_update:              # nút Cập nhật: chỉ khi chạy trên máy có repo + dữ liệu (ENABLE_UPDATE=1)
+if settings.update_mode == "local":     # nút Cập nhật chạy pipeline trên máy có repo + dữ liệu (ENABLE_UPDATE=1)
     app.include_router(admin.router, prefix="/api")
-
-
-if not settings.enable_update:
+elif settings.update_mode == "github":  # nút Cập nhật gọi GitHub Actions (ai cũng bấm được, trừ khi UPDATE_PUBLIC=0)
+    app.include_router(online_update.router, prefix="/api")
+else:
     @app.api_route("/api/admin/{rest:path}", methods=["GET", "POST"], include_in_schema=False)
     def update_disabled(rest: str):
-        raise ApiError(404, "update_disabled", "Nút Cập nhật chưa bật: chạy backend trên máy có dữ liệu với ENABLE_UPDATE=1.")
+        raise ApiError(404, "update_disabled", "Nút Cập nhật chưa bật: chạy backend trên máy có dữ liệu với ENABLE_UPDATE=1, "
+                       "hoặc đặt UPDATE_GH_TOKEN + UPDATE_GH_REPO để chạy trên GitHub Actions.")
 
 
 @app.get("/api/{rest:path}", include_in_schema=False)

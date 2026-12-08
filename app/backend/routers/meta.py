@@ -54,5 +54,9 @@ def meta(request: Request):
             "labels": LABELS,
         }
     # can_update không nằm trong cache: tuỳ máy gọi (nút Cập nhật chỉ hiện khi mở web ngay trên máy chạy backend).
-    can_update = get_settings().enable_update and is_local_request(request)
-    return {**cached("meta", load), "can_update": can_update}
+    settings = get_settings()
+    can_update = settings.update_mode == "local" and is_local_request(request)
+    # "github": update_public = ai cũng thấy nút; không thì web hỏi /api/admin/session bằng token admin rồi mới hiện.
+    update_mode = "local" if can_update else ("github" if settings.update_mode == "github" else None)
+    update_public = update_mode == "github" and settings.update_public
+    return {**cached("meta", load), "can_update": can_update, "update_mode": update_mode, "update_public": update_public}

@@ -1,0 +1,93 @@
+# Nút Cập nhật chạy trên mạng: crawl bài mới -> làm sạch -> gắn mã -> chấm -> R2 -> Neon (pipeline/online.py).
+# Web (backend) bấm nút = gọi API workflow_dispatch; tiến độ ghi vào Neon pipeline_runs (kind = 'update').
+# Bấm tay: tab Actions -> "Cập nhật tin" -> Run workflow.
+#
+# Secrets cần đặt (Settings -> Secrets and variables -> Actions):
+#   DATABASE_URL_DIRECT   chuỗi kết nối Neon của role được ghi (không dùng neondb_owner)
+#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET   token R2 đọc + ghi bucket
+# Biến tuỳ chọn (tab Variables): CRAWLER_USER_AGENT.
+name: Cập nhật tin
+run-name: "Cập nhật (${{ github.event_name == 'schedule' && 'theo lịch' || inputs.trigger }}${{ inputs.dry_run && ', chạy thử' || '' }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      sites:
+        description: "Các trang, cách nhau bằng dấu cách"
+        type: string
+        default: "vietstock stockbiz baodautu dantri"
+      dry_run:
+        description: "Chạy thử: crawl + xử lý nhưng không ghi R2 / Neon"
+        type: boolean
+        default: false
+      trigger:
+        description: "Ai bấm"
+        type: choice
+        options: [manual, web, schedule]
+        default: manual
+  # Lịch chạy (Q5) chưa chốt. Bật thì bỏ dấu # ở 2 dòng dưới: 23:00 UTC = 6:00 sáng giờ VN.
+  # schedule:
+  #   - cron: "0 23 * * *"
+
+# Mỗi lúc chỉ 1 lần chạy; bấm thêm thì xếp hàng (pipeline cũng tự từ chối nếu Neon có lần đang chạy)
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180  # crawl tự dừng sau 120 phút (steps.CRAWL_TIMEOUT_S)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements-online.txt
+
+      - name: Cài thư viện
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r pipeline/requirements-online.txt
+          python -m ipykernel install --user --name python3
+
+      # Model (~540 MB) để giữa các lần chạy; pipeline vẫn kiểm sha256 với R2 và tự tải lại nếu model đổi.
+      - name: Cache model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/finnews/models/E3-article
+          key: finnews-model-E3-article-1
+
+      - name: Chạy cập nhật
+        env:
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          # Chưa đặt biến thì dùng đúng mặc định của Crawler/news_common.py (biến rỗng sẽ thành User-Agent rỗng)
+          CRAWLER_USER_AGENT: ${{ vars.CRAWLER_USER_AGENT || 'Mozilla/5.0 (research crawler)' }}
+          # Đầu vào người bấm gõ: đi qua biến môi trường, không chèn thẳng vào lệnh shell
+          SITES: ${{ inputs.sites || 'vietstock stockbiz baodautu dantri' }}
+          TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || inputs.trigger || 'manual' }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        # SITES / DRY_RUN không để trong ngoặc kép: cần tách thành nhiều tham số; argparse chỉ nhận tên trang hợp lệ
+        run: >
+          python -m pipeline.online --trigger "$TRIGGER" --sites $SITES $DRY_RUN
+          --model-dir ~/.cache/finnews/models/E3-article --work-dir "$RUNNER_TEMP/finnews"
+
+      # Log từng bước + notebook đã chạy (không có biến bí mật); giữ 14 ngày
+      - name: Lưu log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/finnews/logs
+          retention-days: 14
+          if-no-files-found: ignore

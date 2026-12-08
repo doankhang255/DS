@@ -26,6 +26,11 @@ Công ty: 1 dòng vn_stock_symbols.csv = 1 công ty, trừ nhóm SAME_COMPANY_SY
     python db/load_data.py                             # cập nhật sau khi kho / Firm_extractor / model chạy lại
     python db/load_data.py --scores PATH --model-version E3-article
     python db/load_data.py --corpus data_news/clean/dantri_clean.parquet ...   # chỉ định từng file kho
+    python db/load_data.py --delta --corpus W/clean/*.parquet --firm-dir W/firm --scores W/scores.parquet \
+        --lookup-dir W/state                           # nút Cập nhật trên mạng: chỉ thêm / sửa các bài này
+
+--delta (pipeline/online.py): kho, firm_extract và file điểm CHỈ gồm các bài mới / đổi. Không xoá bài nào khác,
+không tạo dòng pipeline_runs 'legacy'; cặp / điểm cũ của chính các bài này mà không còn thì xoá.
 
 Kết nối: biến DATABASE_URL_DIRECT trong .env (chuỗi direct của Neon, không có -pooler).
 """
@@ -188,13 +193,13 @@ def build_companies(lookup_dir: Path) -> dict:
             "subsidiary_names": subsidiaries, "key_to_company": key_to_company}
 
 
-def corpus_files(paths: list[Path]) -> list[Path]:
-    """Thư mục -> mọi <trang>_clean.parquet trong đó (phải đủ 4 trang); file -> giữ nguyên."""
+def corpus_files(paths: list[Path], need_all: bool = True) -> list[Path]:
+    """Thư mục -> mọi <trang>_clean.parquet trong đó (phải đủ 4 trang, trừ khi need_all=False); file -> giữ nguyên."""
     files = []
     for path in paths:
         if path.is_dir():
             found = sorted(path.glob(CORPUS_GLOB))
-            if len(found) < len(SOURCE_NAMES):
+            if need_all and len(found) < len(SOURCE_NAMES):
                 sys.exit(f"{path}: chỉ có {len(found)} file {CORPUS_GLOB} ({[f.name for f in found]}), "
                          f"cần đủ {len(SOURCE_NAMES)} trang. Muốn nạp riêng vài trang thì chỉ định từng file.")
             files.extend(found)
@@ -414,8 +419,9 @@ def write(conn, data: dict, args, input_path: str) -> dict:
     if args.apply_schema:
         cur.execute(SCHEMA_PATH.read_text(encoding="utf-8"))
         print("Đã chạy db/schema.sql")
+    note = "rollback test" if args.rollback else (args.note or ("delta" if args.delta else None))
     run_id = scalar(cur, "INSERT INTO pipeline_runs (kind, input_path, note) VALUES ('load', %s, %s) RETURNING run_id",
-                    (input_path, "rollback test" if args.rollback else None))
+                    (input_path, note))
     cur.execute(STAGING)
 
     symbols = data["company_symbols"].copy()
@@ -459,21 +465,27 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                    SELECT s.name, c.company_id, s.note FROM stg_subsidiary_names s
                    JOIN companies c ON c.symbol = s.parent_symbol""")
 
-    cur.execute("""INSERT INTO pipeline_runs (kind, status, finished_at, note)
-                   SELECT DISTINCT 'legacy', 'success'::run_status, now(), s.legacy_run FROM stg_articles s
-                   WHERE s.legacy_run IS NOT NULL AND NOT EXISTS (
-                     SELECT 1 FROM pipeline_runs r WHERE r.kind = 'legacy' AND r.note = s.legacy_run)""")
+    if not args.delta:  # --delta: bài mới ghi first_run_id = lần nạp này
+        cur.execute("""INSERT INTO pipeline_runs (kind, status, finished_at, note)
+                       SELECT DISTINCT 'legacy', 'success'::run_status, now(), s.legacy_run FROM stg_articles s
+                       WHERE s.legacy_run IS NOT NULL AND NOT EXISTS (
+                         SELECT 1 FROM pipeline_runs r WHERE r.kind = 'legacy' AND r.note = s.legacy_run)""")
 
     scores_before = scalar(cur, "SELECT count(*) FROM sentiment_predictions")
-    existing = scalar(cur, "SELECT count(*) FROM articles")
-    to_delete = scalar(cur, """SELECT count(*) FROM articles a
-                               WHERE NOT EXISTS (SELECT 1 FROM stg_articles s WHERE s.article_id = a.article_id)""")
-    if existing and to_delete > args.max_delete_share * existing and not args.force_delete:
-        raise SystemExit(f"Sẽ xoá {to_delete:,} / {existing:,} bài (> {args.max_delete_share:.0%}). "
-                         "Kiểm tra lại đường dẫn kho, hoặc chạy lại với --force-delete.")
-    cur.execute("""DELETE FROM articles a
-                   WHERE NOT EXISTS (SELECT 1 FROM stg_articles s WHERE s.article_id = a.article_id)""")
-    n["articles_deleted"] = cur.rowcount
+    if args.delta:
+        n["articles_deleted"] = 0  # kho chỉ gồm bài mới / đổi: không xoá bài nào
+    else:
+        existing = scalar(cur, "SELECT count(*) FROM articles")
+        to_delete = scalar(cur, """SELECT count(*) FROM articles a
+                                   WHERE NOT EXISTS (SELECT 1 FROM stg_articles s WHERE s.article_id = a.article_id)""")
+        if existing and to_delete > args.max_delete_share * existing and not args.force_delete:
+            raise SystemExit(f"Sẽ xoá {to_delete:,} / {existing:,} bài (> {args.max_delete_share:.0%}). "
+                             "Kiểm tra lại đường dẫn kho, hoặc chạy lại với --force-delete.")
+        cur.execute("""DELETE FROM articles a
+                       WHERE NOT EXISTS (SELECT 1 FROM stg_articles s WHERE s.article_id = a.article_id)""")
+        n["articles_deleted"] = cur.rowcount
+    # --delta: chỉ đụng cặp / điểm của các bài trong lần nạp
+    only_staged = " AND {alias}.article_id IN (SELECT article_id FROM stg_articles)" if args.delta else ""
     cur.execute("""UPDATE articles a SET link = s.link, source_id = src.source_id, category = s.category,
                      title = s.title, publication_date = s.publication_date, content_hash = s.content_hash,
                      article_type = s.article_type, is_equity = s.is_equity
@@ -498,7 +510,8 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                    SELECT p.*, c.company_id FROM stg_pairs p JOIN companies c ON c.symbol = p.company_symbol""")
     cur.execute("ANALYZE stg_pairs_r")
     cur.execute("""DELETE FROM article_company ac WHERE NOT EXISTS (
-                     SELECT 1 FROM stg_pairs_r s WHERE s.article_id = ac.article_id AND s.company_id = ac.company_id)""")
+                     SELECT 1 FROM stg_pairs_r s WHERE s.article_id = ac.article_id AND s.company_id = ac.company_id)"""
+                + only_staged.format(alias="ac"))
     n["pairs_deleted"] = cur.rowcount
     n["pairs_new"] = scalar(cur, """SELECT count(*) FROM stg_pairs_r s WHERE NOT EXISTS (
                                       SELECT 1 FROM article_company ac
@@ -526,11 +539,12 @@ def write(conn, data: dict, args, input_path: str) -> dict:
         # File điểm là bản đầy đủ của model này: dòng của model không còn trong file thì xoá.
         stale = """FROM sentiment_predictions sp WHERE sp.model_version = %s AND NOT EXISTS (
                      SELECT 1 FROM stg_scores_r s WHERE s.article_id = sp.article_id AND s.company_id = sp.company_id
-                       AND s.model_version = sp.model_version)"""
+                       AND s.model_version = sp.model_version)""" + only_staged.format(alias="sp")
         model_rows = scalar(cur, "SELECT count(*) FROM sentiment_predictions WHERE model_version = %s",
                             (args.model_version,))
         to_delete = scalar(cur, "SELECT count(*) " + stale, (args.model_version,))
-        if model_rows and to_delete > args.max_delete_share * model_rows and not args.force_delete:
+        # --delta: chỉ xoá điểm của chính các bài trong lần nạp, không cần ngưỡng
+        if not args.delta and model_rows and to_delete > args.max_delete_share * model_rows and not args.force_delete:
             raise SystemExit(f"Sẽ xoá {to_delete:,} / {model_rows:,} điểm của {args.model_version} "
                              f"(> {args.max_delete_share:.0%}). Kiểm tra lại file điểm, hoặc chạy lại với --force-delete.")
         cur.execute("DELETE " + stale, (args.model_version,))
@@ -587,10 +601,13 @@ def main() -> None:
     parser.add_argument("--force-delete", action="store_true")
     parser.add_argument("--url-env", default="DATABASE_URL_DIRECT", help="tên biến chứa chuỗi kết nối")
     parser.add_argument("--rollback", action="store_true", help="chạy hết rồi huỷ giao dịch (để thử)")
+    parser.add_argument("--delta", action="store_true",
+                        help="kho / firm_extract / điểm chỉ gồm bài mới hoặc đổi: không xoá bài khác (nút Cập nhật trên mạng)")
+    parser.add_argument("--note", help="ghi vào pipeline_runs.note (vd run_key của lần Cập nhật)")
     args = parser.parse_args()
 
     started = time.time()
-    corpus = corpus_files(args.corpus)
+    corpus = corpus_files(args.corpus, need_all=not args.delta)
     input_path = ", ".join(str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path) for path in corpus)
     print(f"Đọc kho: {input_path}")
     articles, ea = build_articles(corpus, args.firm_dir)

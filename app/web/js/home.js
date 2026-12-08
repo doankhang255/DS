@@ -16,7 +16,7 @@ const TYPE = "tin_cong_ty";
 const FIRST_PAGE = 30;          // trang đầu: tin tâm điểm + 5 tin mới nhất + phần đầu dòng tin
 const FEED_STEP = 12;           // mỗi lần "Xem thêm tin"
 const LEAD_TRIES = 5;           // thử tối đa 5 tin mới nhất để tìm tin có sapo
-const WINDOWS = [7, 30, 90];
+const WINDOWS = [1, 7, 30, 90];   // số ngày khác: trang Xếp hạng có ô tự nhập
 
 renderChrome("home");
 

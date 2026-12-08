@@ -98,6 +98,25 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
   note            text
 );
 
+-- 07/12/2026: kind = update là 1 lần bấm Cập nhật chạy trên GitHub Actions (pipeline/online.py). Web đọc tiến độ
+-- từ các cột dưới (thay cho data_news/pipeline_runs/ trên Mac). running mà updated_at cũ hơn 5 phút = máy chạy đã chết.
+ALTER TABLE pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_kind_check;
+ALTER TABLE pipeline_runs ADD CONSTRAINT pipeline_runs_kind_check
+  CHECK (kind IN ('load', 'extract', 'score', 'legacy', 'update'));
+ALTER TABLE pipeline_runs
+  ADD COLUMN IF NOT EXISTS run_key      text,          -- YYYYMMDD-HHMMSS giờ VN
+  ADD COLUMN IF NOT EXISTS trigger      text,          -- web | schedule | manual
+  ADD COLUMN IF NOT EXISTS dry_run      boolean,
+  ADD COLUMN IF NOT EXISTS sites        text[],
+  ADD COLUMN IF NOT EXISTS steps        jsonb,         -- [{key, name, state, started_at, finished_at, detail}]
+  ADD COLUMN IF NOT EXISTS current_step text,
+  ADD COLUMN IF NOT EXISTS new_articles jsonb,         -- {trang: số bài thô mới}
+  ADD COLUMN IF NOT EXISTS warnings     jsonb,
+  ADD COLUMN IF NOT EXISTS log_tail     text,          -- 40 dòng log cuối
+  ADD COLUMN IF NOT EXISTS run_url      text,          -- lần chạy trên GitHub Actions (log đầy đủ)
+  ADD COLUMN IF NOT EXISTS updated_at   timestamptz;   -- nhịp tim
+CREATE INDEX IF NOT EXISTS pipeline_runs_kind_started ON pipeline_runs (kind, started_at DESC);
+
 -- Bài báo, không có content / description. article_id = 16 ký tự đầu sha1(link)
 -- (hàm article_id trong Firm_extractor/call_firm_extractor.py). article_type / is_equity là kết quả
 -- Firm_extractor: NULL khi bài chưa được gắn mã. is_equity = article_type là 'tin công ty' hoặc

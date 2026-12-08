@@ -230,10 +230,24 @@ svg.icon { width: 16px; height: 16px; flex: none; }
   font-size: 13.5px; cursor: pointer; }
 .sitechk input { margin: 0; accent-color: var(--accent); width: 15px; height: 15px; }
 .sitechk .sdot { margin-left: auto; }
+.sitechk.ro { cursor: default; color: var(--text-2); }
 .switch-row { display: flex; align-items: center; gap: 10px; font-size: 13.5px; margin-bottom: 12px; cursor: pointer; }
 .up-hint { font-size: 12px; color: var(--text-3); margin: 8px 0 0; text-align: center; }
 .up-msg { font-size: 12.5px; color: var(--neg-text); margin: 8px 0 0; text-align: center; }
 .up-msg:empty { display: none; }
+.up-link { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--accent); margin-top: 10px; }
+.up-link svg { width: 13px; height: 13px; }
+.up-admin { font-size: 12px; color: var(--text-3); margin: 10px 0 0; text-align: center; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
+/* trang quản trị (quan-tri.html) */
+.login-card { max-width: 420px; margin: 40px auto; }
+.login-card h1 { margin: 0; font-size: 18px; }
+.login-card .card-b { padding: 18px 20px 20px; }
+.login-card .card-b > p { margin: 0 0 14px; font-size: 14px; line-height: 1.55; }
+.login-form .lbl-top { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.login-form .inp { margin-bottom: 12px; }
+.login-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .scrim { position: fixed; inset: 0; z-index: 29; background: rgba(5, 10, 20, .45); display: none; }
 .grab { display: none; }
 
@@ -412,6 +426,7 @@ a.sym:hover { background: var(--accent); color: #fff; }
 .tone { font-size: 12px; font-weight: 680; color: var(--text-3); }
 .tone.p { color: var(--pos-text); } .tone.n { color: var(--neg-text); }
 .grid-main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; margin-top: 26px; align-items: start; }
+#side .seg button { padding: 4px 8px; }
 .chips-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .fchip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--card);
   font-size: 12.5px; font-weight: 620; color: var(--text-2); white-space: nowrap; }
@@ -458,6 +473,10 @@ a.sym:hover { background: var(--accent); color: #fff; }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 .tabs button:disabled { opacity: .45; cursor: not-allowed; }
 .rank-card .card-h { padding-bottom: 14px; }
+.inp.days { height: 32px; gap: 6px; padding: 0 9px; font-size: 13px; }
+.inp.days input { width: 3.4em; text-align: center; font-weight: 600; -moz-appearance: textfield; appearance: textfield; }
+.inp.days input::-webkit-inner-spin-button, .inp.days input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.inp.days.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 table.rank { width: 100%; border-collapse: collapse; }
 table.rank th { text-align: left; font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .4px;
   padding: 10px 12px; background: var(--card-2); border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -600,10 +619,17 @@ div.stat { cursor: default; }
 @media (max-width: 1080px) {
   .movers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grid-main { grid-template-columns: minmax(0, 1fr) 320px; }
+  /* cột phải hẹp: nút số ngày xuống hàng riêng, giãn đều */
+  #side .card-h .r:has(.seg) { width: 100%; margin-left: 0; }
+  #side .card-h .seg { display: flex; width: 100%; }
+  #side .card-h .seg button { flex: 1; }
   .fresh { display: none; }
 }
 @media (max-width: 900px) {
   .front, .grid-main, .grid-co, .layout-side { grid-template-columns: minmax(0, 1fr); }
+  #side .card-h .r:has(.seg) { width: auto; margin-left: auto; }
+  #side .card-h .seg { display: inline-flex; width: auto; }
+  #side .card-h .seg button { flex: none; }
   .lead { min-height: 0; }
   .fside { position: static; }
   .stats, .stats.n5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -642,6 +668,8 @@ div.stat { cursor: default; }
   .tabs { gap: 14px; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .tabs button { margin-bottom: 0; padding-bottom: 7px; font-size: 13.5px; }
   table.rank .rk, table.rank .hide-m, table.rank .dist { display: none; }
+  #r-window { display: flex; width: 100%; }
+  #r-window button { flex: 1; padding: 4px 4px; }
   table.rank td, table.rank th { padding-left: 10px; padding-right: 10px; }
   .co .n span { max-width: 130px; }
   .cohead { flex-wrap: wrap; padding: 16px; }

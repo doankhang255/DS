@@ -17,6 +17,8 @@ không có trong lần chạy (chỉ định vài file kho) giữ nguyên. Từ 
     python db/push_content.py --prefix test/content/v1  # thử vào thư mục test/ của bucket
     python db/push_content.py --local DIR               # ghi ra thư mục trên máy thay vì R2
     python db/push_content.py --verify                  # so từng nhóm (trang, tháng) với bảng articles trên Neon
+    python db/push_content.py --merge --corpus W/clean/*.parquet   # nút Cập nhật trên mạng: gộp bài mới vào
+                                                        # file tháng đang có, không xoá gì (pipeline/online.py)
 
 Chạy trước db/load_data.py, để bài nào có trên Neon cũng đã có content trên R2.
 Kết nối: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET (và DATABASE_URL_DIRECT cho --verify)
@@ -80,6 +82,19 @@ class R2Store:
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.client.put_object(Bucket=self.bucket, Key=f"{self.prefix}/{key}", Body=data, ContentType=content_type)
 
+    def get(self, key: str) -> bytes | None:
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=f"{self.prefix}/{key}")["Body"].read()
+        except self.client.exceptions.NoSuchKey:
+            return None
+
+    def put_file(self, key: str, path: Path, content_type: str) -> None:
+        """File lớn (model): boto3 tự chia multipart."""
+        self.client.upload_file(str(path), self.bucket, f"{self.prefix}/{key}", ExtraArgs={"ContentType": content_type})
+
+    def get_file(self, key: str, path: Path) -> None:
+        self.client.download_file(self.bucket, f"{self.prefix}/{key}", str(path))
+
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=f"{self.prefix}/{key}")
 
@@ -100,8 +115,27 @@ class LocalStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
+    def get(self, key: str) -> bytes | None:
+        path = self.base / key
+        return path.read_bytes() if path.exists() else None
+
+    def put_file(self, key: str, path: Path, content_type: str) -> None:
+        self.put(key, path.read_bytes(), content_type)
+
+    def get_file(self, key: str, path: Path) -> None:
+        path.write_bytes((self.base / key).read_bytes())
+
     def delete(self, key: str) -> None:
         (self.base / key).unlink(missing_ok=True)
+
+
+def open_store(prefix: str, local: Path | None = None):
+    """R2 (biến R2_* trong .env / môi trường) hoặc thư mục trên máy. Thiếu biến thì None."""
+    if local:
+        return LocalStore(local, prefix)
+    if all(os.environ.get(name) for name in R2_VARS):
+        return R2Store(prefix)
+    return None
 
 
 # ---------------------------------------------------------------- đọc kho, chia nhóm
@@ -159,6 +193,66 @@ def plan(corpus: list[Path], old: dict, force: bool) -> tuple[dict, dict, set]:
     return files, todo, sites
 
 
+def empty_group() -> pd.DataFrame:
+    return pd.DataFrame({name: pd.Series(dtype="string") for name in SCHEMA.names})
+
+
+def read_group(store, key: str) -> pd.DataFrame:
+    """1 file (trang, tháng) trên R2 -> DataFrame cột SCHEMA (rỗng nếu chưa có)."""
+    data = store.get(key)
+    return empty_group() if data is None else pq.read_table(io.BytesIO(data)).to_pandas()
+
+
+def merge(store, manifest: dict | None, corpus: list[Path], dry_run: bool, workers: int, prefix: str) -> None:
+    """Gộp bài trong `corpus` (chỉ bài mới / đổi) vào file tháng đang có: bài trùng article_id thì lấy bản mới,
+    bài khác giữ nguyên, không xoá file nào. Manifest ghi sau cùng."""
+    started = time.time()
+    new = pd.concat([read_site(path) for path in corpus], ignore_index=True)
+    if new["article_id"].duplicated().any():
+        sys.exit("kho đầu vào có article_id trùng")
+    files = dict((manifest or {}).get("files", {}))
+    groups = dict(tuple(new.groupby(["site", "month"], sort=True)))
+    print(f"Gộp {len(new):,} bài vào {len(groups)} file tháng ({sum(f'{s}/{m}.parquet' in files for s, m in groups)} "
+          f"file đang có) trên {store.name() if store else '(chưa kết nối)'}")
+    if dry_run:
+        for site, month in groups:
+            print(f"  {site}/{month}.parquet: +{len(groups[(site, month)]):,} bài")
+        return
+
+    def one(item):
+        (site, month), part = item
+        key = f"{site}/{month}.parquet"
+        old = read_group(store, key) if key in files else empty_group()
+        merged = pd.concat([old[~old["article_id"].isin(part["article_id"])], part[SCHEMA.names]], ignore_index=True)
+        merged_hash = group_hash(merged["article_id"], merged["content_hash"])
+        if key in files and files[key].get("group_hash") == merged_hash:
+            return key, files[key], 0, False  # cùng bài, cùng content: không đẩy lại
+        data = parquet_bytes(merged)
+        store.put(key, data, PARQUET_TYPE)
+        entry = {"rows": len(merged), "group_hash": merged_hash,
+                 "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+        added = len(merged) - len(old)
+        return key, entry, added, True
+
+    with ThreadPoolExecutor(workers) as pool:
+        results = list(pool.map(one, groups.items()))
+    for key, entry, added, pushed in results:
+        print(f"  {key}: {entry['rows']:,} bài (+{added:,}){'' if pushed else ', không đổi'}")
+        files[key] = entry
+    pushed_keys = [key for key, _, _, pushed in results if pushed]
+    if not pushed_keys:
+        print(f"Xong: file mới 0, file đổi 0, không đẩy gì. {time.time() - started:.0f}s")
+        return
+    new_manifest = {**(manifest or {"version": 1, "prefix": prefix, "columns": SCHEMA.names,
+                                    "row_group_size": ROW_GROUP, "month_timezone": ld.TZ, "sites": SITES}),
+                    "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "n_articles": sum(e["rows"] for e in files.values()), "files": dict(sorted(files.items()))}
+    store.put(MANIFEST, json.dumps(new_manifest, ensure_ascii=False, indent=1).encode("utf-8"), "application/json")
+    print(f"Xong: file mới {sum(k not in (manifest or {}).get('files', {}) for k in pushed_keys)}, "
+          f"file đổi {sum(k in (manifest or {}).get('files', {}) for k in pushed_keys)}, "
+          f"{new_manifest['n_articles']:,} bài trên R2. {time.time() - started:.0f}s")
+
+
 # ---------------------------------------------------------------- so với Neon
 
 VERIFY_SQL = """
@@ -210,6 +304,8 @@ def main() -> None:
     parser.add_argument("--verify", action="store_true", help="so manifest với bảng articles trên Neon, không đẩy")
     parser.add_argument("--url-env", default="DATABASE_URL_DIRECT", help="biến chứa chuỗi kết nối Neon (--verify)")
     parser.add_argument("--workers", type=int, default=8, help="số file đẩy song song")
+    parser.add_argument("--merge", action="store_true",
+                        help="kho chỉ gồm bài mới / đổi: gộp vào file tháng đang có, không xoá (nút Cập nhật trên mạng)")
     args = parser.parse_args()
     prefix = args.prefix.strip("/")
 
@@ -217,10 +313,9 @@ def main() -> None:
 
     load_dotenv(ld.ROOT / ".env")
     missing = [name for name in R2_VARS if not os.environ.get(name)]
-    if args.local:
-        store = LocalStore(args.local, prefix)
-    elif not missing:
-        store = R2Store(prefix)
+    store = open_store(prefix, args.local)
+    if store:
+        pass
     elif args.dry_run:
         store = None
         print(f"Chưa có {', '.join(missing)} trong .env: so với manifest rỗng (coi như đẩy lần đầu).")
@@ -230,6 +325,10 @@ def main() -> None:
     manifest = store.read_manifest() if store else None
     if args.verify:
         verify(manifest, args.url_env)
+        return
+
+    if args.merge:
+        merge(store, manifest, ld.corpus_files(args.corpus, need_all=False), args.dry_run, args.workers, prefix)
         return
 
     started = time.time()

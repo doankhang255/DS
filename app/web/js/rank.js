@@ -1,4 +1,4 @@
-// Trang Xếp hạng: bảng mã theo tin tích cực / tiêu cực / số tin, 7 / 30 / 90 ngày, chọn nguồn.
+// Trang Xếp hạng: bảng mã theo tin tích cực / tiêu cực / số tin, chọn số ngày (nút nhanh hoặc tự nhập 1–365), chọn nguồn.
 
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, h, icon } from "./dom.js";
@@ -17,7 +17,8 @@ const METRICS = [
   { key: "negative", text: "Tiêu cực nhất" },
   { key: "mentions", text: "Nhiều tin nhất" },
 ];
-const WINDOWS = [7, 30, 90];
+const PRESETS = [1, 3, 7, 30, 90];
+const MAX_WINDOW = 365;
 const LIMIT = 30;
 
 renderChrome("rank");
@@ -35,7 +36,7 @@ function setState(patch) {
 }
 
 function normalize() {
-  if (!WINDOWS.includes(state.window)) state.window = SCHEMA.window.default;
+  if (!Number.isInteger(state.window) || state.window < 1 || state.window > MAX_WINDOW) state.window = SCHEMA.window.default;
   if (!METRICS.some((m) => m.key === state.metric)) state.metric = SCHEMA.metric.default;
   if (!meta.features.sentiment) state.metric = "mentions";
 }
@@ -58,9 +59,21 @@ function buildControls() {
     next.focus();
     next.click();
   });
-  $("#r-window").replaceChildren(...WINDOWS.map((w) => h("button", {
+  $("#r-window").replaceChildren(...PRESETS.map((w) => h("button", {
     type: "button", "data-window": String(w), text: `${w} ngày`, onclick: () => setState({ window: w }),
   })));
+  // Ô tự nhập: áp dụng khi Enter hoặc rời ô; số ngoài khoảng kéo về 1 / 365, ô trống hoặc chữ thì trả lại như cũ.
+  const days = $("#r-days");
+  days.max = String(MAX_WINDOW);
+  const apply = () => {
+    const n = Math.round(Number(days.value));
+    if (!days.value.trim() || !Number.isFinite(n)) { syncControls(); return; }
+    const w = Math.min(MAX_WINDOW, Math.max(1, n));
+    if (w === state.window) syncControls();
+    else setState({ window: w });
+  };
+  days.addEventListener("change", apply);
+  days.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); apply(); } });
   const select = $("#r-source");
   for (const s of meta.sources) select.append(h("option", { value: s.short_key, text: s.name }));
   select.addEventListener("change", () => setState({ source: select.value }));
@@ -74,6 +87,9 @@ function syncControls() {
   });
   document.querySelectorAll("#r-window [data-window]").forEach((b) =>
     b.setAttribute("aria-pressed", String(Number(b.dataset.window) === state.window)));
+  const custom = !PRESETS.includes(state.window);
+  $("#r-days").value = custom ? String(state.window) : "";
+  $("#r-days-box").classList.toggle("on", custom);
   $("#r-source").value = meta.sources.some((s) => s.short_key === state.source) ? state.source : "all";
 }
 
@@ -109,6 +125,14 @@ function renderTable(data) {
     h("tbody", null, rows));
 }
 
+/** "ngày 30/11/2026 (ngày cuối có dữ liệu)" hoặc "12 ngày, 19/11/2026 – 30/11/2026". */
+function spanText(data) {
+  if (data.window === 1) return `ngày ${fmtDate(data.as_of)} (ngày cuối có dữ liệu)`;
+  const [y, m, d] = data.as_of.slice(0, 10).split("-").map(Number);
+  const from = new Date(Date.UTC(y, m - 1, d - (data.window - 1))).toISOString().slice(0, 10);
+  return `${data.window} ngày, ${fmtDate(from)} – ${fmtDate(data.as_of)}`;
+}
+
 async function load() {
   normalize();
   syncControls();
@@ -118,20 +142,21 @@ async function load() {
     const data = await api("/rankings", { window: state.window, metric: state.metric, source: state.source, limit: LIMIT },
       { signal: nextSignal() });
     done(body);
+    const span = spanText(data);
     if (!data.items.length) {
       emptyState(body, "Chưa đủ dữ liệu để xếp hạng",
         data.metric === "mentions" ? "Không có tin nào trong khoảng này."
-          : `Chưa có mã nào đủ ${data.min_articles} tin đã chấm trong ${data.window} ngày với tin `
-            + `${data.metric === "positive" ? "tích cực" : "tiêu cực"} trội hơn.`);
+          : `Chưa có mã nào đủ ${data.min_articles} tin đã chấm trong ${span} với tin `
+            + `${data.metric === "positive" ? "tích cực" : "tiêu cực"} trội hơn. Thử chọn nhiều ngày hơn.`);
     } else {
       body.replaceChildren(renderTable(data));
     }
-    const asOf = fmtDate(data.as_of);
+    const prev = data.window === 1 ? "ngày liền trước" : `${data.window} ngày liền trước`;
     $("#rank-note").textContent = data.metric === "mentions"
-      ? `Số tin có công ty là chủ thể trong ${data.window} ngày tới ${asOf}. Hạng: so với ${data.window} ngày liền trước.`
+      ? `Số tin có công ty là chủ thể trong ${span}. Hạng: so với ${prev}.`
       : "Xếp theo nhãn tin do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư. "
-        + `Điểm = (tích cực − tiêu cực) / (số tin đã chấm + 5); mã có ít nhất ${data.min_articles} tin đã chấm `
-        + `trong ${data.window} ngày tới ${asOf}. Hạng: so với ${data.window} ngày liền trước.`;
+        + `Điểm = (tích cực − tiêu cực) / (số tin đã chấm + 5); chỉ xếp mã có ít nhất ${data.min_articles} tin đã chấm `
+        + `trong ${span}. Hạng: so với ${prev}.`;
   } catch (err) {
     if (isAbort(err)) return;
     if (err.code === "no_sentiment") { setState({ metric: "mentions" }); return; }
