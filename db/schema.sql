@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS companies (
   status       varchar(10) NOT NULL CHECK (status IN ('listed', 'delisted')),
   search_text  text        NOT NULL   -- mã + mọi tên, viết thường, bỏ dấu (đ -> d)
 );
-CREATE INDEX IF NOT EXISTS companies_search_trgm ON companies USING gin (search_text gin_trgm_ops);
+-- 08/12/2026: bỏ index trigram trên search_text (chưa lần nào được dùng: backend tìm công ty bằng Python trên bản
+-- nạp sẵn, app/backend/lookups.py). Database tạo trước ngày này vẫn có index: chạy lại file này thì bỏ.
+DROP INDEX IF EXISTS companies_search_trgm;
 
 -- Mã chứng khoán theo thời gian. valid_from = '-infinity' khi không biết ngày bắt đầu,
 -- valid_to NULL = còn dùng. Một mã không được có 2 khoảng chồng nhau (MSC: HFT tới 2016,
@@ -82,10 +84,10 @@ CREATE TABLE IF NOT EXISTS subsidiary_names (
   note               text
 );
 
--- Mỗi lần loader chạy ghi 1 dòng. kind = legacy: run_id cũ dạng chữ ("20261112-064523"), giữ trong note.
+-- Mỗi lần loader chạy ghi 1 dòng kind = load; mỗi lần bấm Cập nhật (pipeline/online.py) ghi 1 dòng kind = update.
 CREATE TABLE IF NOT EXISTS pipeline_runs (
   run_id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  kind            varchar(20) NOT NULL CHECK (kind IN ('load', 'extract', 'score', 'legacy')),
+  kind            varchar(20) NOT NULL CHECK (kind IN ('load', 'extract', 'score', 'update')),
   started_at      timestamptz NOT NULL DEFAULT now(),
   finished_at     timestamptz,
   status          run_status  NOT NULL DEFAULT 'running',
@@ -100,9 +102,6 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
 
 -- 07/12/2026: kind = update là 1 lần bấm Cập nhật chạy trên GitHub Actions (pipeline/online.py). Web đọc tiến độ
 -- từ các cột dưới (thay cho data_news/pipeline_runs/ trên Mac). running mà updated_at cũ hơn 5 phút = máy chạy đã chết.
-ALTER TABLE pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_kind_check;
-ALTER TABLE pipeline_runs ADD CONSTRAINT pipeline_runs_kind_check
-  CHECK (kind IN ('load', 'extract', 'score', 'legacy', 'update'));
 ALTER TABLE pipeline_runs
   ADD COLUMN IF NOT EXISTS run_key      text,          -- YYYYMMDD-HHMMSS giờ VN
   ADD COLUMN IF NOT EXISTS trigger      text,          -- web | schedule | manual
@@ -142,6 +141,19 @@ ALTER TABLE articles DROP COLUMN IF EXISTS event_id;
 ALTER TABLE articles DROP COLUMN IF EXISTS content_from_description;
 DROP TABLE IF EXISTS events;
 
+-- 08/12/2026: bỏ kind = legacy (run_id dạng chữ của Firm_extractor trên Mac, ghi trong note). Dòng legacy luôn được
+-- tạo trong cùng giao dịch với 1 lần load (cùng started_at): bài trỏ vào dòng legacy chuyển sang lần load đó, rồi
+-- xoá dòng legacy. Database không còn dòng legacy thì 2 lệnh dưới không làm gì.
+UPDATE articles a SET first_run_id = (
+         SELECT l.run_id FROM pipeline_runs l
+         WHERE l.kind = 'load' AND l.started_at <= lg.started_at ORDER BY l.started_at DESC, l.run_id DESC LIMIT 1)
+FROM pipeline_runs lg
+WHERE lg.run_id = a.first_run_id AND lg.kind = 'legacy';
+DELETE FROM pipeline_runs WHERE kind = 'legacy';
+ALTER TABLE pipeline_runs DROP CONSTRAINT IF EXISTS pipeline_runs_kind_check;
+ALTER TABLE pipeline_runs ADD CONSTRAINT pipeline_runs_kind_check
+  CHECK (kind IN ('load', 'extract', 'score', 'update'));
+
 CREATE INDEX IF NOT EXISTS articles_pubdate ON articles (publication_date);
 CREATE INDEX IF NOT EXISTS articles_source_pubdate ON articles (source_id, publication_date);
 
@@ -156,11 +168,13 @@ CREATE TABLE IF NOT EXISTS article_company (
   position       text     NOT NULL CHECK (position IN ('tiêu đề', 'sapo', 'nội dung')),
   first_word     integer,
   is_subject     boolean  NOT NULL DEFAULT false,
-  context        text,    -- câu ngữ cảnh (làm sau)
   PRIMARY KEY (article_id, company_id)
 );
 CREATE INDEX IF NOT EXISTS article_company_company ON article_company (company_id, article_id);
 CREATE INDEX IF NOT EXISTS article_company_subject ON article_company (company_id) WHERE is_subject;
+-- 08/12/2026: bỏ cột context (câu ngữ cảnh, định làm sau; mọi dòng đều NULL, không code nào đọc / ghi). Database
+-- tạo trước ngày này vẫn có cột: chạy lại file này (load_data.py --apply-schema) thì bỏ.
+ALTER TABLE article_company DROP COLUMN IF EXISTS context;
 
 -- Điểm sentiment, nhiều model cùng lúc (model_version). score = prob_positive - prob_negative.
 CREATE TABLE IF NOT EXISTS sentiment_predictions (
@@ -178,20 +192,9 @@ CREATE TABLE IF NOT EXISTS sentiment_predictions (
   FOREIGN KEY (article_id, company_id) REFERENCES article_company ON DELETE CASCADE
 );
 
--- Bảng xếp hạng mã cho trang chủ web, job tính lại hằng ngày. source = 'all' hoặc domain.
-CREATE TABLE IF NOT EXISTS ticker_rankings (
-  window_days  smallint NOT NULL CHECK (window_days IN (7, 30, 90)),
-  source       text     NOT NULL,
-  company_id   integer  NOT NULL REFERENCES companies ON DELETE CASCADE,
-  positive     integer  NOT NULL,
-  neutral      integer  NOT NULL,
-  negative     integer  NOT NULL,
-  total        integer  NOT NULL,
-  rank_score   real     NOT NULL,
-  rank_change  integer,
-  computed_at  timestamptz NOT NULL,
-  PRIMARY KEY (window_days, source, company_id)
-);
+-- 08/12/2026: bỏ bảng ticker_rankings (xếp hạng mã tính sẵn bằng job hằng ngày; job chưa từng có, bảng luôn trống,
+-- web tính xếp hạng trực tiếp ở app/backend/routers/rankings.py). Database tạo trước ngày này: chạy lại file này thì bỏ.
+DROP TABLE IF EXISTS ticker_rankings;
 
 -- Cấu hình cho web: active_model_version, data_through...
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -200,11 +203,5 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- Mã của từng bài theo dạng cũ của equity_news_articles.csv ("AGF,BVH").
-CREATE OR REPLACE VIEW article_symbols AS
-SELECT ac.article_id,
-       string_agg(c.symbol, ',' ORDER BY c.symbol)                            AS symbols,
-       string_agg(c.symbol, ',' ORDER BY c.symbol) FILTER (WHERE ac.is_subject) AS subject_symbols
-FROM article_company ac
-JOIN companies c USING (company_id)
-GROUP BY ac.article_id;
+-- 08/12/2026: bỏ view article_symbols (mã của từng bài dạng "AGF,BVH" để tra cứu tay; không code nào dùng).
+DROP VIEW IF EXISTS article_symbols;

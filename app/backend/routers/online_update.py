@@ -1,6 +1,6 @@
-"""Nút "Cập nhật" chạy trên GitHub Actions (chế độ "github"): ai mở web cũng bấm được.
+"""Nút "Cập nhật" chạy trên GitHub Actions: ai mở web cũng bấm được.
 
-Cùng đường dẫn với routers/admin.py (chế độ Mac), nên web dùng chung một khung tiến độ:
+Đường dẫn (bật khi có UPDATE_GH_TOKEN + UPDATE_GH_REPO, xem main.py):
     POST /api/admin/login             {password} -> {token, expires_at}
     GET  /api/admin/session           {mode, admin, public, login, expires_at}
     POST /api/admin/update            gọi workflow_dispatch của workflow update.yml -> {state: queued, cancel_key}
@@ -36,6 +36,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, Query, Request
@@ -44,9 +45,10 @@ from pydantic import BaseModel, Field
 from .. import auth, cache, db
 from ..config import get_settings
 from ..errors import ApiError
-from .admin import SITES, UpdateIn
 
 router = APIRouter(prefix="/admin", tags=["cập nhật"])
+
+SITES = ("vietstock", "stockbiz", "baodautu", "dantri")
 
 RUN_URL_RE = re.compile(r"/actions/runs/(\d+)")
 MATCH_SKEW = timedelta(seconds=5)       # lệch đồng hồ giữa server web và Neon / máy GitHub
@@ -267,6 +269,12 @@ def session(request: Request):
 
 
 # ---------------------------------------------------------------- cập nhật
+
+class UpdateIn(BaseModel):
+    sites: list[Literal["vietstock", "stockbiz", "baodautu", "dantri"]] = Field(
+        default_factory=lambda: list(SITES), min_length=1, description="trang cần crawl, bỏ trống = cả 4 (chỉ admin chọn)")
+    dry_run: bool = Field(False, description="chạy thử: không ghi dữ liệu (chỉ admin)")
+
 
 @router.post("/update", status_code=202, summary="Gọi GitHub Actions chạy cập nhật")
 def start_update(body: UpdateIn, admin: bool = Depends(viewer)):

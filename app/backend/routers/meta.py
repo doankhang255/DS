@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, Query, Request
 
 from .. import db, lookups, r2
@@ -9,9 +11,30 @@ from ..cache import cached
 from ..config import get_settings
 from ..params import ARTICLE_TYPES, LABELS, TYPE_KEY_BY_VALUE
 from ..schemas import HealthOut, MetaOut
-from .admin import is_local_request
 
 router = APIRouter(tags=["chung"])
+
+LOOPBACK_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def is_local_request(request: Request) -> bool:
+    """Mở web ngay trên máy chạy backend, bằng địa chỉ localhost.
+
+    - IP người gửi là loopback;
+    - Host là localhost / 127.0.0.1 / ::1: chặn DNS rebinding (tên miền lạ trỏ về 127.0.0.1);
+    - có Origin thì phải cùng Host.
+    """
+    if not request.client or request.client.host not in LOOPBACK_IPS:
+        return False
+    host = request.headers.get("host", "")
+    try:
+        if urlsplit(f"//{host}").hostname not in LOCAL_HOSTS:
+            return False
+    except ValueError:
+        return False
+    origin = request.headers.get("origin")
+    return origin is None or urlsplit(origin).netloc == host
 
 
 @router.get("/health", response_model=HealthOut, summary="Kiểm tra server sống")
@@ -53,10 +76,9 @@ def meta(request: Request):
                                "n_articles": by_type.get(t["key"], 0)} for t in ARTICLE_TYPES],
             "labels": LABELS,
         }
-    # can_update không nằm trong cache: tuỳ máy gọi (nút Cập nhật chỉ hiện khi mở web ngay trên máy chạy backend).
+    # local_view không nằm trong cache: tuỳ máy gọi (mở web ngay trên máy chạy backend thì hiện thêm 2 loại tin kỹ thuật).
+    # update_mode "github": update_public = ai cũng thấy nút; không thì web hỏi /api/admin/session bằng token admin.
     settings = get_settings()
-    can_update = settings.update_mode == "local" and is_local_request(request)
-    # "github": update_public = ai cũng thấy nút; không thì web hỏi /api/admin/session bằng token admin rồi mới hiện.
-    update_mode = "local" if can_update else ("github" if settings.update_mode == "github" else None)
-    update_public = update_mode == "github" and settings.update_public
-    return {**cached("meta", load), "can_update": can_update, "update_mode": update_mode, "update_public": update_public}
+    update_mode = settings.update_mode
+    return {**cached("meta", load), "local_view": is_local_request(request), "update_mode": update_mode,
+            "update_public": update_mode == "github" and settings.update_public}

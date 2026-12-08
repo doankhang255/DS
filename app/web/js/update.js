@@ -1,8 +1,6 @@
-// Nút "Cập nhật" trên thanh menu, 2 chế độ (meta.update_mode):
-// - "local": backend chạy trên máy có dữ liệu (ENABLE_UPDATE=1), web mở từ localhost; pipeline chạy trên máy đó.
-// - "github": backend gọi GitHub Actions, tiến độ đọc từ Neon. Ai cũng bấm được (cả 4 trang, chạy thật; mỗi lần cách
-//   nhau ít nhất 30 phút, server báo next_at); người bấm giữ khoá huỷ (X-Update-Key). Admin (đăng nhập ở quan-tri.html)
-//   thêm chọn trang, chạy thử, huỷ mọi lần chạy.
+// Nút "Cập nhật" trên thanh menu (meta.update_mode = "github"): backend gọi GitHub Actions, tiến độ đọc từ Neon.
+// Ai cũng bấm được (cả 4 trang, chạy thật; mỗi lần cách nhau ít nhất 30 phút, server báo next_at); người bấm giữ khoá
+// huỷ (X-Update-Key). Admin (đăng nhập ở quan-tri.html) thêm chọn trang, chạy thử, huỷ mọi lần chạy.
 // Bấm nút: khung thả xuống (điện thoại: trượt từ dưới lên) gồm tiến độ các bước và phần chạy mới.
 // POST /api/admin/update -> hỏi tiến độ mỗi 3 giây. Đang chạy: nút ghi "x/n", thanh mảnh dưới menu.
 
@@ -13,13 +11,13 @@ import { fmtDayTime, fmtInt, fmtTime, sourceColor } from "./format.js";
 
 const SITES = ["vietstock", "stockbiz", "baodautu", "dantri"];
 const POLL_MS = 3000;
-const ACTIVE = new Set(["queued", "starting", "running"]);
+const ACTIVE = new Set(["queued", "running"]);
 const STEP_TEXT = { pending: "chờ", running: "đang chạy", done: "xong", skipped: "bỏ qua", failed: "lỗi" };
 const STEP_ICON = { done: "✓", failed: "✕", skipped: "–" };
 const RELOADED_KEY = "finnews:update-reloaded";     // run_id vừa tải lại trang sau khi xong: mở lại khung cho xem kết quả
 const SEEN_KEY = "finnews:update-seen";             // run_id đã mở khung xem kết quả: nút về trạng thái nghỉ
 const RECENT_MS = 12 * 3600 * 1000;                 // kết quả cũ hơn 12 giờ không tô màu nút nữa
-const CANCEL_KEY = "finnews:update-key";            // khoá huỷ của lần mình bấm (chế độ github)
+const CANCEL_KEY = "finnews:update-key";            // khoá huỷ của lần mình bấm
 
 function duration(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -62,9 +60,8 @@ async function call(path, { method = "GET", body } = {}) {
   return data;
 }
 
-export function mountUpdate(slot, meta, header, { mode = "local", admin = mode === "local" } = {}) {
-  const github = mode === "github";
-  const guest = !admin;           // khách (chế độ github, chưa đăng nhập): cả 4 trang, chạy thật, không chọn
+export function mountUpdate(slot, meta, header, { admin = false } = {}) {
+  const guest = !admin;           // khách (chưa đăng nhập quản trị): cả 4 trang, chạy thật, không chọn
   const siteName = Object.fromEntries(meta.sources.map((s) => [s.short_key, s.name]));
   let status = { state: "idle" };
   let pollTimer = null;
@@ -113,7 +110,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
           siteDot(key))))),
       h("label", { class: "switch-row" }, dryRun, "Chạy thử (không ghi dữ liệu)")],
     startBtn, hint, formMsg,
-    github && admin ? h("p", { class: "up-admin" }, "Đang đăng nhập quản trị · ",
+    admin ? h("p", { class: "up-admin" }, "Đang đăng nhập quản trị · ",
       h("button", { type: "button", class: "linkbtn", text: "Đăng xuất", onclick: () => { clearToken(); location.reload(); } }))
       : null);
   for (const box of siteBoxes) box.addEventListener("change", () => renderForm());
@@ -123,8 +120,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
     h("div", { class: "grab", "aria-hidden": "true" }),
     h("div", { class: "pop-h" }, h("div", null, h("h2", { id: "upd-title", text: "Cập nhật dữ liệu" }),
       h("p", { text: guest ? "Lấy bài mới từ 4 trang báo · chạy trên GitHub Actions"
-        : github ? "Chạy trên GitHub Actions · crawl → làm sạch → gắn mã → chấm → R2 → Neon"
-          : "Crawl → làm sạch → gắn mã → R2 → Neon" })), closeBtn),
+        : "Chạy trên GitHub Actions · crawl → làm sạch → gắn mã → chấm → R2 → Neon" })), closeBtn),
     runBox, form);
   const scrim = h("div", { class: "scrim", "aria-hidden": "true" });
   slot.append(button, pop);
@@ -157,7 +153,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
 
   function stepProgress() {
     const list = stepList();
-    const total = list.length || (github ? 7 : 6);
+    const total = list.length || 7;
     const finished = list.filter((s) => s.state === "done" || s.state === "skipped").length;
     const running = list.some((s) => s.state === "running");
     return { total, finished, frac: status.state === "done" ? 1 : (finished + (running ? 0.5 : 0)) / total };
@@ -208,8 +204,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
     startBtn.disabled = active || !!wait || (!guest && !siteBoxes.some((b) => b.checked));
     hint.textContent = active ? "Đang có lần chạy · nút bật lại khi chạy xong"
       : wait ? `Dữ liệu vừa được cập nhật · bấm lại được lúc ${fmtTime(wait)}`
-        : github ? "Chạy trên máy GitHub, thường 10–20 phút. Đóng trang vẫn chạy tiếp; mở lại là thấy tiến độ."
-          : "Chạy trên máy này: crawl bài mới → làm sạch → gắn mã + phân loại → đẩy content lên R2 → nạp Neon.";
+        : "Chạy trên máy GitHub, thường 10–20 phút. Đóng trang vẫn chạy tiếp; mở lại là thấy tiến độ.";
   }
 
   function renderTimes() {
@@ -235,7 +230,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
     if (status.state === "idle") return;
 
     const chipInfo = {
-      queued: ["run", "Đang chờ máy GitHub"], starting: ["run", "Đang khởi động"], running: ["run", "Đang chạy"], done: ["ok", "Xong"],
+      queued: ["run", "Đang chờ máy GitHub"], running: ["run", "Đang chạy"], done: ["ok", "Xong"],
       failed: ["fail", cancelled() ? "Đã huỷ" : "Lỗi"],
     }[status.state] || ["dry", status.state];
     chip.className = `state-chip ${chipInfo[0]}`;
@@ -300,7 +295,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
       pollTimer = setTimeout(poll, POLL_MS * 2);         // server đang khởi động lại (--reload): thử lại sau
       return;
     }
-    if (github && admin && status.admin === false) {      // phiên quản trị hết hạn: tải lại, hiện nút như khách
+    if (admin && status.admin === false) {      // phiên quản trị hết hạn: tải lại, hiện nút như khách
       clearToken(); location.reload(); return;
     }
     const active = ACTIVE.has(status.state);
@@ -343,8 +338,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
     const ask = guest
       ? "Cập nhật bài mới của cả 4 trang báo?\nChạy trên máy GitHub, thường 10–20 phút; xong trang sẽ tự tải lại."
       : `Chạy cập nhật thật cho ${sites.map((k) => siteName[k] || k).join(", ")}?\n`
-        + (github ? "Máy GitHub sẽ crawl bài mới và ghi dữ liệu lên R2 và Neon."
-          : "Sẽ crawl bài mới và ghi dữ liệu (file trên máy, R2, Neon).");
+        + "Máy GitHub sẽ crawl bài mới và ghi dữ liệu lên R2 và Neon.";
     if (!dryRun.checked && !confirm(ask)) return;
     startBtn.disabled = true;
     formMsg.textContent = "";
@@ -352,7 +346,7 @@ export function mountUpdate(slot, meta, header, { mode = "local", admin = mode =
       const started = await call("/admin/update", { method: "POST", body: guest ? {} : { sites, dry_run: dryRun.checked } });
       if (started.cancel_key) storage(CANCEL_KEY, started.cancel_key);
       watchedRunId = started.run_id;
-      status = { state: started.state || "starting", run_id: started.run_id, dry_run: dryRun.checked, steps: [],
+      status = { state: started.state || "queued", run_id: started.run_id, dry_run: dryRun.checked, steps: [],
         requested_at: started.requested_at, can_cancel: true };
     } catch (err) {
       formMsg.textContent = err.message;

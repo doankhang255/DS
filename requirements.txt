@@ -16,7 +16,7 @@ python-dotenv
 # Content trên Cloudflare R2 (db/push_content.py; khoá R2 trong .env)
 boto3
 
-# Nút Cập nhật (pipeline/update.py chạy 2 notebook làm sạch / gắn mã không giao diện)
+# Nút Cập nhật (pipeline/online.py chạy 2 notebook làm sạch / gắn mã không giao diện)
 papermill
 
 # Đánh giá (StratifiedKFold, LogisticRegression cho E2)

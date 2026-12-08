@@ -60,10 +60,6 @@ function loginForm(isPublic) {
 }
 
 getMeta().then(async (meta) => {
-  if (meta.can_update) {
-    info("Bạn đang mở web trên máy chạy backend: nút Cập nhật đã có trên thanh menu, không cần đăng nhập.", homeLink());
-    return;
-  }
   if (meta.update_mode !== "github") {
     info("Server này chưa bật cập nhật trên mạng (cần UPDATE_GH_TOKEN và UPDATE_GH_REPO).", homeLink());
     return;

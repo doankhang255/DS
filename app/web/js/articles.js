@@ -58,7 +58,7 @@ const TYPE_ORDER = Object.keys(TYPE_NAMES);
 const order = (key) => (TYPE_ORDER.includes(key) ? TYPE_ORDER.indexOf(key) : TYPE_ORDER.length);
 
 function buildFilters() {
-  const canSeeTech = Boolean(meta.can_update);
+  const canSeeTech = Boolean(meta.local_view);
   types = meta.article_types.filter((t) => canSeeTech || !TECH_TYPES.has(t.key))
     .map((t) => ({ key: t.key, name: TYPE_NAMES[t.key] || t.name, tech: TECH_TYPES.has(t.key) }))
     .sort((x, y) => order(x.key) - order(y.key));

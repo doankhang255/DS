@@ -44,12 +44,8 @@ class Settings(BaseSettings):
     r2_prefix: str = "content/v1"
     r2_timeout_ms: int = 8000
 
-    # Nút "Cập nhật" (crawl -> làm sạch -> gắn mã -> R2 -> Neon). Chỉ bật khi backend chạy trên máy có repo + dữ liệu,
-    # không bật trên host web. Bật thì có /api/admin/update, chỉ nhận request từ chính máy đó (localhost).
-    enable_update: bool = False
-
-    # Nút "Cập nhật" chạy trên GitHub Actions (routers/online_update.py): ai mở web cũng bấm được.
-    # Bật khi có UPDATE_GH_TOKEN + UPDATE_GH_REPO và không bật ENABLE_UPDATE (chế độ Mac được ưu tiên).
+    # Nút "Cập nhật" (crawl -> làm sạch -> gắn mã -> chấm -> R2 -> Neon) chạy trên GitHub Actions
+    # (routers/online_update.py): ai mở web cũng bấm được. Bật khi có UPDATE_GH_TOKEN + UPDATE_GH_REPO.
     update_gh_token: str | None = None      # token fine-grained: chỉ repo này, quyền Actions = Read and write
     update_gh_repo: str | None = None       # "owner/tên-repo"
     # Khách bấm được (mặc định): chạy cả 4 trang, chạy thật; mỗi lần cách nhau ít nhất update_cooldown_minutes; chỉ người
@@ -71,9 +67,7 @@ class Settings(BaseSettings):
 
     @property
     def update_mode(self) -> str | None:
-        """"local": nút chạy pipeline trên máy này; "github": nút gọi GitHub Actions; None: không có nút."""
-        if self.enable_update:
-            return "local"
+        """"github": nút Cập nhật gọi GitHub Actions; None: không có nút."""
         if self.update_gh_token and self.update_gh_repo and (self.update_public or self.admin_password_hash):
             return "github"
         return None

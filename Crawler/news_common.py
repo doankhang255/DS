@@ -25,6 +25,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pandas as pd
 import requests
@@ -81,18 +82,49 @@ class Fetcher:
         self.retries = retries
         self.max_consecutive_errors = max_consecutive_errors
         self._consecutive_errors = 0
+        self._ok_since_probe = True  # có request trả lời từ lần thử trang chủ trước (lần đầu: coi như có)
         self.stop_event = threading.Event()  # Ctrl+C: các luồng dừng ngay, không chờ thử lại
         self._lock = threading.Lock()
         self._next_slot = 0.0
 
-    def _note_result(self, error: bool) -> None:
+    def _note_result(self, error: bool, url: str = "") -> None:
         with self._lock:
-            self._consecutive_errors = self._consecutive_errors + 1 if error else 0
-            if self._consecutive_errors >= self.max_consecutive_errors:
-                raise NetworkDown(
-                    f"{self._consecutive_errors} loi ket noi lien tiep: trang khong truy cap duoc tu mang nay "
-                    "(thu --proxy, bat VPN hoac doi mang)"
-                )
+            if not error:
+                self._consecutive_errors = 0
+                self._ok_since_probe = True
+                return
+            self._consecutive_errors += 1
+            if self._consecutive_errors < self.max_consecutive_errors:
+                return
+            count = self._consecutive_errors
+            # Lỗi liền nhau có thể chỉ là vài bài hỏng phía trang (stockbiz 08/12/2026: 2 bài liền nhau timeout cả từ
+            # Mac, 2 x 4 lần thử là đủ dừng cả lượt). Trang chủ vào được thì bỏ qua các bài đó, đếm lại từ 0. Chỉ cứu
+            # khi đã có request trả lời từ lần cứu trước: toàn bài lỗi mà trang chủ vẫn vào được thì vẫn dừng.
+            can_probe = self._ok_since_probe and bool(url)
+            self._ok_since_probe = False
+            self._consecutive_errors = 0
+        home = self._home(url)
+        if can_probe and self._reachable(home):
+            print(f"  [bo qua] {count} loi lien tiep nhung {home} van vao duoc: coi la bai hong phia trang, crawl tiep")
+            return
+        raise NetworkDown(
+            f"{count} loi ket noi lien tiep: trang khong truy cap duoc tu mang nay (thu --proxy, bat VPN hoac doi mang)"
+        )
+
+    @staticmethod
+    def _home(url: str) -> str:
+        parts = urlsplit(url)
+        return f"{parts.scheme}://{parts.netloc}/"
+
+    def _reachable(self, url: str) -> bool:
+        """1 request, không thử lại: trang trả lời mã < 400."""
+        self._wait_for_slot()
+        if self.stop_event.is_set():
+            return False
+        try:
+            return self._send("GET", url).ok
+        except requests.RequestException:
+            return False
 
     def _wait_for_slot(self) -> None:
         with self._lock:
@@ -131,7 +163,7 @@ class Fetcher:
                 response = self._send(method, url, **kwargs)
             except requests.RequestException as error:
                 print(f"  [loi mang] {url} ({error.__class__.__name__}), thu lai {attempt + 1}/{self.retries}")
-                self._note_result(error=True)
+                self._note_result(error=True, url=url)
                 self.stop_event.wait(2 ** attempt * 2)
                 continue
             self._note_result(error=False)

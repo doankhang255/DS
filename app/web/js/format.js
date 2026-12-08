@@ -106,7 +106,7 @@ export const TYPE_NAMES = {
   quang_cao: "Quảng cáo",
   noi_dung_rong: "Nội dung rỗng",
 };
-/** 2 loại chỉ người làm dữ liệu cần: chỉ hiện khi mở web trên máy chạy backend (meta.can_update). */
+/** 2 loại chỉ người làm dữ liệu cần: chỉ hiện khi mở web trên máy chạy backend (meta.local_view). */
 export const TECH_TYPES = new Set(["quang_cao", "noi_dung_rong"]);
 
 export function fmtTime(isoDateTime) {

@@ -4,7 +4,7 @@ Neon + R2 là bản gốc. Máy chạy chỉ dùng 1 thư mục tạm W, chỉ x
 
   prepare  tải R2 state/v1 (signatures, bảng tra cứu, vân tay luật / model) + model (cache); dựng từ Neon
            W/raw/<trang>_news.parquet (link, category, ngày đăng gần nhất: crawler tự tính chỗ crawl tiếp)
-           + W/skip/baodautu_links.parquet (mọi link baodautu trên Neon: trang này dừng theo link đã có, không theo ngày)
+           + W/skip/baodautu_links.parquet (mọi link baodautu trên Neon: trang này dừng theo link đã có, không ngày)
   crawl    crawler hiện có, --out-dir W/raw (+ --skip-links W/skip/...); bài mới (link chưa có trên Neon) -> W/new_raw/
   clean    W/recent/<trang>_recent.parquet = bài đã có từ (ngày đăng sớm nhất của bài mới - 4 ngày), Neon + content
            trên R2 (lọc bài đăng lại); EDA_clean/clean_content.ipynb chỉ trên W/new_raw -> W/clean/
@@ -77,9 +77,10 @@ KNOWN_MARGIN_DAYS = 4    # link đã có: từ ngày mới nhất của mỗi m�
 # mới nhất quá ít cho điều kiện đó (chạy thử 08/12: lần ngược hết d53, d6 tới trang 464 rồi hết 120 phút), nên đưa
 # mọi link của trang trên Neon qua --skip-links, như file thô đủ link trên Mac. Ngày crawl tiếp vẫn tính từ dòng mồi.
 SKIP_ALL_KNOWN = ("baodautu",)
-# Thêm vào lệnh crawler khi chạy trên mạng (sau steps.CRAWL_ARGS): stockbiz ngừng trả lời IP của GitHub sau ~35 bài
-# lúc tải 4 luồng cách 0,5 s (chạy thử 08/12), nên tải từng bài, cách 1,5 s.
-ONLINE_CRAWL_ARGS = {"stockbiz": ["--workers", "1", "--delay", "1.5"]}
+# Thêm vào lệnh crawler khi chạy trên mạng (sau steps.CRAWL_ARGS). stockbiz dựng bài mới chậm (2-25 s, có bài không
+# bao giờ trả lời, cả từ Mac). Chạy thử 08/12: 4 luồng cách 0,5 s thì 4 bài đang tải cùng timeout (nhiều khả năng quá
+# tải); 1 luồng thì mỗi bài hỏng chặn cả lượt ~2,5 phút. 2 luồng cách 1 s: bài hỏng chỉ giữ 1 luồng.
+ONLINE_CRAWL_ARGS = {"stockbiz": ["--workers", "2", "--delay", "1"]}
 HEARTBEAT_S = 30
 STALE_MINUTES = 5
 LOG_TAIL = 40
@@ -473,6 +474,11 @@ def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
                 fresh.to_parquet(new_dir / f"{site}_news.parquet", index=False)
             new[site] = len(fresh)
             run.log(f"{site}: +{new[site]} bài mới, mã thoát {proc.returncode}")
+            # Crawler gặp NetworkDown thì in "[dung] ..." rồi vẫn thoát 0: báo lên web, phần sau của trang chưa crawl
+            log_text = (run.dir / f"crawl_{site}.log").read_text(encoding="utf-8", errors="replace")
+            stop = next((line for line in log_text.splitlines() if line.startswith("[dung]")), None)
+            if stop and proc.returncode == 0:
+                run.warn(f"{site}: crawler dừng giữa chừng ({stop[7:120]}); bài đã tải vẫn được dùng")
             if proc.returncode != 0:
                 failed.append(site)
                 run.log(f"--- cuối crawl_{site}.log ---\n{steps.tail(run.dir / f'crawl_{site}.log')}")
@@ -629,7 +635,8 @@ def main() -> int:
     sites = [site for site in SITES if site in args.sites]
     work = args.work_dir or Path(tempfile.mkdtemp(prefix=f"finnews-{run_id}-"))
     work.mkdir(parents=True, exist_ok=True)
-    signal.signal(signal.SIGINT, signal.default_int_handler)  # xem pipeline/update.py: con phải nhận được Ctrl+C
+    # Chạy nền thì SIGINT có thể bị bỏ qua (SIG_IGN) và tiến trình con thừa hưởng: đặt lại để Ctrl+C dừng được crawler
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     os.environ["SENTIMENT_MODEL_PATH"] = str(args.model_dir.resolve())  # script chấm (tiến trình con) đọc biến này
 
     def on_term(signum, frame):

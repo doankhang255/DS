@@ -4,7 +4,7 @@
 - kho tin đã làm sạch: 4 file data_news/clean/<trang>_clean.parquet (vietstock, stockbiz, dantri, baodautu).
   Lấy link, ngày, nguồn, chuyên mục, tiêu đề, và
   content_hash = sha1(title, description, content). content / description KHÔNG được gửi lên database.
-- data_news/firm_extract/equity_news_articles.csv (article_type, is_equity, subject_symbols, run_id)
+- data_news/firm_extract/equity_news_articles.csv (article_type, is_equity, subject_symbols)
   và firm_symbols.csv (cặp bài–mã).
 - data_news/vn_stock_symbols.csv, name_history.csv, subsidiary_names.csv (danh mục công ty).
 - file điểm sentiment (--scores, nếu có): link, prob_negative, prob_neutral, prob_positive của cả bài;
@@ -29,8 +29,8 @@ Công ty: 1 dòng vn_stock_symbols.csv = 1 công ty, trừ nhóm SAME_COMPANY_SY
     python db/load_data.py --delta --corpus W/clean/*.parquet --firm-dir W/firm --scores W/scores.parquet \
         --lookup-dir W/state                           # nút Cập nhật trên mạng: chỉ thêm / sửa các bài này
 
---delta (pipeline/online.py): kho, firm_extract và file điểm CHỈ gồm các bài mới / đổi. Không xoá bài nào khác,
-không tạo dòng pipeline_runs 'legacy'; cặp / điểm cũ của chính các bài này mà không còn thì xoá.
+--delta (pipeline/online.py): kho, firm_extract và file điểm CHỈ gồm các bài mới / đổi. Không xoá bài nào khác;
+cặp / điểm cũ của chính các bài này mà không còn thì xoá. Bài mới (cả 2 chế độ) có first_run_id = lần nạp này.
 
 Kết nối: biến DATABASE_URL_DIRECT trong .env (chuỗi direct của Neon, không có -pooler).
 """
@@ -233,12 +233,11 @@ def build_articles(corpus: list[Path], firm_dir: Path) -> tuple[pd.DataFrame, pd
     df["publication_date"] = local_time(df["publication_date"])
 
     ea = read_csv(firm_dir / "equity_news_articles.csv")
-    extract = ea[["article_id", "article_type", "is_equity", "run_id"]].copy()
-    for column in ("article_type", "run_id"):
-        extract[column] = empty_to_none(extract[column])
+    extract = ea[["article_id", "article_type", "is_equity"]].copy()
+    extract["article_type"] = empty_to_none(extract["article_type"])
     extract["is_equity"] = extract["is_equity"].map({"True": True, "False": False})
     df = df.merge(extract, on="article_id", how="left")
-    df = df.rename(columns={"domain_norm": "domain", "run_id": "legacy_run"})
+    df = df.rename(columns={"domain_norm": "domain"})
     df["is_equity"] = df["is_equity"].astype(object).where(df["is_equity"].notna(), None)
     return df, ea
 
@@ -376,8 +375,7 @@ CREATE TEMP TABLE stg_company_names (company_symbol text, name text, name_type t
   basis text, source_url text, confidence text, note text) ON COMMIT DROP;
 CREATE TEMP TABLE stg_subsidiary_names (name text, parent_symbol text, note text) ON COMMIT DROP;
 CREATE TEMP TABLE stg_articles (article_id text, link text, domain text, category text, title text,
-  publication_date timestamptz, content_hash text, article_type text,
-  is_equity boolean, legacy_run text) ON COMMIT DROP;
+  publication_date timestamptz, content_hash text, article_type text, is_equity boolean) ON COMMIT DROP;
 CREATE TEMP TABLE stg_pairs (article_id text, company_symbol text, matched_by text, evidence text, mention_count integer,
   body_mentions integer, position text, first_word integer, is_subject boolean) ON COMMIT DROP;
 CREATE TEMP TABLE stg_scores (article_id text, company_symbol text, model_version text, label text,
@@ -392,7 +390,7 @@ STAGE_COLUMNS = {
                           "confidence", "note"],
     "stg_subsidiary_names": ["name", "parent_symbol", "note"],
     "stg_articles": ["article_id", "link", "domain", "category", "title",
-                     "publication_date", "content_hash", "article_type", "is_equity", "legacy_run"],
+                     "publication_date", "content_hash", "article_type", "is_equity"],
     "stg_pairs": ["article_id", "company_symbol", "matched_by", "evidence", "mention_count", "body_mentions",
                   "position", "first_word", "is_subject"],
     "stg_scores": ["article_id", "company_symbol", "model_version", "label", "prob_negative", "prob_neutral",
@@ -465,12 +463,6 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                    SELECT s.name, c.company_id, s.note FROM stg_subsidiary_names s
                    JOIN companies c ON c.symbol = s.parent_symbol""")
 
-    if not args.delta:  # --delta: bài mới ghi first_run_id = lần nạp này
-        cur.execute("""INSERT INTO pipeline_runs (kind, status, finished_at, note)
-                       SELECT DISTINCT 'legacy', 'success'::run_status, now(), s.legacy_run FROM stg_articles s
-                       WHERE s.legacy_run IS NOT NULL AND NOT EXISTS (
-                         SELECT 1 FROM pipeline_runs r WHERE r.kind = 'legacy' AND r.note = s.legacy_run)""")
-
     scores_before = scalar(cur, "SELECT count(*) FROM sentiment_predictions")
     if args.delta:
         n["articles_deleted"] = 0  # kho chỉ gồm bài mới / đổi: không xoá bài nào
@@ -499,10 +491,9 @@ def write(conn, data: dict, args, input_path: str) -> dict:
     cur.execute("""INSERT INTO articles (article_id, link, source_id, category, title,
                      publication_date, first_run_id, content_hash, article_type, is_equity)
                    SELECT s.article_id, s.link, src.source_id, s.category, s.title,
-                     s.publication_date, coalesce(lr.run_id, %s), s.content_hash,
+                     s.publication_date, %s, s.content_hash,
                      s.article_type, s.is_equity
                    FROM stg_articles s JOIN sources src ON src.domain = s.domain
-                   LEFT JOIN pipeline_runs lr ON lr.kind = 'legacy' AND lr.note = s.legacy_run
                    WHERE NOT EXISTS (SELECT 1 FROM articles a WHERE a.article_id = s.article_id)""", (run_id,))
     n["articles_new"] = cur.rowcount
 

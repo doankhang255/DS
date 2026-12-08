@@ -88,15 +88,12 @@ export function renderChrome(page) {
 
   getMeta().then((meta) => {
     freshDate.textContent = fmtDate(meta.data_through);
-    // Nút Cập nhật: tải code riêng khi server có bật nút.
-    // - local: backend chạy trên máy có dữ liệu (ENABLE_UPDATE=1), web mở từ localhost;
-    // - github: ai cũng thấy (update_public); có token quản trị còn hạn (quan-tri.html) thì thêm phần cho admin.
-    //   update_public = false: chỉ admin thấy nút.
-    if (meta.can_update) import("./update.js").then((m) => m.mountUpdate(updSlot, meta, header));
-    else if (meta.update_mode === "github") {
+    // Nút Cập nhật (chạy trên GitHub Actions): tải code riêng khi server có bật nút. Ai cũng thấy (update_public);
+    // có token quản trị còn hạn (quan-tri.html) thì thêm phần cho admin. update_public = false: chỉ admin thấy nút.
+    if (meta.update_mode === "github") {
       (getToken() ? checkSession() : Promise.resolve({ admin: false })).then((s) => {
         if (!s.admin && !meta.update_public) return;
-        import("./update.js").then((m) => m.mountUpdate(updSlot, meta, header, { mode: "github", admin: !!s.admin }));
+        import("./update.js").then((m) => m.mountUpdate(updSlot, meta, header, { admin: !!s.admin }));
       });
     }
   }).catch(() => { freshDate.textContent = "–"; });

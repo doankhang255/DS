@@ -63,9 +63,9 @@ class MetaOut(_Out):
     sources: list[SourceOut]
     article_types: list[ArticleTypeOut]
     labels: list[str]
-    can_update: bool = Field(False, description="hiện nút Cập nhật (ENABLE_UPDATE=1 và mở web từ localhost)")
-    update_mode: str | None = Field(None, description='"local": nút chạy trên máy này; "github": nút chạy trên GitHub '
-                                    'Actions; null: không có nút')
+    local_view: bool = Field(False, description="mở web ngay trên máy chạy backend (localhost): hiện thêm loại Quảng cáo, "
+                             "Nội dung rỗng")
+    update_mode: str | None = Field(None, description='"github": nút Cập nhật chạy trên GitHub Actions; null: không có nút')
     update_public: bool = Field(False, description="chế độ github: ai cũng thấy nút (false = chỉ admin đã đăng nhập)")
 
 
