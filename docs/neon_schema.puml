@@ -1,8 +1,6 @@
 @startuml neon_schema
 ' Schema database Neon (Postgres) của FinNews Tracker.
 ' Đọc trực tiếp từ Neon ngày 08/12/2026 (information_schema, chỉ đọc); số dòng là số lúc đọc.
-' 08/12/2026: bỏ cột article_company.context (luôn trống), index trigram companies_search_trgm (không dùng)
-'             và kind 'legacy' của pipeline_runs (bài trỏ về lần load tương ứng) trên Neon.
 ' Định nghĩa gốc: db/schema.sql. Vẽ: plantuml -tsvg docs/neon_schema.puml
 
 !theme plain
@@ -14,7 +12,6 @@ skinparam ranksep 70
 skinparam shadowing false
 skinparam defaultFontSize 12
 skinparam class {
-  BackgroundColor<<view>> #F3F3F3
   BackgroundColor<<R2>> #FFF6E5
   BorderColor<<R2>> #C98A1B
   BackgroundColor<<enum>> #F0F5FF
@@ -159,23 +156,6 @@ entity "app_settings\n<size:10>2 dòng · cấu hình cho web</size>" as app_set
   * updated_at : timestamptz
 }
 
-entity "ticker_rankings\n<size:10>0 dòng · chưa dùng: web tính xếp hạng trực tiếp</size>" as ticker_rankings {
-  * window_days : smallint <<PK>> <color:#777>7 / 30 / 90</color>
-  * source : text <<PK>>
-  * company_id : integer <<PK, FK>>
-  --
-  * positive, neutral, negative, total : integer
-  * rank_score : real
-  rank_change : integer
-  * computed_at : timestamptz
-}
-
-class "article_symbols\n<size:10>VIEW</size>" as article_symbols <<view>> {
-  article_id
-  symbols <color:#777>mọi mã của bài, cách nhau dấu phẩy</color>
-  subject_symbols <color:#777>chỉ mã chủ thể</color>
-}
-
 ' ============================================================ quan hệ
 
 sources ||--o{ articles
@@ -186,9 +166,6 @@ article_company ||--o{ sentiment_predictions : "(article_id, company_id)"
 companies ||--o{ company_symbols
 companies ||--o{ company_names
 companies ||--o{ subsidiary_names : parent_company_id
-companies ||--o{ ticker_rankings
 articles .. r2 : article_id\n(web ghép theo domain + tháng đăng)
-article_symbols ..> article_company
-article_symbols ..> companies
 
 @enduml
