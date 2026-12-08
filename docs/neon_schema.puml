@@ -1,0 +1,194 @@
+@startuml neon_schema
+' Schema database Neon (Postgres) của FinNews Tracker.
+' Đọc trực tiếp từ Neon ngày 08/12/2026 (information_schema, chỉ đọc); số dòng là số lúc đọc.
+' 08/12/2026: bỏ cột article_company.context (luôn trống), index trigram companies_search_trgm (không dùng)
+'             và kind 'legacy' của pipeline_runs (bài trỏ về lần load tương ứng) trên Neon.
+' Định nghĩa gốc: db/schema.sql. Vẽ: plantuml -tsvg docs/neon_schema.puml
+
+!theme plain
+hide circle
+hide empty members
+skinparam linetype ortho
+skinparam nodesep 60
+skinparam ranksep 70
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam class {
+  BackgroundColor<<view>> #F3F3F3
+  BackgroundColor<<R2>> #FFF6E5
+  BorderColor<<R2>> #C98A1B
+  BackgroundColor<<enum>> #F0F5FF
+}
+
+title Neon - database của FinNews Tracker (08/12/2026)\n<size:11>dấu ○ đầu dòng = bắt buộc (NOT NULL) · PK = khoá chính · FK = khoá ngoại · số dòng lúc đọc</size>
+
+' ============================================================ bài báo
+
+entity "articles\n<size:10>470.167 dòng · thông tin bài, KHÔNG có sapo / content</size>" as articles {
+  * article_id : char(16) <<PK>> <color:#777>16 ký tự đầu sha1(link)</color>
+  --
+  * link : text <<UNIQUE>>
+  * source_id : smallint <<FK>>
+  category : text <color:#777>chuyên mục trên báo</color>
+  * title : text
+  * publication_date : timestamptz
+  * first_seen_at : timestamptz <color:#777>lúc lên Neon</color>
+  first_run_id : bigint <<FK>> <color:#777>lần nạp đã thêm bài</color>
+  * content_hash : char(40) <color:#777>sha1 của tiêu đề + sapo + content</color>
+  article_type : text <color:#777>tin công ty / tin tổng hợp và thị trường /</color>
+  <color:#777>   không có công ty niêm yết / tin tức khác / nội dung rỗng / quảng cáo</color>
+  is_equity : boolean <color:#777>= 2 loại tin đầu</color>
+}
+
+entity "sources\n<size:10>4 dòng · 4 báo</size>" as sources {
+  * source_id : smallint <<PK>>
+  --
+  * domain : varchar <<UNIQUE>> <color:#777>vietstock.vn, stockbiz.vn, ...</color>
+  * display_name : varchar <color:#777>Vietstock, Stockbiz, ...</color>
+}
+
+class "R2: content/v1/<trang>/<YYYY-MM>.parquet\n<size:10>Cloudflare R2, không nằm trong Neon</size>" as r2 <<R2>> {
+  article_id
+  link
+  content_hash
+  description <color:#777>= sapo</color>
+  content
+}
+
+' ============================================================ gắn mã + sentiment
+
+entity "article_company\n<size:10>1.084.610 dòng · mỗi cặp (bài, công ty) do Firm_extractor tìm ra</size>" as article_company {
+  * article_id : char(16) <<PK, FK>>
+  * company_id : integer <<PK, FK>>
+  --
+  * matched_by : text <color:#777>mã CK / tên công ty / thương hiệu / tên rút gọn / cùng công ty</color>
+  evidence : text <color:#777>chữ khớp được trong bài</color>
+  * mention_count : integer <color:#777>số lần nhắc cả bài</color>
+  * body_mentions : integer <color:#777>số lần nhắc trong thân bài</color>
+  * position : text <color:#777>chỗ nhắc đầu tiên: tiêu đề / sapo / nội dung</color>
+  first_word : integer <color:#777>vị trí từ của lần nhắc đầu</color>
+  * is_subject : boolean <color:#777>công ty là chủ thể của bài (246.995 cặp)</color>
+}
+
+entity "sentiment_predictions\n<size:10>246.995 dòng · nhãn của cặp chủ thể, nhiều model song song</size>" as sentiment_predictions {
+  * article_id : char(16) <<PK, FK>>
+  * company_id : integer <<PK, FK>>
+  * model_version : varchar(50) <<PK>> <color:#777>hiện chỉ có "E3-article"</color>
+  --
+  * label : sentiment_label <color:#777>positive / neutral / negative</color>
+  * prob_negative : real
+  * prob_neutral : real
+  * prob_positive : real
+  score : real <color:#777>tự tính = prob_positive - prob_negative</color>
+  confidence : real <color:#777>tự tính = xác suất lớn nhất</color>
+  * scored_at : timestamptz
+}
+
+' ============================================================ công ty
+
+entity "companies\n<size:10>1.944 dòng · công ty niêm yết (cả đã huỷ niêm yết)</size>" as companies {
+  * company_id : integer <<PK>>
+  --
+  * symbol : varchar <<UNIQUE>> <color:#777>mã hiện tại</color>
+  * organ_name : text <color:#777>tên đầy đủ</color>
+  short_name : text
+  * status : varchar <color:#777>listed / delisted</color>
+  * search_text : text <color:#777>mã + mọi tên, bỏ dấu: cho ô tìm kiếm</color>
+}
+
+entity "company_symbols\n<size:10>1.947 dòng · lịch sử mã (mã đổi theo thời gian)</size>" as company_symbols {
+  * symbol : varchar <<PK>>
+  * valid_from : date <<PK>> <color:#777>mặc định -infinity</color>
+  --
+  * company_id : integer <<FK>>
+  exchange : varchar <color:#777>HOSE / HNX / UPCOM</color>
+  valid_to : date <color:#777>1 mã không trùng khoảng ngày</color>
+}
+
+entity "company_names\n<size:10>4.805 dòng · các tên dùng để nhận ra công ty trong bài</size>" as company_names {
+  * company_id : integer <<PK, FK>>
+  * name : text <<PK>>
+  * name_type : varchar <<PK>> <color:#777>official 1.989 · brand 1.511 · popular 891 · old 410 · short 4</color>
+  --
+  valid_from : date
+  valid_to : date
+  basis : text <color:#777>căn cứ (tên cũ)</color>
+  source_url : text
+  confidence : text
+  note : text
+}
+
+entity "subsidiary_names\n<size:10>3.509 dòng · tên công ty con (không gán mã cho tên này)</size>" as subsidiary_names {
+  * name : text <<PK>>
+  --
+  * parent_company_id : integer <<FK>>
+  note : text
+}
+
+' ============================================================ vận hành
+
+entity "pipeline_runs\n<size:10>5 dòng · mỗi lần nạp / cập nhật</size>" as pipeline_runs {
+  * run_id : bigint <<PK>>
+  --
+  * kind : varchar <color:#777>load = 1 lần nạp Neon · update = 1 lần bấm Cập nhật trên mạng</color>
+  <color:#777>   (extract / score: có trong CHECK, chưa dùng)</color>
+  * status : run_status <color:#777>running / success / failed</color>
+  * started_at : timestamptz
+  finished_at : timestamptz
+  * n_new_articles, n_updated, n_deleted, n_scored : integer
+  input_path, error, note : text
+  .. nút Cập nhật trên mạng (kind = update) ..
+  run_key : text <color:#777>YYYYMMDD-HHMMSS</color>
+  trigger : text <color:#777>web / manual / schedule</color>
+  dry_run : boolean
+  sites : text[]
+  steps : jsonb <color:#777>trạng thái 7 bước</color>
+  current_step : text
+  new_articles : jsonb <color:#777>số bài mới theo trang</color>
+  warnings : jsonb
+  log_tail : text
+  run_url : text <color:#777>link lần chạy GitHub Actions</color>
+  updated_at : timestamptz <color:#777>nhịp tim</color>
+}
+
+entity "app_settings\n<size:10>2 dòng · cấu hình cho web</size>" as app_settings {
+  * key : varchar(50) <<PK>> <color:#777>data_through, last_load_run</color>
+  <color:#777>  (active_model_version: chưa đặt)</color>
+  --
+  * value : text
+  * updated_at : timestamptz
+}
+
+entity "ticker_rankings\n<size:10>0 dòng · chưa dùng: web tính xếp hạng trực tiếp</size>" as ticker_rankings {
+  * window_days : smallint <<PK>> <color:#777>7 / 30 / 90</color>
+  * source : text <<PK>>
+  * company_id : integer <<PK, FK>>
+  --
+  * positive, neutral, negative, total : integer
+  * rank_score : real
+  rank_change : integer
+  * computed_at : timestamptz
+}
+
+class "article_symbols\n<size:10>VIEW</size>" as article_symbols <<view>> {
+  article_id
+  symbols <color:#777>mọi mã của bài, cách nhau dấu phẩy</color>
+  subject_symbols <color:#777>chỉ mã chủ thể</color>
+}
+
+' ============================================================ quan hệ
+
+sources ||--o{ articles
+pipeline_runs |o--o{ articles : first_run_id
+articles ||--o{ article_company : "xoá bài thì xoá cặp"
+companies ||--o{ article_company
+article_company ||--o{ sentiment_predictions : "(article_id, company_id)"
+companies ||--o{ company_symbols
+companies ||--o{ company_names
+companies ||--o{ subsidiary_names : parent_company_id
+companies ||--o{ ticker_rankings
+articles .. r2 : article_id\n(web ghép theo domain + tháng đăng)
+article_symbols ..> article_company
+article_symbols ..> companies
+
+@enduml
