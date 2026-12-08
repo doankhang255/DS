@@ -4,7 +4,8 @@ Neon + R2 là bản gốc. Máy chạy chỉ dùng 1 thư mục tạm W, chỉ x
 
   prepare  tải R2 state/v1 (signatures, bảng tra cứu, vân tay luật / model) + model (cache); dựng từ Neon
            W/raw/<trang>_news.parquet (link, category, ngày đăng gần nhất: crawler tự tính chỗ crawl tiếp)
-  crawl    crawler hiện có, --out-dir W/raw; bài mới (link chưa có trên Neon) -> W/new_raw/
+           + W/skip/baodautu_links.parquet (mọi link baodautu trên Neon: trang này dừng theo link đã có, không theo ngày)
+  crawl    crawler hiện có, --out-dir W/raw (+ --skip-links W/skip/...); bài mới (link chưa có trên Neon) -> W/new_raw/
   clean    W/recent/<trang>_recent.parquet = bài đã có từ (ngày đăng sớm nhất của bài mới - 4 ngày), Neon + content
            trên R2 (lọc bài đăng lại); EDA_clean/clean_content.ipynb chỉ trên W/new_raw -> W/clean/
   extract  Firm_extractor/extract_firm.ipynb chế độ "chỉ các bài này" -> W/firm/
@@ -72,6 +73,13 @@ CLEAN_PARAMS = ("SITES_TO_RUN", "REFRESH_SIGNATURES", "RUN_CLEAN", "RAW_DIR", "O
 EXTRACT_PARAMS = ("ARTICLES_PATH", "ONLY_OUT_DIR", "RULES_STATE", "RUN_ID", "RUN_EXTRACT", "RUN_FILTER", "INCREMENTAL",
                   "LIMIT", "WORKERS")
 KNOWN_MARGIN_DAYS = 4    # link đã có: từ ngày mới nhất của mỗi mục lùi chừng này ngày (crawler lùi 3 ngày)
+# Trang không dừng theo ngày: baodautu dừng một mục khi gặp 2 trang danh sách liền toàn bài đã có. Dòng mồi quanh ngày
+# mới nhất quá ít cho điều kiện đó (chạy thử 08/12: lần ngược hết d53, d6 tới trang 464 rồi hết 120 phút), nên đưa
+# mọi link của trang trên Neon qua --skip-links, như file thô đủ link trên Mac. Ngày crawl tiếp vẫn tính từ dòng mồi.
+SKIP_ALL_KNOWN = ("baodautu",)
+# Thêm vào lệnh crawler khi chạy trên mạng (sau steps.CRAWL_ARGS): stockbiz ngừng trả lời IP của GitHub sau ~35 bài
+# lúc tải 4 luồng cách 0,5 s (chạy thử 08/12), nên tải từng bài, cách 1,5 s.
+ONLINE_CRAWL_ARGS = {"stockbiz": ["--workers", "1", "--delay", "1.5"]}
 HEARTBEAT_S = 30
 STALE_MINUTES = 5
 LOG_TAIL = 40
@@ -314,6 +322,8 @@ WHERE a.publication_date >= least(
           AT TIME ZONE 'Asia/Ho_Chi_Minh')
 """
 
+SKIP_SQL = "SELECT a.link FROM articles a JOIN sources s ON s.source_id = a.source_id WHERE s.domain = %(domain)s"
+
 CONTEXT_SQL = """
 SELECT a.article_id, a.link,
        to_char(a.publication_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI:SS') AS publication_date,
@@ -327,7 +337,8 @@ def build_known(conn, work: Path, sites: list[str]) -> dict[str, int]:
     """W/raw/<trang>_news.parquet: link đã có trên Neon quanh ngày mới nhất của từng mục (+ cả tháng hiện tại),
     để crawler tính ngày crawl tiếp và bỏ qua link đã có. vietstock tính theo channel_id (Neon không có): lấy từ
     URL (/<slug>-<kênh>-<id>.htm) nếu là kênh crawler quét, không thì để trống (kênh không có dòng nào crawl tiếp từ
-    ngày mới nhất của cả trang). Thử 07/12: 11/13 kênh ra đúng ngày như file thô trên Mac, 2 kênh sớm hơn vài ngày."""
+    ngày mới nhất của cả trang). Thử 07/12: 11/13 kênh ra đúng ngày như file thô trên Mac, 2 kênh sớm hơn vài ngày.
+    Trang trong SKIP_ALL_KNOWN có thêm W/skip/<trang>_links.parquet: mọi link của trang trên Neon (cho --skip-links)."""
     rows = conn.execute(KNOWN_SQL, {"margin": KNOWN_MARGIN_DAYS}).fetchall()
     known = pd.DataFrame(rows, columns=["domain", "link", "category", "publication_date"])
     (work / "raw").mkdir(parents=True, exist_ok=True)
@@ -344,6 +355,11 @@ def build_known(conn, work: Path, sites: list[str]) -> dict[str, int]:
             part["channel_id"] = part["channel_id"].fillna("")
         part.to_parquet(work / "raw" / f"{site}_news.parquet", index=False)
         counts[site] = len(part)
+        if site in SKIP_ALL_KNOWN:
+            links = [r[0] for r in conn.execute(SKIP_SQL, {"domain": DOMAINS[site]})]
+            (work / "skip").mkdir(parents=True, exist_ok=True)
+            pd.DataFrame({"link": links}).to_parquet(work / "skip" / f"{site}_links.parquet", index=False)
+            counts[f"{site} (mọi link)"] = len(links)
     return counts
 
 
@@ -416,7 +432,11 @@ def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
     seeded = {site: set(pd.read_parquet(raw_dir / f"{site}_news.parquet", columns=["link"])["link"]) for site in sites}
     procs: dict[str, subprocess.Popen] = {}
     for site in sites:
-        cmd = [PY, steps.rel(ROOT / "Crawler" / f"crawl_{site}.py"), "--out-dir", str(raw_dir), *steps.CRAWL_ARGS[site]]
+        cmd = [PY, steps.rel(ROOT / "Crawler" / f"crawl_{site}.py"), "--out-dir", str(raw_dir), *steps.CRAWL_ARGS[site],
+               *ONLINE_CRAWL_ARGS.get(site, [])]
+        skip = run.work / "skip" / f"{site}_links.parquet"
+        if skip.exists():
+            cmd += ["--skip-links", str(skip)]  # nargs="+": để cuối lệnh
         log_path = run.dir / f"crawl_{site}.log"
         run.log(f"$ {' '.join(cmd[1:])}  (log: {log_path.name})")
         with open(log_path, "w", encoding="utf-8") as log:
@@ -600,6 +620,11 @@ def main() -> int:
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env")  # trên GitHub Actions không có .env: biến lấy từ secrets
+    # Secret dán kèm dấu xuống dòng / dấu cách (08/12: "invalid channel_binding value: require\n"): cắt bỏ, và ghi
+    # lại vào os.environ để load_data / push_content (tiến trình con) cũng nhận bản đã cắt.
+    for name in ("DATABASE_URL_DIRECT", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"):
+        if name in os.environ:
+            os.environ[name] = os.environ[name].strip()
     run_id = args.run_id or datetime.now(TZ).strftime("%Y%m%d-%H%M%S")
     sites = [site for site in SITES if site in args.sites]
     work = args.work_dir or Path(tempfile.mkdtemp(prefix=f"finnews-{run_id}-"))
