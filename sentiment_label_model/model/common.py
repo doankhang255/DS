@@ -1,55 +1,64 @@
+"""Phần dùng chung của các script train PhoBERT (E1 học tiếp, E3 fine-tune, improve/) và của bước chấm.
+
+Dữ liệu train lấy từ kho trên máy Mac (đường dẫn tính từ gốc repo):
+- 4 file sạch data_news/clean/<trang>_clean.parquet + danh sách bài equity data_news/firm_extract/equity_news_articles.csv
+  -> prepare/build_train_corpus.py tách câu + tách từ bằng underthesea (như bước chấm) -> CORPUS_PATH.
+- Nhãn tay: GROUND_TRUTH_PATH (data_news/GT_final.csv, chưa có: người dùng thêm sau). Mỗi dòng nhãn được nối vào kho
+  theo link, file nhãn không có link thì theo (trang, tiêu đề). Văn bản lấy từ kho, cùng cách chọn với bước chấm (nội
+  dung, không có thì sapo, không có nữa thì tiêu đề); bài không thấy trong kho thì lấy văn bản trong chính file nhãn.
+
+inference/score_equity_news.py nạp file này theo đường dẫn và dùng MAX_LENGTH, VALID_LABELS, pack_sentences_by_length,
+pool_chunks_by_weight; 2 hàm sau nằm trong dấu vân tay cách chấm, đổi chúng là phải chấm lại cả kho. Đầu file chỉ import
+pandas / numpy để bước chấm nạp nhanh; underthesea, sklearn chỉ nạp khi cần.
+"""
+
 from __future__ import annotations
 
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import unicodedata
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-
-SCRIPT_DIR = Path(__file__).resolve().parent
-TRANSFER_LEARNING_DIR = SCRIPT_DIR.parent
-PROJECT_ROOT = TRANSFER_LEARNING_DIR.parents[2]
-DATA_DIR = TRANSFER_LEARNING_DIR / "data"
-
-
-# Final reference labels shared by every branch (Lexicon_based /
-# Traditional_ML / Transfer_Learning). Train and evaluate on ``sentiment`` only;
-# ``nhan_*`` / ``nguon_nhan`` are annotator/agreement columns, never features.
-GROUND_TRUTH_PATH = PROJECT_ROOT / "data_news" / "GT_final.csv"
-
-# The ground truth is joined to this VNCoreNLP word-segmentation of the corpus
-# by ``source_row_id`` instead of being re-tokenized here. VNCoreNLP is the
-# segmentation PhoBERT was pretrained on, the one E1 (pretrain/) adapts on, and
-# the one Lexicon_based / Traditional_ML compare against - so all branches now
-# feed PhoBERT identically segmented text.
-VNCORENLP_TOKENIZED_PATH = (
-    PROJECT_ROOT / "data_news" / "data_tokenized" / "equity_news_tokenized_vncorenlp.parquet"
-)
-SOURCE_ROW_ID_COLUMN = "source_row_id"
-TOKENIZED_COLUMN = "Tokenize_content"
-# List-of-lists: outer = sentences in the article, inner = tokens in the
-# sentence - same column pretrain/domain_adaptive_pretrain.py packs into MLM
-# blocks with, reused here to chunk one article at a time for classification
-# (see chunk_sentences_into_windows below) instead of silently truncating it.
-SENTENCES_COLUMN = "Tokenize_content_sentences"
-
-# The project-wide Tune/Holdout partition of GT_final.csv (stratified 70/30 by
-# sentiment, built by Build_sentiment_label/Common/tune_holdout.py), joined by
-# source_row_id. Reusing it here means PhoBERT-based methods and the sklearn
-# baselines are evaluated on the identical row sets - a prerequisite for a
-# fair cross-method comparison (paired bootstrap / McNemar) on the Holdout rows.
-TUNE_HOLDOUT_DIR = PROJECT_ROOT / "News" / "Build_sentiment_label" / "data" / "tune_holdout"
+SENTIMENT_DIR = Path(__file__).resolve().parents[1]
+ROOT = SENTIMENT_DIR.parent
+DATA_NEWS = ROOT / "data_news"
+CLEAN_DIR = DATA_NEWS / "clean"
+CLEAN_SITES = ("vietstock", "stockbiz", "baodautu", "dantri")
+EQUITY_PATH = DATA_NEWS / "firm_extract" / "equity_news_articles.csv"
+# Nhãn tay: để trống, người dùng thêm file sau. Cột bắt buộc: sentiment, title; có link (hoặc domain_norm) thì nối vào
+# kho chắc hơn; có description / content thì dùng được cả khi bài không còn trong kho.
+GROUND_TRUTH_PATH = DATA_NEWS / "GT_final.csv"
+TRAIN_DIR = DATA_NEWS / "sentiment" / "train"
+CORPUS_PATH = TRAIN_DIR / "equity_corpus_tokenized.parquet"
+TUNE_HOLDOUT_DIR = TRAIN_DIR / "tune_holdout"
 TUNE_SPLIT_PATH = TUNE_HOLDOUT_DIR / "ground_truth_tune.csv"
 HOLDOUT_SPLIT_PATH = TUNE_HOLDOUT_DIR / "ground_truth_holdout.csv"
+# Điểm model đang chạy trên cả kho (score_equity_news.py): xác suất "thầy" cho improve/distill_phobert.py
+TEACHER_SCORES_PATH = DATA_NEWS / "sentiment" / "article_scores_E3.parquet"
+DATA_DIR = SENTIMENT_DIR / "data"  # bảng kết quả train: metrics, dự đoán, ma trận nhầm lẫn
+MODEL_OUTPUT_DIR = SENTIMENT_DIR / "Model_Output"
+# PhoBERT gốc cho E1: tên trên Hugging Face (lần chạy đầu tải về cache) hoặc thư mục model có sẵn trên máy
+PHOBERT_BASE = os.environ.get("PHOBERT_BASE", "vinai/phobert-base-v2")
+# Đầu ra E1 = điểm xuất phát của E3 (bản cũ: ~/Downloads/Model_Output/phobert_domain_adapted, chép vào đây để dùng lại)
+BASE_MODEL_PATH = MODEL_OUTPUT_DIR / "phobert_domain_adapted"
+# Model đang chạy thật (bước chấm + R2 models/E3-article): script train KHÔNG ghi vào đây
+PRODUCTION_MODEL_DIR = MODEL_OUTPUT_DIR / "phobert_finetuned_ground_truth"
+# Model train lại trên Mac: ghi vào đây, kiểm tra xong mới thay model đang chạy (kèm model_version mới)
+CANDIDATE_MODEL_DIR = MODEL_OUTPUT_DIR / "phobert_finetuned_candidate"
 
-# E1 output: vinai/phobert-base-v2 after domain-adaptive MLM pretraining on the
-# 126k unlabeled equity-news corpus (val perplexity 8.25 -> 3.82). E2 (frozen
-# feature probe) and E3 (fine-tune) both start from this instead of the raw base
-# or the wonrax e-commerce-review sentiment checkpoint.
-BASE_MODEL_PATH = TRANSFER_LEARNING_DIR / "Model_Output" / "phobert_domain_adapted"
-
+KEY_COLUMN = "link"  # khoá bài trong kho
+GT_KEY_COLUMN = "gt_key"  # khoá dòng nhãn: cột id / source_row_id của file nhãn, không có thì số dòng
+SENTENCES_COLUMN = "Tokenize_content_sentences"  # list câu, mỗi câu là list từ (từ ghép nối bằng _)
 TEXT_COLUMN = "text"
 LABEL_COLUMN = "sentiment"
+PREDICTION_ID_COLUMNS = [GT_KEY_COLUMN, KEY_COLUMN, "title", "ground_truth_label"]
 
 # Same ordering as Traditional_ML/model/common.py so label ids line up
 # across methods when results are compared side by side later.
@@ -62,10 +71,10 @@ LABEL_ALIASES = {
     "pos": "positive",
     "positive": "positive",
 }
-
 RANDOM_SEED = 42
 MAX_LENGTH = 256
 VAL_SIZE = 0.2
+HOLDOUT_FRACTION = 0.3  # chia Tune / Holdout 70 / 30 theo nhãn
 
 
 def normalize_label(value: object) -> str | None:
@@ -74,103 +83,219 @@ def normalize_label(value: object) -> str | None:
     return LABEL_ALIASES.get(str(value).strip().casefold())
 
 
-def load_ground_truth(path: Path = GROUND_TRUTH_PATH) -> pd.DataFrame:
-    """Load the manually labeled ground truth and attach the VNCoreNLP word
-    segmentation of each article (underscore-joined compounds, e.g. "cong_ty"
-    not "cong ty" - the format PhoBERT's BPE expects).
+# ---------------------------------------------------------------- tách từ
 
-    Instead of re-tokenizing ``content`` here, the rows are looked up in
-    ``equity_news_tokenized_vncorenlp.parquet`` by ``source_row_id`` (the same
-    positional join ``Traditional_ML/prepare_ground_truth.py`` uses). Keeps the
-    segmentation identical to E1 pretraining and to the other method branches.
-    """
-    if not path.exists():
-        raise FileNotFoundError(f"Ground truth file not found: {path}")
-    if not VNCORENLP_TOKENIZED_PATH.exists():
+
+def segment_text(text: str) -> list[list[str]]:
+    """1 văn bản -> list câu, mỗi câu là list từ. Cùng cách tách với inference/score_equity_news.py::prepare_article
+    (underthesea sent_tokenize rồi word_tokenize(format="text")), để lúc train và lúc chấm thấy cùng một kiểu chữ."""
+    from underthesea import sent_tokenize, word_tokenize
+
+    sentences = []
+    for sentence in sent_tokenize(text or ""):
+        tokens = [token for token in word_tokenize(sentence, format="text").split() if token.strip()]
+        if tokens:
+            sentences.append(tokens)
+    return sentences
+
+
+def segment_texts(texts: list[str], workers: int = 1) -> list[list[list[str]]]:
+    """segment_text cho nhiều văn bản; workers > 1 thì chạy song song nhiều tiến trình."""
+    texts = list(texts)
+    if workers <= 1 or len(texts) < 100:
+        return [segment_text(text) for text in texts]
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(segment_text, texts, chunksize=16))
+
+
+def underthesea_version() -> str:
+    return metadata.version("underthesea")
+
+
+# ---------------------------------------------------------------- kho bài
+
+
+_SCORER = None
+
+
+def scorer():
+    """inference/score_equity_news.py (nạp 1 lần theo đường dẫn): dùng lại đúng cách chọn bài equity + văn bản của
+    bước chấm (load_articles, choose_text) thay vì chép lại."""
+    global _SCORER
+    if _SCORER is None:
+        spec = importlib.util.spec_from_file_location("sentiment_scorer", SENTIMENT_DIR / "inference" / "score_equity_news.py")
+        _SCORER = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_SCORER)
+    return _SCORER
+
+
+def clean_files() -> list[Path]:
+    return [CLEAN_DIR / f"{site}_clean.parquet" for site in CLEAN_SITES]
+
+
+def title_key(title: object) -> str:
+    """Tiêu đề để so khớp: chuẩn Unicode NFC, gộp khoảng trắng, chữ thường."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(title))).strip().casefold()
+
+
+def read_store(columns: list[str], links: set[str] | None = None) -> pd.DataFrame:
+    """Các cột của 4 file sạch (lọc theo links nếu có), 1 dòng mỗi link."""
+    frames = []
+    for path in clean_files():
+        frame = pd.read_parquet(path, columns=columns)
+        frames.append(frame[frame["link"].isin(links)] if links is not None else frame)
+    return pd.concat(frames, ignore_index=True).drop_duplicates("link").reset_index(drop=True)
+
+
+# ---------------------------------------------------------------- nhãn tay
+
+
+def _require_ground_truth(path: Path) -> None:
+    if not Path(path).exists():
         raise FileNotFoundError(
-            f"VNCoreNLP tokenized corpus not found: {VNCORENLP_TOKENIZED_PATH}"
+            f"Chưa có file nhãn {path}: đặt file nhãn tay (cột sentiment, title; có link hoặc domain_norm càng tốt) "
+            "vào đó rồi chạy lại."
         )
 
-    df = pd.read_csv(path, encoding="utf-8-sig")
-    required_columns = {SOURCE_ROW_ID_COLUMN, LABEL_COLUMN, "title"}
-    missing_columns = required_columns.difference(df.columns)
-    if missing_columns:
-        raise ValueError(f"Ground truth file is missing columns: {sorted(missing_columns)}")
-    if df[SOURCE_ROW_ID_COLUMN].isna().any():
-        raise ValueError("Ground truth file has null source_row_id values.")
 
-    out = df.copy()
-    out[SOURCE_ROW_ID_COLUMN] = out[SOURCE_ROW_ID_COLUMN].astype(int)
-    out["ground_truth_label"] = out[LABEL_COLUMN].apply(normalize_label)
-    out = out.loc[out["ground_truth_label"].isin(VALID_LABELS)].reset_index(drop=True)
+def _read_ground_truth(path: Path) -> pd.DataFrame:
+    """File nhãn -> các dòng có nhãn hợp lệ, thêm ground_truth_label và gt_key."""
+    _require_ground_truth(path)
+    raw = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    missing = {LABEL_COLUMN, "title"}.difference(raw.columns)
+    if missing:
+        raise ValueError(f"File nhãn {path} thiếu cột {sorted(missing)}")
+    out = raw.assign(ground_truth_label=raw[LABEL_COLUMN].map(normalize_label))
+    n_bad = int(out["ground_truth_label"].isna().sum())
+    out = out[out["ground_truth_label"].isin(VALID_LABELS)].reset_index(drop=True)
     if out.empty:
-        raise ValueError("No valid labels found in ground truth file.")
-
-    corpus = pd.read_parquet(
-        VNCORENLP_TOKENIZED_PATH, columns=["title", TOKENIZED_COLUMN, SENTENCES_COLUMN]
-    )
-    row_ids = out[SOURCE_ROW_ID_COLUMN].to_numpy()
-    if ((row_ids < 0) | (row_ids >= len(corpus))).any():
-        raise ValueError(
-            f"source_row_id values fall outside the VNCoreNLP corpus (0..{len(corpus) - 1})."
-        )
-    corpus_rows = corpus.iloc[row_ids].reset_index(drop=True)
-
-    # The join is positional; make sure we pulled the article the annotator saw.
-    title_mismatch = (
-        out["title"].astype(str).to_numpy() != corpus_rows["title"].astype(str).to_numpy()
-    )
-    if title_mismatch.any():
-        raise ValueError(
-            "source_row_id no longer lines up with the VNCoreNLP corpus for "
-            f"{int(title_mismatch.sum())} row(s)."
-        )
-
-    out[TEXT_COLUMN] = [
-        " ".join(str(token) for token in tokens if str(token).strip())
-        for tokens in corpus_rows[TOKENIZED_COLUMN]
-    ]
-    # Kept alongside the flat TEXT_COLUMN so training/scoring code can chunk a
-    # long article into <=MAX_LENGTH-token windows (chunk_sentences_into_windows)
-    # instead of truncating it - see pretrain/domain_adaptive_pretrain.py for
-    # the same column used to pack MLM blocks.
-    out[SENTENCES_COLUMN] = list(corpus_rows[SENTENCES_COLUMN])
-    out = out.loc[out[TEXT_COLUMN].str.len().gt(0)].reset_index(drop=True)
-    if out.empty:
-        raise ValueError("No non-empty article text left after joining VNCoreNLP tokens.")
-
+        raise ValueError(f"File nhãn {path} không có dòng nào nhãn negative / neutral / positive")
+    keys = None
+    for column in ("id", "source_row_id"):
+        if column in out.columns and out[column].ne("").all() and out[column].is_unique:
+            keys = out[column].astype(str)
+            break
+    out[GT_KEY_COLUMN] = keys if keys is not None else [f"row{i}" for i in range(len(out))]
+    if n_bad:
+        print(f"(file nhãn: bỏ {n_bad} dòng nhãn trống / lạ)")
     return out
 
 
-def load_ground_truth_tune_holdout() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Split load_ground_truth()'s rows into Traditional_ML's exact Tune/Holdout
-    partition (by source_row_id). Raises if the split files are missing or no
-    longer add up to the full ground truth (e.g. GT_final.csv changed since the
-    split was built - re-run Build_sentiment_label/Common/tune_holdout.py first).
-    """
-    if not TUNE_SPLIT_PATH.exists() or not HOLDOUT_SPLIT_PATH.exists():
-        raise FileNotFoundError(
-            "Tune/holdout split not found under "
-            f"{TUNE_HOLDOUT_DIR} - run Build_sentiment_label/Common/tune_holdout.py"
-        )
+def match_ground_truth(gt: pd.DataFrame) -> pd.Series:
+    """Link trong kho của từng dòng nhãn ("" nếu không thấy): theo cột link nếu file nhãn có, còn lại theo
+    (domain_norm, tiêu đề) nếu có cột domain_norm, không thì chỉ theo tiêu đề (trùng tiêu đề: lấy bài đầu tiên)."""
+    store = read_store(["link", "domain_norm", "title"])
+    link = pd.Series("", index=gt.index, dtype=object)
+    if "link" in gt.columns:
+        known = gt["link"].isin(set(store["link"]))
+        link[known] = gt.loc[known, "link"]
+    todo = link.eq("")
+    if todo.any():
+        store["tkey"] = store["title"].map(title_key)
+        on = ["domain_norm", "tkey"] if "domain_norm" in gt.columns else ["tkey"]
+        lookup = store.drop_duplicates(on)[[*on, "link"]].rename(columns={"link": "store_link"})
+        left = gt.loc[todo, [c for c in on if c != "tkey"]].assign(tkey=gt.loc[todo, "title"].map(title_key))
+        found = left.merge(lookup, on=on, how="left")["store_link"].fillna("").to_numpy()
+        link[todo] = found
+    return link
 
-    full = load_ground_truth()
-    tune_ids = set(pd.read_csv(TUNE_SPLIT_PATH, encoding="utf-8-sig")[SOURCE_ROW_ID_COLUMN])
-    holdout_ids = set(
-        pd.read_csv(HOLDOUT_SPLIT_PATH, encoding="utf-8-sig")[SOURCE_ROW_ID_COLUMN]
-    )
+
+def _ground_truth_cache_path(path: Path) -> Path:
+    """Tên file đệm theo nội dung file nhãn + bản underthesea + kích thước / giờ sửa của 4 file sạch."""
+    digest = hashlib.sha1(Path(path).read_bytes())
+    digest.update(underthesea_version().encode())
+    for clean in clean_files():
+        stat = clean.stat()
+        digest.update(f"{clean.name}:{stat.st_size}:{int(stat.st_mtime)}".encode())
+    return TRAIN_DIR / f"ground_truth_segmented_{digest.hexdigest()[:12]}.parquet"
+
+
+def load_ground_truth(path: Path = GROUND_TRUTH_PATH, workers: int = 4) -> pd.DataFrame:
+    """Nhãn tay + văn bản đã tách từ (TEXT_COLUMN phẳng, SENTENCES_COLUMN theo câu) cho mỗi dòng nhãn.
+
+    Văn bản: bài nối được vào kho thì lấy từ kho (cùng cách chọn với bước chấm), không thì lấy title / description /
+    content trong file nhãn. Phần tách từ được lưu đệm trong TRAIN_DIR (tách lại khi file nhãn hoặc kho đổi).
+    """
+    gt = _read_ground_truth(path)
+    gt[KEY_COLUMN] = match_ground_truth(gt)
+    matched = gt[KEY_COLUMN].ne("")
+
+    cache = _ground_truth_cache_path(path)
+    if cache.exists():
+        segmented = pd.read_parquet(cache)
+    else:
+        store = read_store(["link", "title", "description", "content"], set(gt.loc[matched, KEY_COLUMN]))
+        from_store = gt.loc[matched, [GT_KEY_COLUMN, KEY_COLUMN]].merge(store, on=KEY_COLUMN, how="left")
+        own = gt.loc[~matched, [GT_KEY_COLUMN]].copy()
+        for column in ("title", "description", "content"):
+            own[column] = gt.loc[~matched, column] if column in gt.columns else ""
+        texts = pd.concat([from_store.drop(columns=KEY_COLUMN), own], ignore_index=True)
+        scorer().choose_text(texts)
+        texts["text_source"] = np.where(texts[GT_KEY_COLUMN].isin(set(gt.loc[matched, GT_KEY_COLUMN])),
+                                        texts["text_source"], "gt_" + texts["text_source"])
+        print(f"Tách từ {len(texts):,} bài có nhãn (underthesea {underthesea_version()}) ...", flush=True)
+        texts[SENTENCES_COLUMN] = segment_texts(texts["text"].tolist(), workers)
+        segmented = texts[[GT_KEY_COLUMN, "text_source", SENTENCES_COLUMN]]
+        TRAIN_DIR.mkdir(parents=True, exist_ok=True)
+        segmented.to_parquet(cache, index=False)
+
+    out = gt.merge(segmented, on=GT_KEY_COLUMN, how="left", validate="one_to_one")
+    out[SENTENCES_COLUMN] = [list(map(list, s)) if s is not None else [] for s in out[SENTENCES_COLUMN]]
+    out[TEXT_COLUMN] = [" ".join(" ".join(sentence) for sentence in s) for s in out[SENTENCES_COLUMN]]
+    empty = out[TEXT_COLUMN].str.len().eq(0)
+    out = out[~empty].reset_index(drop=True)
+    counts = out["ground_truth_label"].value_counts().reindex(VALID_LABELS, fill_value=0).to_dict()
+    print(f"Nhãn: {len(out):,} bài {counts} | nối vào kho {int(out[KEY_COLUMN].ne('').sum()):,}, "
+          f"văn bản trong file nhãn {int(out[KEY_COLUMN].eq('').sum()):,}"
+          + (f", bỏ {int(empty.sum())} bài không có chữ" if empty.any() else ""))
+    return out
+
+
+def ground_truth_links(path: Path = GROUND_TRUTH_PATH) -> set[str]:
+    """Link trong kho của các bài có nhãn (để loại khỏi dữ liệu E1 / mẫu chưa nhãn của distillation). Chưa có file
+    nhãn thì trả tập rỗng và báo."""
+    if not Path(path).exists():
+        print(f"(chưa có file nhãn {path}: không loại được bài có nhãn)")
+        return set()
+    gt = _read_ground_truth(path)
+    links = match_ground_truth(gt)
+    return set(links[links.ne("")])
+
+
+def load_ground_truth_tune_holdout(path: Path = GROUND_TRUTH_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Chia load_ground_truth() thành Tune / Holdout cố định (theo gt_key, lưu ở TUNE_HOLDOUT_DIR). Chưa có file chia
+    thì tạo: 70 / 30 phân tầng theo nhãn, seed RANDOM_SEED. File nhãn đổi mà file chia cũ không khớp thì báo lỗi."""
+    full = load_ground_truth(path)
+    if not TUNE_SPLIT_PATH.exists() or not HOLDOUT_SPLIT_PATH.exists():
+        from sklearn.model_selection import train_test_split
+
+        tune_keys, holdout_keys = train_test_split(
+            full[GT_KEY_COLUMN], test_size=HOLDOUT_FRACTION, stratify=full["ground_truth_label"],
+            random_state=RANDOM_SEED,
+        )
+        TUNE_HOLDOUT_DIR.mkdir(parents=True, exist_ok=True)
+        columns = [GT_KEY_COLUMN, KEY_COLUMN, "ground_truth_label"]
+        full.loc[full[GT_KEY_COLUMN].isin(set(tune_keys)), columns].to_csv(TUNE_SPLIT_PATH, index=False, encoding="utf-8-sig")
+        full.loc[full[GT_KEY_COLUMN].isin(set(holdout_keys)), columns].to_csv(HOLDOUT_SPLIT_PATH, index=False, encoding="utf-8-sig")
+        print(f"Tạo chia Tune / Holdout mới ({len(tune_keys)} / {len(holdout_keys)}) ở {TUNE_HOLDOUT_DIR}: giữ cố định "
+              "cho các lần sau")
+
+    def keys(split: Path) -> set[str]:
+        return set(pd.read_csv(split, encoding="utf-8-sig", dtype=str, keep_default_na=False)[GT_KEY_COLUMN])
+
+    tune_ids, holdout_ids = keys(TUNE_SPLIT_PATH), keys(HOLDOUT_SPLIT_PATH)
     overlap = tune_ids & holdout_ids
     if overlap:
-        raise ValueError(f"Tune/Holdout source_row_id overlap: {sorted(overlap)[:5]}")
-
-    tune_df = full.loc[full[SOURCE_ROW_ID_COLUMN].isin(tune_ids)].reset_index(drop=True)
-    holdout_df = full.loc[full[SOURCE_ROW_ID_COLUMN].isin(holdout_ids)].reset_index(drop=True)
-    unmatched = len(full) - len(tune_df) - len(holdout_df)
-    if unmatched:
+        raise ValueError(f"Tune và Holdout trùng gt_key: {sorted(overlap)[:5]}")
+    tune_df = full[full[GT_KEY_COLUMN].isin(tune_ids)].reset_index(drop=True)
+    holdout_df = full[full[GT_KEY_COLUMN].isin(holdout_ids)].reset_index(drop=True)
+    outside = len(full) - len(tune_df) - len(holdout_df)
+    if outside:
         raise ValueError(
-            f"{unmatched} ground-truth row(s) fall outside both Tune and Holdout - "
-            "the split is stale relative to GT_final.csv; re-run "
-            "Build_sentiment_label/Common/tune_holdout.py first."
+            f"{outside} dòng nhãn không thuộc Tune lẫn Holdout: file nhãn đã đổi từ lúc chia. Chuyển 2 file trong "
+            f"{TUNE_HOLDOUT_DIR} vào Thùng rác để chia lại (Holdout mới thì kết quả cũ không so được nữa)."
         )
     return tune_df, holdout_df
 

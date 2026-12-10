@@ -27,11 +27,12 @@ Firm_extractor/           gắn mã công ty vào bài, lọc equity news
   call_firm_extractor.py  luật tìm mã CK / tên công ty / thương hiệu trong 1 bài
   extract_firm.ipynb      chạy cho 4 file sạch: gắn mã (firm_symbols.csv) rồi lọc equity news
                           (equity_news_articles.csv)
-sentiment_label_method/   PhoBERT
+sentiment_label_model/    PhoBERT (train dùng kho trên Mac: 4 file sạch + equity_news_articles.csv)
+  prepare/                bước 0 - dựng kho chữ đã tách từ (underthesea) cho train
   pretrain/               E1 - domain-adaptive pretraining
-  model/                  E2 (frozen probe), E3 (fine-tune), common.py
+  model/                  E3 (fine-tune), common.py
   improve/                repeated CV Tune/Holdout, phương sai theo seed
-  inference/              chấm sentiment cả corpus
+  inference/              chấm sentiment các bài equity (score_equity_news.py)
 data_news/                dữ liệu (không đưa lên git, trừ 3 bảng tra cứu nhỏ)
 docs/                     tài liệu kế hoạch
 ```
@@ -57,9 +58,10 @@ thức, tên cũ trước khi đổi tên tìm từ kho tin, tên thương hiệ
 | `Crawler/data/<trang>_news.parquet` | bộ dữ liệu thô của từng trang (crawler ghi) |
 | `data_news/clean/<trang>_clean.parquet` | bộ đã làm sạch của từng trang, mỗi trang 1 bộ luật (`EDA_clean/clean_content.ipynb`) |
 | `data_news/GT.csv`, `data_news/Đức_GT.csv` | nhãn tay của 2 người gán |
-| `data_news/data_tokenized/equity_news_tokenized_vncorenlp.parquet` | đầu vào PhoBERT |
-| `sentiment_label_method/Traditional_ML/Common/tune_holdout/*.csv` | chia Tune/Holdout cho `improve/` |
-| `sentiment_label_method/Model_Output/` | checkpoint PhoBERT (base, E1, E3) |
+| `data_news/GT_final.csv` | nhãn tay dùng để train E3 (cột sentiment, title; có link càng tốt) |
+| `data_news/sentiment/train/equity_corpus_tokenized.parquet` | kho chữ đã tách từ cho E1 / E4 (`prepare/build_train_corpus.py`) |
+| `data_news/sentiment/train/tune_holdout/*.csv` | chia Tune/Holdout cho `improve/` (tạo lần đầu, giữ cố định) |
+| `sentiment_label_model/Model_Output/` | checkpoint PhoBERT (E1, model đang chạy, model ứng viên) |
 
 ## Chạy
 
@@ -98,8 +100,8 @@ python Crawler/crawl_dantri.py --delay 6 --workers 1
 # hoặc ô bootstrap cuối notebook.
 
 # PhoBERT
-python sentiment_label_method/pretrain/domain_adaptive_pretrain.py   # E1
-python sentiment_label_method/model/frozen_feature_probe.py          # E2
-python sentiment_label_method/model/finetune_phobert.py              # E3
-python sentiment_label_method/inference/score_corpus_phobert.py      # chấm cả corpus
+python sentiment_label_model/prepare/build_train_corpus.py          # bước 0: kho chữ cho train
+python sentiment_label_model/pretrain/domain_adaptive_pretrain.py   # E1
+python sentiment_label_model/model/finetune_phobert.py              # E3 -> Model_Output/phobert_finetuned_candidate
+python sentiment_label_model/inference/score_equity_news.py         # chấm các bài equity (model đang chạy)
 ```

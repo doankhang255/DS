@@ -79,8 +79,9 @@ KNOWN_MARGIN_DAYS = 4    # link đã có: từ ngày mới nhất của mỗi m�
 SKIP_ALL_KNOWN = ("baodautu",)
 # Thêm vào lệnh crawler khi chạy trên mạng (sau steps.CRAWL_ARGS). stockbiz dựng bài mới chậm (2-25 s, có bài không
 # bao giờ trả lời, cả từ Mac). Chạy thử 08/12: 4 luồng cách 0,5 s thì 4 bài đang tải cùng timeout (nhiều khả năng quá
-# tải); 1 luồng thì mỗi bài hỏng chặn cả lượt ~2,5 phút. 2 luồng cách 1 s: bài hỏng chỉ giữ 1 luồng.
-ONLINE_CRAWL_ARGS = {"stockbiz": ["--workers", "2", "--delay", "1"]}
+# tải); 1 luồng thì mỗi bài hỏng chặn cả lượt ~2,5 phút. 2 luồng cách 1 s: bài hỏng chỉ giữ 1 luồng. Mỗi bài thử 2 lần
+# (bài bỏ qua được thử lại lần sau: crawler lùi 3 ngày); 8 bài liền nhau không tải được thì bỏ mục, sang mục sau.
+ONLINE_CRAWL_ARGS = {"stockbiz": ["--workers", "2", "--delay", "1", "--retries", "2", "--max-failed-links", "8"]}
 HEARTBEAT_S = 30
 STALE_MINUTES = 5
 LOG_TAIL = 40
@@ -474,11 +475,13 @@ def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
                 fresh.to_parquet(new_dir / f"{site}_news.parquet", index=False)
             new[site] = len(fresh)
             run.log(f"{site}: +{new[site]} bài mới, mã thoát {proc.returncode}")
-            # Crawler gặp NetworkDown thì in "[dung] ..." rồi vẫn thoát 0: báo lên web, phần sau của trang chưa crawl
+            # Crawler gặp NetworkDown thì in "[dung] ..." (bỏ mục: "[bo muc] ...") rồi vẫn thoát 0: báo lên web
             log_text = (run.dir / f"crawl_{site}.log").read_text(encoding="utf-8", errors="replace")
-            stop = next((line for line in log_text.splitlines() if line.startswith("[dung]")), None)
-            if stop and proc.returncode == 0:
-                run.warn(f"{site}: crawler dừng giữa chừng ({stop[7:120]}); bài đã tải vẫn được dùng")
+            for line in log_text.splitlines():
+                if line.startswith("[dung]") and proc.returncode == 0:
+                    run.warn(f"{site}: crawler dừng giữa chừng ({line[7:120]}); bài đã tải vẫn được dùng")
+                elif line.startswith("[bo muc]"):
+                    run.warn(f"{site}: bỏ dở 1 mục ({line[9:120]}); bài chưa tải sẽ thử lại lần sau")
             if proc.returncode != 0:
                 failed.append(site)
                 run.log(f"--- cuối crawl_{site}.log ---\n{steps.tail(run.dir / f'crawl_{site}.log')}")

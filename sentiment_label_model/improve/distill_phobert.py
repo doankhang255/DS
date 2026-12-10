@@ -1,12 +1,13 @@
-"""E4 - Distillation (mentor plan muc 4): tan dung 126k bai chua nhan bang
+"""E4 - Distillation (mentor plan muc 4): tan dung bai chua nhan cua kho tren Mac bang
 cach train mot model "tro" tren CA nhan that (Tune, target = vector one-hot)
-LAN xac suat mem cua model "thay" hien tai (E3, da cham san toan bo corpus o
-inference/data/article_scores_phobert.parquet) tren mot mau bai CHUA NHAN -
-thay vi chi hoc tu nhan da gan tay.
+LAN xac suat mem cua model "thay" hien tai (E3, da cham san toan bo kho o
+data_news/sentiment/article_scores_E3.parquet - score_equity_news.py) tren mot mau bai
+CHUA NHAN (lay tu kho chu data_news/sentiment/train/equity_corpus_tokenized.parquet,
+noi voi diem thay theo link) - thay vi chi hoc tu nhan da gan tay.
 
 Loss = cross-entropy voi target MEM cho ca 2 loai vi du (target la one-hot
 cho bai that, la xac suat cua thay cho bai chua nhan) - dung cong thuc, khong
-can forward pass lai thay (da co san trong article_scores_phobert.parquet).
+can forward pass lai thay (da co san trong article_scores_E3.parquet).
 
 De chac chan ket qua khong phai may man theo 1 split, script chay 5-fold CV
 tren Tune (moi
@@ -14,11 +15,10 @@ fold: train = fold-train that (soft one-hot) + CUNG 1 mau unlabeled co dinh,
 val = fold-val that, danh gia hard-label nhu thuong) truoc khi fit cuoi +
 check Holdout 1 lan - dung cau truc voi improve/repeated_cv_tune_holdout.py.
 
-Chay (dung venv GPU cua repo)::
+Chay (tu goc repo; can accelerate cho Trainer; CUDA, Apple MPS hoac CPU; can file nhan
+data_news/GT_final.csv va kho chu cua prepare/build_train_corpus.py)::
 
-    .../Model_Output/.venv-gpu/Scripts/python.exe \
-        News/Build_sentiment_label/Transfer_Learning/improve/distill_phobert.py \
-        --n-unlabeled 5000
+    .venv/bin/python sentiment_label_model/improve/distill_phobert.py --n-unlabeled 5000
 """
 
 from __future__ import annotations
@@ -37,12 +37,18 @@ from datasets import Dataset
 from sklearn.model_selection import StratifiedKFold
 from transformers import AutoTokenizer, DataCollatorWithPadding, Trainer, TrainingArguments
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from News.Build_sentiment_label.Transfer_Learning.model.common import (  # noqa: E402
+from sentiment_label_model.model.common import (  # noqa: E402
     BASE_MODEL_PATH,
+    CORPUS_PATH,
+    KEY_COLUMN,
+    MODEL_OUTPUT_DIR,
+    PREDICTION_ID_COLUMNS,
+    PRODUCTION_MODEL_DIR,
+    TEACHER_SCORES_PATH,
     MAX_LENGTH,
     RANDOM_SEED,
     SENTENCES_COLUMN,
@@ -53,31 +59,20 @@ from News.Build_sentiment_label.Transfer_Learning.model.common import (  # noqa:
     compute_metrics_table,
     confusion_matrix,
     encode_labels,
+    ground_truth_links,
     load_ground_truth,
     load_ground_truth_tune_holdout,
     pool_chunks_by_weight,
 )
-from News.Build_sentiment_label.Transfer_Learning.model.finetune_phobert import (  # noqa: E402
+from sentiment_label_model.model.finetune_phobert import (  # noqa: E402
     OUTPUT_DIR as FINETUNE_OUTPUT_DIR,
     build_classifier,
     make_training_args,
 )
-from News.Build_sentiment_label.Transfer_Learning.pretrain.domain_adaptive_pretrain import (  # noqa: E402
-    load_ground_truth_row_ids,
-)
 
-TOKENIZED_CORPUS_PATH = (
-    PROJECT_ROOT / "data_news" / "data_tokenized" / "equity_news_tokenized_vncorenlp.parquet"
-)
-TEACHER_SCORES_PATH = (
-    PROJECT_ROOT
-    / "News"
-    / "Build_sentiment_label"
-    / "Transfer_Learning"
-    / "inference"
-    / "data"
-    / "article_scores_phobert.parquet"
-)
+# --save-production ghi vao day (khong de len model dang chay, khong de len ban E3 cua finetune_phobert.py)
+DISTILL_OUTPUT_DIR = MODEL_OUTPUT_DIR / "phobert_distill_candidate"
+PROB_COLUMNS = ["prob_negative", "prob_neutral", "prob_positive"]
 IMPROVE_DIR = Path(__file__).resolve().parent
 DATA_DIR = IMPROVE_DIR / "data"
 
@@ -100,8 +95,8 @@ def parse_args() -> argparse.Namespace:
         "--save-production",
         action="store_true",
         help="Sau khi check Holdout, fit them 1 lan tren TOAN BO ground truth (Tune+Holdout) "
-        "+ unlabeled roi luu vao Model_Output/phobert_finetuned_ground_truth - de "
-        "score_corpus_phobert.py dung ban distillation nay thay E3 thuan-supervised.",
+        "+ unlabeled roi luu vao Model_Output/phobert_distill_candidate (KHONG de len model dang chay; "
+        "kiem tra xong moi thay bang tay, kem model_version moi).",
     )
     parser.add_argument(
         "--output-subdir",
@@ -111,70 +106,70 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--score-csv",
         default="",
-        help="CSV co cot source_row_id (vd data_news/Holdout_.csv): cham them cac bai nay bang model Tune-only vua fit "
+        help="CSV co cot link (bai trong kho chu): cham them cac bai nay bang model Tune-only vua fit "
         "(khong phai model production) va luu distill_extra_predictions.csv.",
     )
     parser.add_argument(
         "--exclude-csv",
         nargs="*",
         default=[],
-        help="CSV co cot source_row_id (vd data_news/Holdout_.csv): loai them cac bai nay khoi mau unlabeled "
+        help="CSV co cot link: loai them cac bai nay khoi mau unlabeled "
         "(ngoai cac bai GT) - de bai kiem tra khong bao gio nam trong du lieu distillation.",
     )
     parser.add_argument(
         "--save-model-dir",
         default="",
         help="Luu model Tune-only vua fit vao thu muc nay (vd Model_Output/phobert_distill_tune_only) de cham lai khong can train lai. "
-        "Khong dung chung voi thu muc production phobert_finetuned_ground_truth.",
+        "Khong dung chung voi thu muc model dang chay phobert_finetuned_ground_truth.",
     )
     return parser.parse_args()
 
 
+def corpus_sentences(links: set[str]) -> pd.DataFrame:
+    """[link, SENTENCES_COLUMN] cua cac bai trong kho chu (prepare/build_train_corpus.py)."""
+    if not CORPUS_PATH.exists():
+        raise FileNotFoundError(f"Chua co kho chu {CORPUS_PATH}: chay prepare/build_train_corpus.py truoc")
+    corpus = pd.read_parquet(CORPUS_PATH, columns=[KEY_COLUMN, SENTENCES_COLUMN])
+    return corpus[corpus[KEY_COLUMN].isin(links)].reset_index(drop=True)
+
+
 def score_extra_articles(model, tokenizer, csv_path: str, batch_size: int) -> pd.DataFrame:
-    """Cham cac bai trong csv_path (khoa = source_row_id, tra cau da tach tu trong
-    equity_news_tokenized_vncorenlp.parquet theo vi tri dong, nhu sample_unlabeled_documents)
+    """Cham cac bai trong csv_path (khoa = link, cau da tach tu lay trong kho chu)
     bang model da fit. Tra ve DataFrame co predicted_label + prob_*."""
-    extra = pd.read_csv(csv_path)
-    row_ids = extra["source_row_id"].astype(int).to_numpy()
-    sentences_col = pd.read_parquet(TOKENIZED_CORPUS_PATH, columns=[SENTENCES_COLUMN])[SENTENCES_COLUMN].to_numpy()
-    if row_ids.max() >= len(sentences_col):
-        raise ValueError(f"source_row_id {row_ids.max()} vuot kich thuoc corpus {len(sentences_col)}")
-    frame = pd.DataFrame({SENTENCES_COLUMN: sentences_col[row_ids], "label": 0})
+    extra = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
+    found = corpus_sentences(set(extra[KEY_COLUMN]))
+    missing = len(extra) - int(extra[KEY_COLUMN].isin(set(found[KEY_COLUMN])).sum())
+    if missing:
+        print(f"  {missing} bai trong {csv_path} khong co trong kho chu: bo qua")
+    extra = extra.merge(found, on=KEY_COLUMN, how="inner")
+    frame = pd.DataFrame({SENTENCES_COLUMN: extra[SENTENCES_COLUMN], "label": 0})
     chunk_frame = build_eval_chunk_frame(frame, tokenizer)
     dataset = make_text_only_dataset(chunk_frame, tokenizer)
     probabilities = predict_pooled_probabilities_plain(model, tokenizer, chunk_frame, dataset, len(frame), batch_size)
-    out = extra[[c for c in ("source_row_id", "title", "sentiment") if c in extra.columns]].copy()
+    out = extra[[c for c in (KEY_COLUMN, "title", "sentiment") if c in extra.columns]].copy()
     out["predicted_label"] = [VALID_LABELS[i] for i in probabilities.argmax(axis=1)]
     for label_id, label in enumerate(VALID_LABELS):
         out[f"prob_{label}"] = probabilities[:, label_id]
     return out
 
 
-def sample_unlabeled_documents(n_unlabeled: int, excluded_row_ids: set[int]) -> pd.DataFrame:
-    """Lay ngau nhien n_unlabeled bai tu corpus 126k (loai het source_row_id
-    da co trong ground truth), tra ve DataFrame [SENTENCES_COLUMN, soft_label]
+def sample_unlabeled_documents(n_unlabeled: int, excluded_links: set[str]) -> pd.DataFrame:
+    """Lay ngau nhien n_unlabeled bai vua co trong kho chu vua co diem thay (loai het
+    link cua bai co nhan va excluded_links), tra ve DataFrame [link, SENTENCES_COLUMN, soft_label]
     voi soft_label = [prob_negative, prob_neutral, prob_positive] cua thay E3
     (da cham san, khong forward pass lai)."""
-    teacher_scores = pd.read_parquet(
-        TEACHER_SCORES_PATH, columns=["prob_negative", "prob_neutral", "prob_positive"]
-    )
-    n_corpus = len(teacher_scores)
-    all_row_ids = np.arange(n_corpus)
-    candidate_row_ids = np.setdiff1d(all_row_ids, np.array(sorted(excluded_row_ids), dtype=np.int64))
+    teacher_scores = pd.read_parquet(TEACHER_SCORES_PATH, columns=[KEY_COLUMN, *PROB_COLUMNS])
+    candidates = teacher_scores[~teacher_scores[KEY_COLUMN].isin(excluded_links)]
+    if not CORPUS_PATH.exists():
+        raise FileNotFoundError(f"Chua co kho chu {CORPUS_PATH}: chay prepare/build_train_corpus.py truoc")
+    corpus_links = set(pd.read_parquet(CORPUS_PATH, columns=[KEY_COLUMN])[KEY_COLUMN])
+    candidates = candidates[candidates[KEY_COLUMN].isin(corpus_links)].sort_values(KEY_COLUMN).reset_index(drop=True)
 
     rng = np.random.default_rng(RANDOM_SEED)
-    sampled_row_ids = rng.choice(candidate_row_ids, size=min(n_unlabeled, len(candidate_row_ids)), replace=False)
-    sampled_row_ids.sort()
-
-    sentences_col = pd.read_parquet(TOKENIZED_CORPUS_PATH, columns=[SENTENCES_COLUMN])
-    out = pd.DataFrame(
-        {
-            "source_row_id": sampled_row_ids,
-            SENTENCES_COLUMN: sentences_col[SENTENCES_COLUMN].to_numpy()[sampled_row_ids],
-        }
-    )
-    soft = teacher_scores.iloc[sampled_row_ids].reset_index(drop=True)
-    out["soft_label"] = soft[["prob_negative", "prob_neutral", "prob_positive"]].to_numpy().tolist()
+    picked = rng.choice(len(candidates), size=min(n_unlabeled, len(candidates)), replace=False)
+    sampled = candidates.iloc[np.sort(picked)].reset_index(drop=True)
+    out = sampled[[KEY_COLUMN]].merge(corpus_sentences(set(sampled[KEY_COLUMN])), on=KEY_COLUMN, how="left")
+    out["soft_label"] = sampled[PROB_COLUMNS].to_numpy().tolist()
     return out
 
 
@@ -344,7 +339,8 @@ def main() -> None:
     use_bf16 = on_cuda and not args.no_amp and not args.fp16 and torch.cuda.is_bf16_supported()
     use_fp16 = on_cuda and not args.no_amp and not use_bf16
     print("Base model :", BASE_MODEL_PATH)
-    print("Device     :", torch.cuda.get_device_name(0) if on_cuda else "cpu")
+    print("Device     :", torch.cuda.get_device_name(0) if on_cuda
+          else "mps" if torch.backends.mps.is_available() else "cpu")
 
     tune_df, holdout_df = load_ground_truth_tune_holdout()
     tune_df = tune_df.assign(label=encode_labels(tune_df["ground_truth_label"])).reset_index(drop=True)
@@ -352,19 +348,18 @@ def main() -> None:
     y_holdout = np.asarray(holdout_df["label"], dtype=int)
     print(f"Tune: {len(tune_df)} rows | Holdout: {len(holdout_df)} rows")
 
-    ground_truth_row_ids = load_ground_truth_row_ids()
-    excluded_row_ids = set(ground_truth_row_ids)
+    excluded_links = ground_truth_links()
     for csv_path in args.exclude_csv:
-        extra_ids = set(pd.read_csv(csv_path, usecols=["source_row_id"])["source_row_id"].dropna().astype(int))
-        print(f"  excluding {len(extra_ids)} more rows from {csv_path}")
-        excluded_row_ids |= extra_ids
-    print(f"Sampling {args.n_unlabeled} unlabeled documents (excluding {len(excluded_row_ids)} rows) ...")
-    unlabeled_df = sample_unlabeled_documents(args.n_unlabeled, excluded_row_ids)
-    assert not excluded_row_ids & set(unlabeled_df["source_row_id"]), "unlabeled sample overlaps excluded rows"
+        extra_links = set(pd.read_csv(csv_path, usecols=[KEY_COLUMN], dtype=str)[KEY_COLUMN].dropna())
+        print(f"  excluding {len(extra_links)} more articles from {csv_path}")
+        excluded_links |= extra_links
+    print(f"Sampling {args.n_unlabeled} unlabeled documents (excluding {len(excluded_links)} articles) ...")
+    unlabeled_df = sample_unlabeled_documents(args.n_unlabeled, excluded_links)
+    assert not excluded_links & set(unlabeled_df[KEY_COLUMN]), "unlabeled sample overlaps excluded articles"
     print(f"  sampled {len(unlabeled_df)} unlabeled documents")
     data_dir.mkdir(parents=True, exist_ok=True)
     # Saved so later test sets can exclude every article the student saw via soft labels.
-    unlabeled_df[["source_row_id"]].to_csv(data_dir / "distill_unlabeled_row_ids.csv", index=False)
+    unlabeled_df[[KEY_COLUMN]].to_csv(data_dir / "distill_unlabeled_links.csv", index=False)
 
     tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL_PATH, use_fast=False, local_files_only=True)
 
@@ -477,14 +472,14 @@ def main() -> None:
     metrics_df.to_csv(data_dir / "distill_holdout_metrics.csv", index=False, encoding="utf-8-sig")
     confusion_df.to_csv(data_dir / "distill_holdout_confusion_matrix.csv", index=False, encoding="utf-8-sig")
 
-    # Per-article predictions (id/source_row_id/title/ground_truth_label/
+    # Per-article predictions (gt_key/link/title/ground_truth_label/
     # predicted_label/prob_*/sentiment_score_ml/is_correct) - same schema as
     # improve/data/finetune_holdout_predictions.csv (E3) - so this file can
     # feed Build_sentiment_label/Common/compare_branches_holdout.py (bootstrap
     # CI + paired tests against the other branches), instead of only reporting the
     # aggregate macro-F1 with no CI / no paired comparison against the other
     # branches.
-    prediction_df = holdout_df[["id", "source_row_id", "title", "ground_truth_label"]].copy()
+    prediction_df = holdout_df[PREDICTION_ID_COLUMNS].copy()
     prediction_df["predicted_label"] = [VALID_LABELS[i] for i in holdout_pred]
     for label_id, label in enumerate(VALID_LABELS):
         prediction_df[f"prob_{label}"] = holdout_proba[:, label_id]
@@ -497,8 +492,9 @@ def main() -> None:
     # (tuy chon) fit production, de luong nay khong bao gio dung toi model production.
     if args.save_model_dir:
         save_dir = Path(args.save_model_dir)
-        if save_dir.resolve() == FINETUNE_OUTPUT_DIR.resolve():
-            raise ValueError("--save-model-dir khong duoc trung thu muc model production")
+        if save_dir.resolve() in {PRODUCTION_MODEL_DIR.resolve(), FINETUNE_OUTPUT_DIR.resolve(),
+                                  DISTILL_OUTPUT_DIR.resolve()}:
+            raise ValueError("--save-model-dir khong duoc trung thu muc model dang chay / model ung vien")
         save_dir.mkdir(parents=True, exist_ok=True)
         trained_model.save_pretrained(str(save_dir))
         tokenizer.save_pretrained(str(save_dir))
@@ -528,8 +524,8 @@ def main() -> None:
     # ------------------------------------------------------------------
     # Model production: fit lai 1 LAN NUA tren TOAN BO ground truth (Tune +
     # Holdout - khong con ly do giu rieng Holdout mot khi da co con so danh
-    # gia trung thuc o tren) + CUNG mau unlabeled, luu de score_corpus_phobert.py
-    # dung thay E3 thuan-supervised - dung quy uoc finetune_phobert.py::main
+    # gia trung thuc o tren) + CUNG mau unlabeled, luu vao DISTILL_OUTPUT_DIR
+    # (model ung vien, khong de len model dang chay) - dung quy uoc finetune_phobert.py::main
     # (CV/Holdout de UOC LUONG hieu nang, fit cuoi tren het du lieu de DEPLOY).
     # ------------------------------------------------------------------
     print(f"\nFit production tren TOAN BO {len(tune_df) + len(holdout_df)} dong (Tune+Holdout) + unlabeled ...")
@@ -557,16 +553,16 @@ def main() -> None:
     )
     print(f"Production fit: {time.perf_counter() - production_start:.1f}s")
 
-    FINETUNE_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    for stale in FINETUNE_OUTPUT_DIR.glob("checkpoint-*"):
+    DISTILL_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for stale in DISTILL_OUTPUT_DIR.glob("checkpoint-*"):
         if stale.is_dir():
             shutil.rmtree(stale, ignore_errors=True)
-    production_model.save_pretrained(str(FINETUNE_OUTPUT_DIR))
-    tokenizer.save_pretrained(str(FINETUNE_OUTPUT_DIR))
-    print(f"\nDa luu model production (distillation) vao: {FINETUNE_OUTPUT_DIR}")
+    production_model.save_pretrained(str(DISTILL_OUTPUT_DIR))
+    tokenizer.save_pretrained(str(DISTILL_OUTPUT_DIR))
+    print(f"\nDa luu model ung vien (distillation) vao: {DISTILL_OUTPUT_DIR}")
     print(
-        "Model nay thay the E3 thuan-supervised - score_corpus_phobert.py se tu dong "
-        "dung ban nay trong lan chay tiep theo (cung duong dan, khong can sua gi)."
+        "Model dang chay (phobert_finetuned_ground_truth, R2 models/E3-article) KHONG doi: "
+        "muon dung ban nay thi thay bang tay, kem model_version moi."
     )
 
 

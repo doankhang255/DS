@@ -74,9 +74,19 @@ def add_arguments(parser) -> None:
 def configure(args) -> None:
     global start_page
     start_page = max(1, args.start_page)
+    use_sections(args.categories)
+
+
+def sections() -> list[str]:
+    """Các mục đang chọn. news_common crawl từng mục với Fetcher riêng: mục quá nhiều bài hỏng thì sang mục sau
+    (08/12/2026: Doanh nghiệp dừng giữa chừng làm Kinh tế không bao giờ được crawl)."""
+    return list(selected_categories)
+
+
+def use_sections(slugs: list[str]) -> None:
     # Giữ thứ tự CATEGORIES: bài ở nhiều mục lấy mục quét trước
     selected_categories.clear()
-    selected_categories.update((slug, name) for slug, name in CATEGORIES.items() if slug in args.categories)
+    selected_categories.update((slug, name) for slug, name in CATEGORIES.items() if slug in slugs)
 
 
 def list_batches(fetcher, start: date, end: date, resume):

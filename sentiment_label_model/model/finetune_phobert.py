@@ -14,19 +14,23 @@ held-out fold; the reported metrics / confusion matrix are computed once on the
 pooled out-of-fold predictions covering every ground-truth row.
 
 After CV, one final model is trained on all rows (class weights from all rows)
-and saved to ``Model_Output/phobert_finetuned_ground_truth/`` as the single
-downstream inference artifact - the CV numbers are the honest performance
-estimate for it.
+and saved to ``Model_Output/phobert_finetuned_candidate/`` - NOT over the model
+in production (``Model_Output/phobert_finetuned_ground_truth/``, also on R2 as
+models/E3-article). Promote it by hand once its CV numbers are checked, with a
+new model_version. The CV numbers are the honest performance estimate for it.
+
+Data (Mac store, see model/common.py): labels from ``data_news/GT_final.csv``
+(add the file first), text taken from the 4 clean files and word-segmented with
+underthesea, like the scorer.
 
 GPU perf (copied from the E1 ``domain_adaptive_pretrain.py`` script): TF32
 matmul, bf16 autocast by default on CUDA (``--fp16`` forces fp16, ``--no-amp``
 disables mixed precision), 0 dataloader workers (Windows spawn/pickle overhead
 outweighs the gain here), pinned host memory on CUDA.
 
-Run (from the repo root, using the GPU venv)::
+Run (from the repo root; needs ``accelerate`` for the Trainer; CUDA, Apple MPS or CPU)::
 
-    News/Build_sentiment_label/Transfer_Learning/Model_Output/.venv-gpu/Scripts/python.exe \
-        News/Build_sentiment_label/Transfer_Learning/model/finetune_phobert.py
+    .venv/bin/python sentiment_label_model/model/finetune_phobert.py
 
 Quick smoke test (2 folds, 1 epoch, small batch)::
 
@@ -56,12 +60,13 @@ from transformers import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from News.Build_sentiment_label.Transfer_Learning.model.common import (
+from sentiment_label_model.model.common import (  # noqa: E402
     BASE_MODEL_PATH,
+    CANDIDATE_MODEL_DIR,
     DATA_DIR,
     MAX_LENGTH,
     RANDOM_SEED,
@@ -75,6 +80,7 @@ from News.Build_sentiment_label.Transfer_Learning.model.common import (
     encode_labels,
     load_ground_truth,
     pool_chunks_by_weight,
+    PREDICTION_ID_COLUMNS,
 )
 
 
@@ -83,9 +89,8 @@ from News.Build_sentiment_label.Transfer_Learning.model.common import (
 # evaluated identically. Running the full model 5x + once more on all rows is
 # cheap enough on the RTX 5060 that a single 80/20 split (the old
 # model_sentiment_v1/v2 protocol) is not worth the weaker estimate it gives.
-OUTPUT_DIR = (
-    Path(__file__).resolve().parents[1] / "Model_Output" / "phobert_finetuned_ground_truth"
-)
+# Never the production model folder (common.PRODUCTION_MODEL_DIR): see the module docstring
+OUTPUT_DIR = CANDIDATE_MODEL_DIR
 OUTPUT_METRICS_PATH = DATA_DIR / "phobert_finetuned_metrics.csv"
 OUTPUT_PREDICTIONS_PATH = DATA_DIR / "phobert_finetuned_predictions.csv"
 OUTPUT_CONFUSION_MATRIX_PATH = DATA_DIR / "phobert_finetuned_confusion_matrix.csv"
@@ -289,7 +294,8 @@ def main() -> None:
     print("Base model :", BASE_MODEL_PATH)
     print(
         "Device     :",
-        torch.cuda.get_device_name(0) if on_cuda else "cpu",
+        torch.cuda.get_device_name(0) if on_cuda
+        else "mps" if torch.backends.mps.is_available() else "cpu",
         "| precision:",
         precision,
     )
@@ -374,7 +380,7 @@ def main() -> None:
     # ------------------------------------------------------------------
     metrics_df = compute_metrics_table(y, oof_pred)
 
-    prediction_df = ground_truth_df[["id", "source_row_id", "title", "ground_truth_label"]].copy()
+    prediction_df = ground_truth_df[PREDICTION_ID_COLUMNS].copy()
     prediction_df["predicted_label"] = [VALID_LABELS[index] for index in oof_pred]
     for label_id, label in enumerate(VALID_LABELS):
         prediction_df[f"prob_{label}"] = oof_proba[:, label_id]

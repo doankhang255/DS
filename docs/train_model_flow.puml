@@ -1,0 +1,103 @@
+@startuml train_model_flow
+' Luồng train model sentiment PhoBERT, đọc từ code trong sentiment_label_model/ (đã chuyển sang kho trên Mac:
+' 4 file sạch + equity_news_articles.csv, tách từ bằng underthesea như bước chấm). E3-article đang chạy là bản
+' train cũ trên máy GPU Windows (VnCoreNLP); số perplexity ở E1 là của lần đó.
+' Vẽ: plantuml -charset UTF-8 -tpng docs/train_model_flow.puml
+!theme plain
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 13
+skinparam ArrowColor #555555
+skinparam ActivityBorderColor #555555
+skinparam PartitionBorderColor #888888
+skinparam NoteBackgroundColor #FFFBE6
+skinparam NoteBorderColor #C9B458
+skinparam NoteFontSize 12
+
+title Luồng train model sentiment PhoBERT (dữ liệu trên Mac)
+
+start
+
+partition "1. Dữ liệu  <color:#777>prepare/build_train_corpus.py, model/common.py</color>" {
+  :**Kho equity news** trên Mac: 285.081 bài is_equity
+  (4 file sạch data_news/clean + equity_news_articles.csv),
+  tách câu + tách từ bằng underthesea như bước chấm
+  <color:#777>data_news/sentiment/train/equity_corpus_tokenized.parquet</color>;
+  :**Nhãn tay** data_news/GT_final.csv (chưa có, thêm sau)
+  negative / neutral / positive
+  nối vào kho theo link, không có link thì theo trang + tiêu đề;
+  note right
+    Bài không tìm thấy trong kho: dùng chữ ngay trong file nhãn.
+    Bỏ dòng nhãn lạ và bài rỗng.
+  end note
+}
+
+partition "2. E1 – Học tiếp tiếng Việt báo tài chính (DAPT)  <color:#777>pretrain/domain_adaptive_pretrain.py</color>" {
+  :Bắt đầu từ **vinai/phobert-base-v2**;
+  :Bỏ các bài có trong GT_final khỏi kho (theo link)
+  (để lúc đánh giá, model chưa từng "đọc" bài kiểm tra);
+  :Gói nguyên câu thành khối ≤ 256 token
+  (không cắt giữa câu, không nối 2 bài),
+  giữ 5% khối để đo perplexity;
+  :Masked LM: che ngẫu nhiên 15% token rồi đoán lại
+  3 epoch, batch 32 × 2, lr 5e-5;
+  :**phobert_domain_adapted**
+  lần train cũ: perplexity 8,25 → 3,82;
+}
+
+partition "3. E3 – Fine-tune toàn phần  <color:#777>model/finetune_phobert.py</color>" {
+  :Encoder E1 + đầu phân loại 3 nhãn mới; <<#EAF5EA>>
+  :Mỗi bài cắt thành cửa sổ ≤ 256 token theo câu,
+  mỗi cửa sổ mang nhãn của bài; <<#EAF5EA>>
+  :CV 5 fold phân tầng:
+  mỗi fold train 1 model mới, đoán phần để riêng; <<#EAF5EA>>
+  note right
+    Loss CrossEntropy có trọng số lớp cân bằng
+    (đếm theo bài, không theo cửa sổ).
+    5 epoch, batch 16, lr 2e-5, seed 42 (bf16 khi có GPU CUDA).
+    Xác suất của bài = trung bình các cửa sổ theo số từ
+    → macro-F1, ma trận nhầm lẫn (out-of-fold).
+  end note
+  :Fit cuối trên **toàn bộ** GT_final
+  (số CV ở trên là ước lượng hiệu năng của model này); <<#EAF5EA>>
+  :**phobert_finetuned_candidate** (model ứng viên)
+  RobertaForSequenceClassification, ~540 MB
+  không ghi đè model đang chạy; <<#EAF5EA>>
+}
+
+partition "4. Kiểm tra độ tin cậy, không đổi model  <color:#777>improve/</color>" {
+  fork
+    :seed_variance_finetune.py
+    E3 với 5 seed
+    → macro-F1 trung bình ± độ lệch;
+  fork again
+    :repeated_cv_tune_holdout.py
+    chia Tune 70% / Holdout 30% (tạo lần đầu, giữ cố định),
+    CV lặp trên Tune, kiểm Holdout 1 lần;
+  fork again
+    :distill_phobert.py (E4)
+    học thêm xác suất E3 đã chấm
+    (article_scores_E3.parquet)
+    trên 5.000 bài chưa có nhãn;
+    note right
+      --save-production ghi vào phobert_distill_candidate,
+      không ghi đè model đang chạy.
+    end note
+  end fork
+}
+
+partition "5. Đưa vào chạy" {
+  :Xem số CV của model ứng viên, được thì thay bằng tay vào
+  <color:#777>Model_Output/phobert_finetuned_ground_truth</color>
+  kèm model_version mới;
+  :Đẩy lên R2 **models/{model_version}/** (6 file);
+  :GitHub Actions chạy score_equity_news.py
+  → Neon sentiment_predictions (hiện là E3-article);
+  note right
+    Train và chạy cùng tách từ bằng underthesea
+    (bản E3-article cũ train bằng VnCoreNLP).
+    Bài dài: cửa sổ ≤ 256 token, gộp xác suất như lúc train.
+  end note
+}
+
+stop
+@enduml

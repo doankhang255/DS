@@ -63,6 +63,11 @@ class NetworkDown(RuntimeError):
     """Quá nhiều lỗi kết nối liên tiếp: bị chặn / mất mạng."""
 
 
+class SectionDown(NetworkDown):
+    """Trang chủ vẫn vào được nhưng quá nhiều bài liền nhau không tải được (bài hỏng phía trang). Trang crawl theo
+    từng mục (site.sections) thì bỏ mục đang crawl, sang mục sau; trang khác thì dừng như NetworkDown."""
+
+
 class Fetcher:
     def __init__(
         self,
@@ -71,6 +76,7 @@ class Fetcher:
         retries: int = 4,
         proxy: str | None = None,
         max_consecutive_errors: int = 8,
+        max_failed_links: int = 4,
     ) -> None:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT})
@@ -81,35 +87,47 @@ class Fetcher:
         self.timeout = timeout
         self.retries = retries
         self.max_consecutive_errors = max_consecutive_errors
-        self._consecutive_errors = 0
-        self._ok_since_probe = True  # có request trả lời từ lần thử trang chủ trước (lần đầu: coi như có)
+        self.max_failed_links = max_failed_links
+        self._consecutive_errors = 0  # lần thử lỗi kết nối liền nhau
+        self._failed_links = 0  # link liền nhau hết lượt thử mà lần cuối vẫn lỗi kết nối
         self.stop_event = threading.Event()  # Ctrl+C: các luồng dừng ngay, không chờ thử lại
         self._lock = threading.Lock()
         self._next_slot = 0.0
 
+    # Lỗi liền nhau có thể chỉ là bài hỏng phía trang (stockbiz 08/12/2026: nhiều bài timeout / 502 cả từ Mac, trang
+    # chủ vẫn vào được). Nên mỗi lần đủ max_consecutive_errors lần thử lỗi thì thử trang chủ: không vào được mới là
+    # mất mạng / bị chặn (NetworkDown); vào được thì bỏ qua các bài đó, crawl tiếp. Chỉ khi max_failed_links bài liền
+    # nhau không tải được (không có request nào được trả lời xen giữa) mới SectionDown.
     def _note_result(self, error: bool, url: str = "") -> None:
         with self._lock:
             if not error:
                 self._consecutive_errors = 0
-                self._ok_since_probe = True
+                self._failed_links = 0
                 return
             self._consecutive_errors += 1
             if self._consecutive_errors < self.max_consecutive_errors:
                 return
             count = self._consecutive_errors
-            # Lỗi liền nhau có thể chỉ là vài bài hỏng phía trang (stockbiz 08/12/2026: 2 bài liền nhau timeout cả từ
-            # Mac, 2 x 4 lần thử là đủ dừng cả lượt). Trang chủ vào được thì bỏ qua các bài đó, đếm lại từ 0. Chỉ cứu
-            # khi đã có request trả lời từ lần cứu trước: toàn bài lỗi mà trang chủ vẫn vào được thì vẫn dừng.
-            can_probe = self._ok_since_probe and bool(url)
-            self._ok_since_probe = False
             self._consecutive_errors = 0
         home = self._home(url)
-        if can_probe and self._reachable(home):
-            print(f"  [bo qua] {count} loi lien tiep nhung {home} van vao duoc: coi la bai hong phia trang, crawl tiep")
-            return
-        raise NetworkDown(
-            f"{count} loi ket noi lien tiep: trang khong truy cap duoc tu mang nay (thu --proxy, bat VPN hoac doi mang)"
-        )
+        if not self._reachable(home):
+            raise NetworkDown(
+                f"{count} loi ket noi lien tiep, {home} cung khong vao duoc: trang khong truy cap duoc tu mang nay "
+                "(thu --proxy, bat VPN hoac doi mang)"
+            )
+        print(f"  [bo qua] {count} loi lien tiep nhung {home} van vao duoc: coi la bai hong phia trang, crawl tiep")
+
+    def _note_failed_link(self, url: str) -> None:
+        with self._lock:
+            self._failed_links += 1
+            if self._failed_links < self.max_failed_links:
+                return
+            count = self._failed_links
+            self._failed_links = 0
+        home = self._home(url)
+        if not self._reachable(home):
+            raise NetworkDown(f"{count} bai lien tiep khong tai duoc, {home} cung khong vao duoc")
+        raise SectionDown(f"{count} bai lien tiep khong tai duoc du {home} van vao duoc")
 
     @staticmethod
     def _home(url: str) -> str:
@@ -155,23 +173,31 @@ class Fetcher:
         return box["response"]
 
     def request(self, method: str, url: str, **kwargs) -> requests.Response | None:
+        network_error = False
         for attempt in range(self.retries):
             self._wait_for_slot()
             if self.stop_event.is_set():
                 return None
+            last = attempt + 1 == self.retries
             try:
                 response = self._send(method, url, **kwargs)
             except requests.RequestException as error:
                 print(f"  [loi mang] {url} ({error.__class__.__name__}), thu lai {attempt + 1}/{self.retries}")
+                network_error = True
                 self._note_result(error=True, url=url)
-                self.stop_event.wait(2 ** attempt * 2)
+                if not last:  # lần thử cuối: không chờ
+                    self.stop_event.wait(2 ** attempt * 2)
                 continue
+            network_error = False
             self._note_result(error=False)
             if response.status_code in (429, 500, 502, 503, 504):
                 print(f"  [http {response.status_code}] {url}, thu lai {attempt + 1}/{self.retries}")
-                self.stop_event.wait(2 ** attempt * 5)
+                if not last:
+                    self.stop_event.wait(2 ** attempt * 5)
                 continue
             return response
+        if network_error and not self.stop_event.is_set():
+            self._note_failed_link(url)
         return None
 
 
@@ -560,6 +586,14 @@ def parse_args(site) -> argparse.Namespace:
     parser.add_argument(
         "--timeout", type=float, default=30.0, help="giay cho moi request (giam xuong khi mang chap chon)"
     )
+    parser.add_argument("--retries", type=int, default=4, help="so lan thu moi request (loi mang / http 5xx)")
+    parser.add_argument(
+        "--max-failed-links",
+        type=int,
+        default=4,
+        help="chung nay bai lien tiep khong tai duoc (trang chu van vao duoc) thi bo muc dang crawl (trang crawl "
+        "theo muc, vd stockbiz) hoac dung",
+    )
     if hasattr(site, "add_arguments"):
         site.add_arguments(parser)
     return parser.parse_args()
@@ -603,19 +637,38 @@ def _run(site) -> None:
             for category, category_start in sorted(resume.category_starts.items(), key=lambda item: item[1]):
                 print(f"  muc {category}: tu {category_start}")
             print(f"  muc chua co bai: tu {resume.default_start} (muon lay lich su thi truyen --start)")
-        # Fetcher mới mỗi lượt: lượt trước đã đặt stop_event
-        fetcher = Fetcher(min_interval=args.delay, timeout=args.timeout, proxy=args.proxy)
+        # Trang có site.sections (stockbiz): crawl từng mục, mục quá nhiều bài hỏng (SectionDown) thì sang mục sau
+        sections = site.sections() if hasattr(site, "sections") else [None]
+        before = len(done_links)
+        failed: list[tuple[str, str]] = []
         try:
-            new_articles, failed = crawl_range(
-                site, fetcher, writer, start, end, done_links, args.workers, args.max_articles, resume
-            )
-            print(f"\nBai moi lan nay: {new_articles} | loi/bo qua: {len(failed)}")
+            for section in sections:
+                if section is not None:
+                    site.use_sections([section])
+                # Fetcher mới mỗi mục / mỗi lượt: lần trước đã đặt stop_event
+                fetcher = Fetcher(min_interval=args.delay, timeout=args.timeout, retries=args.retries, proxy=args.proxy,
+                                  max_failed_links=args.max_failed_links)
+                limit = None if args.max_articles is None else args.max_articles - (len(done_links) - before)
+                try:
+                    _, section_failed = crawl_range(
+                        site, fetcher, writer, start, end, done_links, args.workers, limit, resume
+                    )
+                    failed += section_failed
+                except SectionDown as error:
+                    if section is None:
+                        raise
+                    print(f"\n[bo muc] {section}: {error}; sang muc sau (bai chua tai se thu lai o lan crawl sau)")
+                if args.max_articles is not None and len(done_links) - before >= args.max_articles:
+                    break
+            print(f"\nBai moi lan nay: {len(done_links) - before} | loi/bo qua: {len(failed)}")
             for link, error in failed[:10]:
                 print(f"  {error}: {link}")
         except NetworkDown as error:
             print(f"\n[dung] {error}")
             return
         finally:
+            if sections != [None]:
+                site.use_sections(sections)
             export_all(site, args.out_dir)  # kể cả khi Ctrl+C / lỗi
 
         if args.watch_hours <= 0 or args.end is not None:

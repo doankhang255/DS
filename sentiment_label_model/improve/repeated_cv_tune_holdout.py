@@ -1,22 +1,23 @@
 """Repeated CV on Tune + one-shot Holdout check, mentor plan mục A discipline,
-for the Transfer_Learning branch (``--method frozen`` = E2, ``--method
-finetune`` = E3).
+for the Transfer_Learning branch (E3 full fine-tune; the E2 frozen-feature
+probe was removed 09/12/2026).
 
 Why this exists
 ----------------
-``model/frozen_feature_probe.py`` and ``model/finetune_phobert.py`` each run a
-single 5-fold CV over the *entire* ground truth and report that as the
+``model/finetune_phobert.py`` runs a
+single 5-fold CV over the *entire* ground truth and reports that as the
 headline number. That is exactly the pattern mentor feedback point 1-2 warned
 about for the Lexicon_based branch: one split, one number, no sense of how
 much it would move on a different split. Traditional_ML fixed this for the
 sklearn models with repeated CV (``Common/repeated_cv.py``, run once per
 model by ``Common/production_cv.py``: 10 repeats of 5-fold CV, mean +/- std), and the project uses one fixed, stratified 70/30
-Tune/Holdout split of GT_final.csv (``Build_sentiment_label/Common/tune_holdout.py``)
+Tune/Holdout split of GT_final.csv (on the Mac: ``model/common.py::load_ground_truth_tune_holdout``
+builds it once under data_news/sentiment/train/tune_holdout/ and keeps it)
 so a final, once-only check exists that was never touched while anything was
 being tuned.
 
 This script gives Transfer_Learning the same two things, reusing the exact
-same Tune/Holdout row split (by ``source_row_id``, via
+same Tune/Holdout row split (by ``gt_key``, via
 ``model.common.load_ground_truth_tune_holdout``) so PhoBERT-based methods and
 the sklearn baselines are evaluated on identical rows - a prerequisite for
 comparing them with a paired bootstrap/McNemar test on the Holdout rows later
@@ -24,18 +25,16 @@ comparing them with a paired bootstrap/McNemar test on the Holdout rows later
 separate step once Traditional_ML has its own Holdout predictions too).
 
 Self-contained like ``Traditional_ML/Common/repeated_cv.py``: it only
-*imports* pure helpers from ``model/common.py``, ``model/frozen_feature_probe.py``
+*imports* pure helpers from ``model/common.py``
 and ``model/finetune_phobert.py`` (tokenization, model construction, the
 WeightedLossTrainer, the metric functions) and does its own CV/Holdout wiring
 here. It does not edit or monkeypatch any of those files.
 
-Run (from the repo root, using the GPU venv)::
+Run (from the repo root; needs accelerate for the Trainer; CUDA, Apple MPS or CPU)::
 
-    .../Model_Output/.venv-gpu/Scripts/python.exe \
-        News/Build_sentiment_label/Transfer_Learning/improve/repeated_cv_tune_holdout.py \
-        --method frozen
+    .venv/bin/python sentiment_label_model/improve/repeated_cv_tune_holdout.py \
+        --method finetune                      # ~25-30 min on the RTX 5060 (50 fine-tunes + 1 final fit)
 
-    ... --method finetune                      # ~25-30 min (50 fine-tunes + 1 final fit)
     ... --method finetune --repeats 2 --epochs 1 --batch-size 8   # quick smoke test
 """
 
@@ -50,28 +49,24 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 from transformers import AutoTokenizer, DataCollatorWithPadding
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from News.Build_sentiment_label.Transfer_Learning.model.common import (  # noqa: E402
+from sentiment_label_model.model.common import (  # noqa: E402
     BASE_MODEL_PATH,
-    SENTENCES_COLUMN,
+    PREDICTION_ID_COLUMNS,
     VALID_LABELS,
     compute_metrics_table,
     confusion_matrix,
     encode_labels,
     load_ground_truth_tune_holdout,
 )
-from News.Build_sentiment_label.Transfer_Learning.model.frozen_feature_probe import (  # noqa: E402
-    extract_frozen_features,
-)
-from News.Build_sentiment_label.Transfer_Learning.model.finetune_phobert import (  # noqa: E402
+from sentiment_label_model.model.finetune_phobert import (  # noqa: E402
     WeightedLossTrainer,
     build_chunk_frame,
     build_classifier,
@@ -94,15 +89,15 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--method", choices=["frozen", "finetune"], required=True)
+    # Only "finetune" is left (E2 "frozen" removed); kept so old command lines still work.
+    parser.add_argument("--method", choices=["finetune"], default="finetune")
     parser.add_argument("--repeats", type=int, default=N_REPEATS)
     parser.add_argument("--folds", type=int, default=N_SPLITS)
-    parser.add_argument("--C", type=float, default=1.0, help="frozen only: LogisticRegression C")
-    parser.add_argument("--epochs", type=float, default=5.0, help="finetune only")
-    parser.add_argument("--batch-size", type=int, default=16, help="finetune only")
-    parser.add_argument("--learning-rate", type=float, default=2e-5, help="finetune only")
-    parser.add_argument("--no-amp", action="store_true", help="finetune only: fp32")
-    parser.add_argument("--fp16", action="store_true", help="finetune only: force fp16")
+    parser.add_argument("--epochs", type=float, default=5.0)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--learning-rate", type=float, default=2e-5)
+    parser.add_argument("--no-amp", action="store_true", help="fp32")
+    parser.add_argument("--fp16", action="store_true", help="force fp16")
     return parser.parse_args()
 
 
@@ -129,21 +124,10 @@ def summarize_repeats(per_repeat_df: pd.DataFrame, model_name: str) -> pd.DataFr
     return pd.DataFrame([row])
 
 
-def align_proba(proba: np.ndarray, classes: np.ndarray) -> np.ndarray:
-    """sklearn's predict_proba columns follow classifier.classes_, which is
-    already [0, 1, 2] whenever every class is present in the training fold -
-    reordered defensively in case a tiny fold ever drops one.
-    """
-    aligned = np.zeros((proba.shape[0], len(VALID_LABELS)), dtype=np.float64)
-    for column, class_id in enumerate(classes):
-        aligned[:, int(class_id)] = proba[:, column]
-    return aligned
-
-
 def build_prediction_frame(
     frame: pd.DataFrame, y: np.ndarray, proba: np.ndarray, pred: np.ndarray
 ) -> pd.DataFrame:
-    out = frame[["id", "source_row_id", "title", "ground_truth_label"]].copy()
+    out = frame[PREDICTION_ID_COLUMNS].copy()
     out["predicted_label"] = [VALID_LABELS[index] for index in pred]
     for label_id, label in enumerate(VALID_LABELS):
         out[f"prob_{label}"] = proba[:, label_id]
@@ -180,59 +164,6 @@ def write_holdout_outputs(method: str, prediction_df: pd.DataFrame, y_holdout: n
 
 
 # ---------------------------------------------------------------------------
-# frozen (E2): repeated CV + holdout on precomputed embeddings
-# ---------------------------------------------------------------------------
-
-
-def run_frozen(args: argparse.Namespace) -> None:
-    tune_df, holdout_df = load_ground_truth_tune_holdout()
-    y_tune = np.asarray(encode_labels(tune_df["ground_truth_label"]), dtype=int)
-    y_holdout = np.asarray(encode_labels(holdout_df["ground_truth_label"]), dtype=int)
-    print(f"Tune: {len(tune_df)} rows | Holdout: {len(holdout_df)} rows")
-
-    print("\nExtracting frozen embeddings (chunk + pool, no cache - a few seconds each) ...")
-    tune_features = extract_frozen_features(tune_df[SENTENCES_COLUMN])
-    holdout_features = extract_frozen_features(holdout_df[SENTENCES_COLUMN])
-
-    print(
-        f"\n{args.repeats} repeats x {args.folds}-fold CV on Tune "
-        f"(seed = repeat index, LogisticRegression C={args.C}):"
-    )
-    per_repeat_rows = []
-    for repeat in range(args.repeats):
-        splitter = StratifiedKFold(n_splits=args.folds, shuffle=True, random_state=repeat)
-        oof_pred = np.full(len(y_tune), -1, dtype=int)
-        for train_idx, val_idx in splitter.split(tune_features, y_tune):
-            classifier = LogisticRegression(max_iter=1000, class_weight="balanced", C=args.C)
-            classifier.fit(tune_features[train_idx], y_tune[train_idx])
-            proba = align_proba(classifier.predict_proba(tune_features[val_idx]), classifier.classes_)
-            oof_pred[val_idx] = proba.argmax(axis=1)
-        row = per_repeat_row(repeat, y_tune, oof_pred)
-        per_repeat_rows.append(row)
-        print(f"  repeat {repeat}: macro-F1 {row['macro_f1']:.4f} | acc {row['accuracy']:.4f}")
-
-    per_repeat_df = pd.DataFrame(per_repeat_rows)
-    summary_df = summarize_repeats(per_repeat_df, "phobert_frozen_logreg")
-
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    per_repeat_df.to_csv(DATA_DIR / "frozen_repeated_cv_per_repeat.csv", index=False, encoding="utf-8-sig")
-    summary_df.to_csv(DATA_DIR / "frozen_repeated_cv_summary.csv", index=False, encoding="utf-8-sig")
-
-    print(f"\n=== Repeated CV summary (Tune, {len(y_tune)} rows) ===")
-    print(summary_df.to_string(index=False))
-
-    print("\nFitting final LogisticRegression on all of Tune, checking Holdout once ...")
-    final_classifier = LogisticRegression(max_iter=1000, class_weight="balanced", C=args.C)
-    final_classifier.fit(tune_features, y_tune)
-    holdout_proba = align_proba(
-        final_classifier.predict_proba(holdout_features), final_classifier.classes_
-    )
-    holdout_pred = holdout_proba.argmax(axis=1)
-    prediction_df = build_prediction_frame(holdout_df, y_holdout, holdout_proba, holdout_pred)
-    write_holdout_outputs("frozen", prediction_df, y_holdout)
-
-
-# ---------------------------------------------------------------------------
 # finetune (E3): repeated CV + holdout, fine-tuning PhoBERT per fold
 # ---------------------------------------------------------------------------
 
@@ -248,7 +179,8 @@ def run_finetune(args: argparse.Namespace) -> None:
     use_bf16 = on_cuda and not args.no_amp and not args.fp16 and torch.cuda.is_bf16_supported()
     use_fp16 = on_cuda and not args.no_amp and not use_bf16
     print("Base model :", BASE_MODEL_PATH)
-    print("Device     :", torch.cuda.get_device_name(0) if on_cuda else "cpu")
+    print("Device     :", torch.cuda.get_device_name(0) if on_cuda
+          else "mps" if torch.backends.mps.is_available() else "cpu")
 
     tune_df, holdout_df = load_ground_truth_tune_holdout()
     tune_df = tune_df.assign(label=encode_labels(tune_df["ground_truth_label"]))
@@ -353,11 +285,7 @@ def run_finetune(args: argparse.Namespace) -> None:
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    args = parse_args()
-    if args.method == "frozen":
-        run_frozen(args)
-    else:
-        run_finetune(args)
+    run_finetune(parse_args())
 
 
 if __name__ == "__main__":

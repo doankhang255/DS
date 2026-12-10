@@ -10,10 +10,9 @@ phuong sai ma mentor de cap (phuong sai do fine-tune, khong tron voi phuong
 sai do chia fold khac nhau - cai do improve/repeated_cv_tune_holdout.py da
 kiem tra roi, la 1 cau hoi khac).
 
-Chay (dung venv GPU cua repo)::
+Chay (tu goc repo; can accelerate cho Trainer; CUDA, Apple MPS hoac CPU; can file nhan data_news/GT_final.csv)::
 
-    .../Model_Output/.venv-gpu/Scripts/python.exe \
-        News/Build_sentiment_label/Transfer_Learning/improve/seed_variance_finetune.py
+    .venv/bin/python sentiment_label_model/improve/seed_variance_finetune.py
 """
 
 from __future__ import annotations
@@ -30,18 +29,18 @@ import torch
 from sklearn.model_selection import StratifiedKFold
 from transformers import AutoTokenizer, DataCollatorWithPadding
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from News.Build_sentiment_label.Transfer_Learning.model.common import (  # noqa: E402
+from sentiment_label_model.model.common import (  # noqa: E402
     BASE_MODEL_PATH,
     VALID_LABELS,
     compute_metrics_table,
     encode_labels,
     load_ground_truth,
 )
-from News.Build_sentiment_label.Transfer_Learning.model.finetune_phobert import (  # noqa: E402
+from sentiment_label_model.model.finetune_phobert import (  # noqa: E402
     WeightedLossTrainer,
     build_chunk_frame,
     build_classifier,
@@ -146,7 +145,8 @@ def main() -> None:
     use_bf16 = on_cuda and not args.no_amp and not args.fp16 and torch.cuda.is_bf16_supported()
     use_fp16 = on_cuda and not args.no_amp and not use_bf16
     print("Base model :", BASE_MODEL_PATH)
-    print("Device     :", torch.cuda.get_device_name(0) if on_cuda else "cpu")
+    print("Device     :", torch.cuda.get_device_name(0) if on_cuda
+          else "mps" if torch.backends.mps.is_available() else "cpu")
     print("Seeds      :", SEEDS, "| fold split seed (co dinh):", FOLD_SPLIT_SEED)
 
     ground_truth_df = load_ground_truth()

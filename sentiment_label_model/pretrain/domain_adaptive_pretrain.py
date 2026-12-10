@@ -2,13 +2,14 @@
 
 What it does
 ------------
-1. Read ``equity_news_tokenized_vncorenlp.parquet`` column
+1. Read the Mac store's corpus ``data_news/sentiment/train/equity_corpus_tokenized.parquet``
+   (built by ``prepare/build_train_corpus.py`` from the 4 clean files), column
    ``Tokenize_content_sentences`` - the article already split into sentences,
-   each a list of word-segmented tokens with ``_``-joined compounds (the
-   VNCoreNLP/RDRSegmenter segmentation PhoBERT was pretrained on). Articles
-   whose ``source_row_id`` appears in ``data_news/GT_final.csv``
-   are dropped first (see ``GROUND_TRUTH_COMBINED_PATH`` above) so the E2/E3
-   evaluation sets stay text-unseen by this step, not just label-unseen.
+   each a list of word-segmented tokens with ``_``-joined compounds (underthesea,
+   the same segmentation the scorer uses). Articles whose ``link`` matches a row
+   of the label file ``data_news/GT_final.csv`` (``common.ground_truth_links``)
+   are dropped first so the E3 evaluation sets stay text-unseen by this step,
+   not just label-unseen. No label file yet -> nothing is dropped (warned).
 2. BPE-tokenize each sentence, then greedily pack *whole sentences* into blocks
    of up to ``MAX_SEQ_LENGTH`` tokens - never splitting a sentence, never
    crossing an article boundary. Every training sequence is therefore
@@ -18,19 +19,21 @@ What it does
    block are hard-split as a fallback.
 3. Hold out ``VAL_FRACTION`` of the blocks to track eval loss / perplexity - the
    signal that DAPT is actually adapting the model to the domain.
-4. Train ``AutoModelForMaskedLM`` starting from the local ``vinai/phobert-base-v2``
-   snapshot, with dynamic 15% masking (``DataCollatorForLanguageModeling``).
+4. Train ``AutoModelForMaskedLM`` starting from ``vinai/phobert-base-v2``
+   (``common.PHOBERT_BASE``: Hugging Face name, downloaded to the HF cache on
+   the first run, or a local model folder via the PHOBERT_BASE env var), with
+   dynamic 15% masking (``DataCollatorForLanguageModeling``).
 5. Save the adapted model + tokenizer to ``Model_Output/phobert_domain_adapted/``
-   (this becomes the base checkpoint for E2 frozen-feature extraction and E3
+   (this becomes the base checkpoint for E3
    full fine-tuning) and append a row to ``data/phobert_dapt_eval.csv``.
 
 The tokenized+blocked dataset is cached under ``Model_Output/phobert_dapt_cache/``
 so re-runs (e.g. trying more epochs) skip the preprocessing.
 
-Run (from the repo root, using the GPU venv)::
+Run (from the repo root; needs ``accelerate`` for the Trainer; CUDA, Apple MPS or CPU)::
 
-    News/Build_sentiment_label/Transfer_Learning/Model_Output/.venv-gpu/Scripts/python.exe \
-        News/Build_sentiment_label/Transfer_Learning/pretrain/domain_adaptive_pretrain.py
+    .venv/bin/python sentiment_label_model/prepare/build_train_corpus.py      # step 0, once
+    .venv/bin/python sentiment_label_model/pretrain/domain_adaptive_pretrain.py
 
 Quick smoke test on 2000 docs / 1 epoch::
 
@@ -59,45 +62,35 @@ from transformers import (
 )
 
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-TRANSFER_LEARNING_DIR = SCRIPT_DIR.parent
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-INPUT_PARQUET = (
-    PROJECT_ROOT
-    / "data_news"
-    / "data_tokenized"
-    / "equity_news_tokenized_vncorenlp.parquet"
+from sentiment_label_model.model.common import (  # noqa: E402
+    BASE_MODEL_PATH as OUTPUT_DIR,
+    CORPUS_PATH as INPUT_PARQUET,
+    DATA_DIR,
+    GROUND_TRUTH_PATH,
+    KEY_COLUMN,
+    MODEL_OUTPUT_DIR,
+    PHOBERT_BASE,
+    SENTENCES_COLUMN,
+    ground_truth_links,
 )
-# List-of-lists: outer = sentences in the article, inner = tokens in the sentence.
-SENTENCES_COLUMN = "Tokenize_content_sentences"
 
 # vinai/phobert-base-v2 is the *base* masked-LM (not the wonrax sentiment head)
-# - the right starting point for continued MLM pretraining. Already in the local
-# HF hub cache, so no download / network needed.
-BASE_MODEL_PATH = (
-    TRANSFER_LEARNING_DIR
-    / "Model_Output"
-    / "hub"
-    / "models--vinai--phobert-base-v2"
-    / "snapshots"
-    / "e2375d266bdf39c6e8e9a87af16a5da3190b0cc8"
-)
+# - the right starting point for continued MLM pretraining.
+BASE_MODEL_PATH = PHOBERT_BASE
 
-# Every ground-truth article (Lexicon_based/Traditional_ML/Transfer_Learning
-# all draw from this file) has a source_row_id pointing at a positional row in
-# INPUT_PARQUET. Excluded from
-# the DAPT corpus by default: E2/E3 later evaluate on these exact articles, so
+# Every labeled article (GROUND_TRUTH_PATH, matched to the store by link) is
+# excluded from the DAPT corpus by default: E3 later evaluates on these exact articles, so
 # training MLM on them first would mean the model "read" the evaluation
 # articles' text before being scored on them - a mild contamination the user
 # caught. No sentiment labels ever reach E1 either way (MLM never sees them),
 # but excluding the text too keeps the eval honest. See --include-ground-truth
 # to reproduce the earlier (contaminated) run for comparison.
-GROUND_TRUTH_COMBINED_PATH = PROJECT_ROOT / "data_news" / "GT_final.csv"
-
-OUTPUT_DIR = TRANSFER_LEARNING_DIR / "Model_Output" / "phobert_domain_adapted"
-CACHE_DIR = TRANSFER_LEARNING_DIR / "Model_Output" / "phobert_dapt_cache"
-EVAL_CSV = TRANSFER_LEARNING_DIR / "data" / "phobert_dapt_eval.csv"
+CACHE_DIR = MODEL_OUTPUT_DIR / "phobert_dapt_cache"
+EVAL_CSV = DATA_DIR / "phobert_dapt_eval.csv"
 
 # PhoBERT's positional table is 258 wide -> 256 usable tokens after the two
 # special tokens. Same length model_sentiment_v1/v2 and finetune_phobert.py use.
@@ -148,9 +141,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-ground-truth",
         action="store_true",
-        help="Do NOT exclude ground-truth source_row_id articles from the DAPT "
-        "corpus. Off by default; pass this only to reproduce the earlier "
-        "contaminated run for a before/after comparison.",
+        help="Do NOT exclude labeled articles (GT_final.csv, matched by link) "
+        "from the DAPT corpus. Off by default; pass this only to reproduce the "
+        "earlier contaminated run for a before/after comparison.",
     )
     parser.add_argument(
         "--resume",
@@ -172,35 +165,25 @@ def find_latest_checkpoint(output_dir: Path) -> Path | None:
     return checkpoints[-1] if checkpoints else None
 
 
-def load_ground_truth_row_ids(path: Path = GROUND_TRUTH_COMBINED_PATH) -> set[int]:
-    """source_row_id of every manually labeled article in GT_final.csv -
-    positional row indices into INPUT_PARQUET. Empty set
-    if the file isn't there yet, so this never hard-fails a run.
-    """
-    if not path.exists():
-        print(f"(no ground-truth file at {path} - nothing to exclude)")
-        return set()
-    ids = pd.read_csv(path, encoding="utf-8-sig", usecols=["source_row_id"])["source_row_id"]
-    return {int(value) for value in ids.dropna().unique()}
-
-
 def load_corpus_sentences(
-    max_docs: int | None, excluded_row_ids: set[int]
+    max_docs: int | None, excluded_links: set[str]
 ) -> list[list[str]]:
     """Return one entry per article: a list of sentence strings (tokens joined
     by spaces). Articles with fewer than MIN_TOKENS_PER_DOC tokens total, or
-    whose positional row index is in ``excluded_row_ids``, are dropped.
+    whose link is in ``excluded_links``, are dropped.
     """
     if not INPUT_PARQUET.exists():
-        raise FileNotFoundError(f"Tokenized corpus not found: {INPUT_PARQUET}")
+        raise FileNotFoundError(
+            f"Tokenized corpus not found: {INPUT_PARQUET} - run prepare/build_train_corpus.py first"
+        )
 
-    frame = pd.read_parquet(INPUT_PARQUET, columns=[SENTENCES_COLUMN])
+    frame = pd.read_parquet(INPUT_PARQUET, columns=[KEY_COLUMN, SENTENCES_COLUMN])
     print(f"Loaded {len(frame):,} rows from {INPUT_PARQUET.name}")
 
     articles: list[list[str]] = []
     n_excluded = 0
-    for row_id, sentences in enumerate(frame[SENTENCES_COLUMN]):
-        if row_id in excluded_row_ids:
+    for link, sentences in zip(frame[KEY_COLUMN], frame[SENTENCES_COLUMN]):
+        if link in excluded_links:
             n_excluded += 1
             continue
         if sentences is None or len(sentences) == 0:
@@ -215,8 +198,8 @@ def load_corpus_sentences(
         if cleaned and total_tokens >= MIN_TOKENS_PER_DOC:
             articles.append(cleaned)
 
-    if excluded_row_ids:
-        print(f"Excluded {n_excluded:,} / {len(excluded_row_ids):,} ground-truth article(s) "
+    if excluded_links:
+        print(f"Excluded {n_excluded:,} / {len(excluded_links):,} labeled article(s) "
               f"found in the corpus")
     print(f"Kept {len(articles):,} articles with >= {MIN_TOKENS_PER_DOC} tokens")
 
@@ -342,25 +325,32 @@ def main() -> None:
     use_fp16 = on_cuda and not args.no_amp and not use_bf16
     precision = "bf16" if use_bf16 else "fp16" if use_fp16 else "fp32"
     print("Base model :", BASE_MODEL_PATH)
-    print("Device     :", torch.cuda.get_device_name(0) if on_cuda else "cpu", "| precision:", precision)
+    device = (torch.cuda.get_device_name(0) if on_cuda
+              else "mps" if torch.backends.mps.is_available() else "cpu")
+    print("Device     :", device, "| precision:", precision)
 
+    # Local folder -> no network; Hugging Face name -> downloaded to the HF cache on first use
+    local_only = Path(BASE_MODEL_PATH).exists()
     tokenizer = AutoTokenizer.from_pretrained(
         BASE_MODEL_PATH,
         use_fast=False,
-        local_files_only=True,
+        local_files_only=local_only,
     )
-    model = AutoModelForMaskedLM.from_pretrained(BASE_MODEL_PATH, local_files_only=True)
+    model = AutoModelForMaskedLM.from_pretrained(BASE_MODEL_PATH, local_files_only=local_only)
 
-    excluded_row_ids = set() if args.include_ground_truth else load_ground_truth_row_ids()
-    if excluded_row_ids:
-        print(f"Ground-truth exclusion ON: {len(excluded_row_ids):,} source_row_id "
-              f"from {GROUND_TRUTH_COMBINED_PATH.name} will be dropped from the DAPT corpus")
-    else:
+    excluded_links = set() if args.include_ground_truth else ground_truth_links()
+    if excluded_links:
+        print(f"Ground-truth exclusion ON: {len(excluded_links):,} labeled article(s) "
+              f"from {GROUND_TRUTH_PATH.name} will be dropped from the DAPT corpus")
+    elif args.include_ground_truth:
         print("Ground-truth exclusion OFF (--include-ground-truth) - reproducing the "
               "earlier contaminated run")
+    else:
+        print(f"Ground-truth exclusion: nothing to exclude (no labeled article of "
+              f"{GROUND_TRUTH_PATH.name} found in the corpus)")
 
-    articles = load_corpus_sentences(args.max_docs, excluded_row_ids)
-    cache_tag = "_exclgt" if excluded_row_ids else ""
+    articles = load_corpus_sentences(args.max_docs, excluded_links)
+    cache_tag = "_exclgt" if excluded_links else ""
     blocks = build_block_dataset(
         articles, tokenizer, args.map_num_proc, args.rebuild_cache, cache_tag
     )
@@ -442,7 +432,7 @@ def main() -> None:
             "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "n_docs": len(articles),
             "n_blocks": len(blocks),
-            "ground_truth_excluded": len(excluded_row_ids),
+            "ground_truth_excluded": len(excluded_links),
             "packing": "sentence",
             "precision": precision,
             "max_seq_length": MAX_SEQ_LENGTH,
