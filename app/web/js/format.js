@@ -7,12 +7,22 @@ const timeFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, hour: "2-digit"
 const weekdayFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
 const keyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 
-export const LABEL_NAMES = { positive: "Tích cực", negative: "Tiêu cực", neutral: "Trung lập", unscored: "Chưa chấm" };
+export const LABEL_NAMES = {
+  positive: "Tích cực", negative: "Tiêu cực", neutral: "Trung lập", unscored: "Chưa chấm",
+  // 2 mức "hơi" của 5 mức (model chọn tích cực / tiêu cực nhưng chắc dưới ngưỡng meta.strong_threshold)
+  "positive-neutral": "Hơi tích cực", "neutral-negative": "Hơi tiêu cực",
+};
 // Thứ tự xếp cột từ dưới lên, như mockup: xanh, đỏ, xám.
 export const LABEL_STACK = ["positive", "negative", "neutral", "unscored"];
 export const LABEL_COLORS = {
   positive: "var(--pos)", negative: "var(--neg)", neutral: "var(--neu)", unscored: "var(--unscored)",
+  "positive-neutral": "var(--pos-weak)", "neutral-negative": "var(--neg-weak)",
 };
+/** 5 mức, từ tích cực tới tiêu cực (thứ tự thẻ, bộ lọc, chú thích). */
+export const LEVELS = ["positive", "positive-neutral", "neutral", "neutral-negative", "negative"];
+/** Thứ tự xếp cột theo mức từ dưới lên: xanh đậm, xanh nhạt, đỏ đậm, đỏ nhạt, xám. */
+export const LEVEL_STACK = ["positive", "positive-neutral", "negative", "neutral-negative", "neutral", "unscored"];
+
 const SOURCE_COLORS = ["var(--src-vietstock)", "var(--src-stockbiz)", "var(--src-dantri)", "var(--src-baodautu)"];
 const KNOWN_SOURCE_COLOR = {
   vietstock: "var(--src-vietstock)", stockbiz: "var(--src-stockbiz)",
@@ -108,6 +118,10 @@ export const TYPE_NAMES = {
 };
 /** 2 loại chỉ người làm dữ liệu cần: chỉ hiện khi mở web trên máy chạy backend (meta.local_view). */
 export const TECH_TYPES = new Set(["quang_cao", "noi_dung_rong"]);
+
+const clockFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+/** Giờ:phút:giây theo giờ Việt Nam của 1 thời điểm (Date). */
+export const fmtClock = (d) => clockFmt.format(d);
 
 export function fmtTime(isoDateTime) {
   return timeFmt.format(new Date(isoDateTime));

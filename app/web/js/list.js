@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { clear, h, icon } from "./dom.js";
 import {
-  LABEL_NAMES, avatarColor, dayKey, fmtDay, fmtDayTime, fmtTime, fmtWeekday, shortSource, sourceColor,
+  LABEL_COLORS, LABEL_NAMES, avatarColor, dayKey, fmtDay, fmtDayTime, fmtTime, fmtWeekday, shortSource, sourceColor,
 } from "./format.js";
 import { companyUrl } from "./url.js";
 
@@ -13,15 +13,21 @@ export function avatar(symbol, cls = "ava") {
     text: symbol });
 }
 
-export function labelPill(label) {
-  const key = label || "unscored";
+/** Nhãn của bài: 5 mức nếu API trả level, không thì 3 nhãn. */
+export function labelPill(label, level = null) {
+  const key = level || label || "unscored";
   return h("span", { class: `lab-pill ${key}`, text: LABEL_NAMES[key] });
 }
 
-export function symChips(symbols, prefix = null) {
+/** Chip mã; levels = {mã: mức} (subject_levels của API) thì thêm chấm màu theo 5 mức. */
+export function symChips(symbols, prefix = null, levels = null) {
   if (!symbols || !symbols.length) return null;
-  return h("span", { class: "syms" }, prefix,
-    symbols.map((s) => h("a", { class: "sym", href: companyUrl(s), text: s })));
+  return h("span", { class: "syms" }, prefix, symbols.map((s) => {
+    const lv = levels?.[s];
+    return h("a", { class: "sym", href: companyUrl(s), title: lv ? `${s}: ${LABEL_NAMES[lv]}` : null },
+      lv ? h("i", { class: "lvdot", style: { background: LABEL_COLORS[lv] }, "aria-hidden": "true" }) : null, s,
+      lv ? h("span", { class: "sr-only", text: ` (${LABEL_NAMES[lv]})` }) : null);
+  }));
 }
 
 /** item có source (domain) và source_name. */
@@ -43,6 +49,14 @@ export function distBar(counts, cls = "mbar") {
     h("i", { style: { width: `${(counts[k] / sum) * 100}%`, background: color } })));
 }
 
+/** Chip đổi hạng so với kỳ liền trước cùng độ dài (rank_change của /api/rankings). */
+export function rankChange(c) {
+  if (c === null || c === undefined) return h("span", { class: "chg new", title: "Kỳ trước chưa có trong bảng", text: "Mới" });
+  if (c > 0) return h("span", { class: "chg up", title: `Lên ${c} hạng so với kỳ trước` }, icon("up"), String(c));
+  if (c < 0) return h("span", { class: "chg down", title: `Xuống ${-c} hạng so với kỳ trước` }, icon("down"), String(-c));
+  return h("span", { class: "chg", title: "Giữ hạng", text: "0" });
+}
+
 /** Nghiêng tích cực / tiêu cực theo số tin; null khi chưa có điểm. */
 export function toneOf(counts) {
   if (counts.positive === null || counts.positive === undefined) return null;
@@ -61,10 +75,10 @@ export function articleRow(item, { withLabel = false, currentSymbol = null, time
   const toggle = h("button", { class: "lnk", type: "button", "aria-expanded": "false", text: "Chi tiết" });
   toggle.addEventListener("click", () => toggleDetail(item, detail, toggle));
   return h("li", null,
-    withLabel ? labelPill(item.label) : null,
+    withLabel ? labelPill(item.label, item.level) : null,
     externalLink(item.link, item.title),
     h("div", { class: "m" },
-      symChips(others, currentSymbol ? "Cùng bài:" : null),
+      symChips(others, currentSymbol ? "Cùng bài:" : null, item.subject_levels),
       item.is_subject === false ? h("span", { class: "tag", text: "nhắc qua" }) : null,
       sourceTag(item),
       h("span", { class: "num", title: fmtDayTime(item.publication_date),
@@ -96,7 +110,7 @@ async function toggleDetail(item, detail, toggle) {
         h("td", null, h("a", { class: "sym", href: companyUrl(c.symbol), text: c.symbol })),
         h("td", { class: "nm", text: c.organ_name }),
         h("td", { class: "faint", text: c.is_subject ? "chủ thể" : "nhắc qua" }),
-        h("td", null, c.label ? labelPill(c.label) : null))))) : null);
+        h("td", null, c.label ? labelPill(c.label, c.level) : null))))) : null);
   } catch (err) {
     detail.replaceChildren(h("p", { class: "sapo muted", text: err.message }));
   }

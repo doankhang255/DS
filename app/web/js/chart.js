@@ -85,14 +85,6 @@ export function renderStackedBars(container, { items, series, bucket }) {
   }, plot, axis));
 }
 
-/** Cột nhỏ không trục (tin tâm điểm ở trang chủ). */
-export function renderSpark(container, { items, series }) {
-  const max = Math.max(1, ...items.map((p) => p.total));
-  container.replaceChildren(...items.map((point) => h("span", { class: "b", title: point.total ? `${fmtInt(point.total)} tin` : null },
-    series.filter((s) => point.values[s.key]).map((s) =>
-      h("i", { style: { height: `${(point.values[s.key] / max) * 100}%`, background: s.color } })))));
-}
-
 const SVG_NS = "http://www.w3.org/2000/svg";
 function svg(tag, attrs) {
   const el = document.createElementNS(SVG_NS, tag);

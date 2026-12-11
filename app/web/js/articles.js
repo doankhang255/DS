@@ -3,7 +3,7 @@
 
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, debounce, h, icon } from "./dom.js";
-import { TECH_TYPES, TYPE_NAMES, fmtInt, sourceColor } from "./format.js";
+import { LABEL_COLORS, LABEL_NAMES, LEVELS, TECH_TYPES, TYPE_NAMES, sourceColor } from "./format.js";
 import { done, emptyState, errorState, loading, renderChrome } from "./layout.js";
 import { articleRow, pager, withDaySeps } from "./list.js";
 import { mountSearch } from "./search.js";
@@ -16,6 +16,7 @@ const SCHEMA = {
   to: { default: null },
   q: { default: null },
   symbol: { default: null },
+  level: { default: null },
   sort: { default: "date_desc" },
   page: { default: 1, type: "int" },
 };
@@ -27,7 +28,7 @@ document.querySelectorAll("[data-icon]").forEach((el) => el.replaceWith(icon(el.
 let state = readState(SCHEMA);
 let meta = null;
 let types = [];                 // loại tin hiện cho người xem này
-const signals = { counts: latest(), list: latest() };
+const signals = { list: latest() };
 const symbolSearch = mountSearch($("#f-symbol-slot"), {
   label: "Chỉ tin về công ty", placeholder: "Mã hoặc tên công ty",
   onPick: (hit) => { symbolSearch.setValue(""); update({ symbol: hit.symbol, page: 1 }); },
@@ -37,12 +38,12 @@ loading($("#list"), 6, 54);
 function update(patch, { scroll = false } = {}) {
   state = { ...state, ...patch };
   writeState(state, SCHEMA);
-  const onlyPage = Object.keys(patch).length === 1 && "page" in patch;
-  load({ scroll, countsToo: !onlyPage && !("type" in patch) && !("sort" in patch) });
+  load({ scroll });
 }
 
 function filterParams() {
-  return { source: state.source, from: state.from, to: state.to, q: state.q, symbol: state.symbol };
+  return { source: state.source, from: state.from, to: state.to, q: state.q, symbol: state.symbol,
+    level: meta?.features.sentiment && LEVELS.includes(state.level) ? state.level : null };
 }
 
 // ---------------------------------------------------------------- cột lọc
@@ -50,8 +51,7 @@ function filterParams() {
 function option(group, key, label, { dot = null, tech = false } = {}) {
   return h("button", { type: "button", role: "radio", class: `opt${tech ? " tech" : ""}`, "data-group": group, "data-key": key,
     "aria-checked": "false" }, h("span", { class: "radio", "aria-hidden": "true" }),
-  dot ? h("span", { class: "sdot", style: { background: dot } }) : null, label,
-  group === "type" ? h("span", { class: "c num", "data-count": key }) : null);
+  dot ? h("span", { class: "sdot", style: { background: dot } }) : null, label);
 }
 
 const TYPE_ORDER = Object.keys(TYPE_NAMES);
@@ -66,12 +66,25 @@ function buildFilters() {
   $("#f-types").replaceChildren(...types.map((t) => option("type", t.key, t.name, { tech: t.tech })));
   $("#f-sources").replaceChildren(option("source", "all", "Tất cả nguồn"),
     ...meta.sources.map((s, i) => option("source", s.short_key, s.name, { dot: sourceColor(s.short_key, i) })));
-  for (const group of ["#f-types", "#f-sources"]) {
+  // 5 mức sắc thái: chỉ khi đã có điểm sentiment. Tin có ít nhất 1 mã chủ thể ở mức đó (lọc mã thì xét mã đó).
+  const groups = ["#f-types", "#f-sources"];
+  if (meta.features.sentiment) {
+    $("#f-levels").replaceChildren(option("level", "all", "Tất cả sắc thái"),
+      ...LEVELS.map((k) => option("level", k, LABEL_NAMES[k], { dot: LABEL_COLORS[k] })));
+    $("#f-level-group").classList.remove("hidden");
+    groups.push("#f-levels");
+  }
+  const patchFor = (group, key) => {
+    if (group === "type") return { type: key, page: 1 };
+    if (group === "level") return { level: key === "all" ? null : key, page: 1 };
+    return { source: key, page: 1 };
+  };
+  for (const group of groups) {
     const box = $(group);
     box.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-key]");
       if (!btn) return;
-      update(btn.dataset.group === "type" ? { type: btn.dataset.key, page: 1 } : { source: btn.dataset.key, page: 1 });
+      update(patchFor(btn.dataset.group, btn.dataset.key));
     });
     box.addEventListener("keydown", (e) => {
       if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
@@ -102,7 +115,7 @@ function buildFilters() {
   $("#f-sort").addEventListener("change", (e) => update({ sort: e.target.value, page: 1 }));
   $("#f-reset").addEventListener("click", () => {
     q.value = "";
-    update({ source: "all", from: null, to: null, q: null, symbol: null, sort: "date_desc", page: 1 });
+    update({ source: "all", from: null, to: null, q: null, symbol: null, level: null, sort: "date_desc", page: 1 });
   });
   $("#f-toggle").addEventListener("click", () => {
     const open = $("#filters").classList.toggle("closed") === false;
@@ -111,13 +124,15 @@ function buildFilters() {
 }
 
 function activeFilterCount() {
-  return [state.source !== "all", state.from, state.to, state.q, state.symbol].filter(Boolean).length;
+  return [state.source !== "all", state.from, state.to, state.q, state.symbol, state.level].filter(Boolean).length;
 }
 
 function syncFilters() {
+  const level = LEVELS.includes(state.level) ? state.level : "all";
+  const source = meta.sources.some((s) => s.short_key === state.source) ? state.source : "all";
   document.querySelectorAll("#filters [data-key]").forEach((b) => {
-    const on = b.dataset.group === "type" ? b.dataset.key === state.type
-      : b.dataset.key === (meta.sources.some((s) => s.short_key === state.source) ? state.source : "all");
+    const { group, key } = b.dataset;
+    const on = key === (group === "type" ? state.type : group === "level" ? level : source);
     b.setAttribute("aria-checked", String(on));
     b.tabIndex = on ? 0 : -1;
   });
@@ -134,31 +149,16 @@ function syncFilters() {
   document.title = `${t ? t.name : "Tin tức"} · FinNews Tracker`;
 }
 
-async function loadCounts() {
-  try {
-    const data = await api("/articles/counts", filterParams(), { signal: signals.counts() });
-    document.querySelectorAll("#f-types [data-count]").forEach((el) => {
-      const key = el.dataset.count;
-      el.textContent = fmtInt(key === "all" ? data.total : data.counts[key] || 0);
-    });
-  } catch (err) {
-    if (!isAbort(err)) document.querySelectorAll("#f-types [data-count]").forEach((el) => { el.textContent = ""; });
-  }
-}
-
 // ---------------------------------------------------------------- danh sách
 
-async function load({ scroll = false, countsToo = true } = {}) {
+async function load({ scroll = false } = {}) {
   syncFilters();
-  if (countsToo) loadCounts();
   const box = $("#list");
   loading(box, 6, 54);
-  $("#list-count").textContent = "";
   try {
     const data = await api("/articles", {
       ...filterParams(), type: state.type, sort: state.sort, page: state.page, page_size: PAGE_SIZE,
     }, { signal: signals.list() });
-    $("#list-count").replaceChildren(h("b", { class: "num", text: fmtInt(data.total) }), " tin");
     if (!data.items.length) {
       emptyState(box, "Không có tin nào", "Thử bỏ bớt bộ lọc hoặc chọn loại tin khác.");
       return;

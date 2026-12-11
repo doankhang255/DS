@@ -17,29 +17,15 @@
   <main class="wrap">
     <div class="dateline" id="dateline"></div>
 
-    <section class="front" aria-label="Tin nổi bật">
-      <article class="card lead" id="lead" aria-labelledby="lead-title"></article>
-      <section class="card hot" aria-labelledby="hot-title">
-        <div class="card-h"><h2 id="hot-title">Tin mới nhất</h2><div class="r"><a class="more" href="bai-bao.html">Xem tất cả</a></div></div>
-        <ol id="hot"></ol>
-      </section>
+    <!-- mã được đánh giá tốt nhất / tệ nhất 7 ngày (ẩn khi chưa có điểm sentiment) -->
+    <section class="toprank hidden" id="toprank" aria-label="Đánh giá 7 ngày qua"></section>
+
+    <section class="card feedcard" aria-labelledby="feed-title">
+      <div class="card-h"><h2 id="feed-title">Dòng tin doanh nghiệp</h2>
+        <div class="r chips-row" id="feed-sources" role="group" aria-label="Lọc theo báo"></div></div>
+      <ul class="tfeed" id="feed" aria-live="polite"></ul>
+      <button class="morelink" type="button" id="feed-more">Xem thêm tin</button>
     </section>
-
-    <div class="sec-h" id="movers-head">
-      <h2>Mã được nhắc nhiều</h2><span class="sub" id="movers-sub"></span>
-      <a href="xep-hang.html?metric=mentions&amp;window=7" id="movers-link">Bảng xếp hạng</a>
-    </div>
-    <div class="movers" id="movers"></div>
-
-    <div class="grid-main">
-      <section class="card" aria-labelledby="feed-title">
-        <div class="card-h"><h2 id="feed-title">Dòng tin doanh nghiệp</h2>
-          <div class="r chips-row" id="feed-sources" role="group" aria-label="Lọc theo báo"></div></div>
-        <ul class="tfeed" id="feed" aria-live="polite"></ul>
-        <button class="morelink" type="button" id="feed-more">Xem thêm tin</button>
-      </section>
-      <div class="stack" id="side"></div>
-    </div>
   </main>
   <footer id="site-footer"></footer>
 </body>

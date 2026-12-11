@@ -4,7 +4,7 @@ import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, h, icon } from "./dom.js";
 import { companyName, fmtDate, fmtInt, fmtScore } from "./format.js";
 import { done, emptyState, errorState, loading, renderChrome } from "./layout.js";
-import { avatar, distBar } from "./list.js";
+import { avatar, distBar, rankChange } from "./list.js";
 import { companyUrl, readState, writeState } from "./url.js";
 
 const SCHEMA = {
@@ -93,13 +93,6 @@ function syncControls() {
   $("#r-source").value = meta.sources.some((s) => s.short_key === state.source) ? state.source : "all";
 }
 
-function change(c) {
-  if (c === null) return h("span", { class: "chg new", title: "Kỳ trước chưa có trong bảng", text: "Mới" });
-  if (c > 0) return h("span", { class: "chg up", title: `Lên ${c} hạng so với kỳ trước` }, icon("up"), String(c));
-  if (c < 0) return h("span", { class: "chg down", title: `Xuống ${-c} hạng so với kỳ trước` }, icon("down"), String(-c));
-  return h("span", { class: "chg", title: "Giữ hạng", text: "0" });
-}
-
 function renderTable(data) {
   const sentiment = data.items.some((it) => it.positive !== null);
   const scoreCol = data.metric !== "mentions";
@@ -113,7 +106,7 @@ function renderTable(data) {
         it.unscored ? h("span", { text: `· ${fmtInt(it.unscored)} chưa chấm` }) : null)) : null,
     h("td", { class: `r num${scoreCol ? " hide-m" : ""}`, text: fmtInt(it.total) }),
     scoreCol ? h("td", { class: "r num score", text: fmtScore(it.rank_score) }) : null,
-    h("td", { class: "r" }, change(it.rank_change))));
+    h("td", { class: "r" }, rankChange(it.rank_change))));
   return h("table", { class: "rank" },
     h("thead", null, h("tr", null,
       h("th", { scope: "col", class: "rk", text: "#" }),

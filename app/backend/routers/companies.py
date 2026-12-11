@@ -9,9 +9,10 @@ from fastapi import APIRouter, Path, Query
 
 from .. import db, lookups
 from ..cache import cached
-from ..params import LABELS, TYPE_KEY_BY_VALUE, DateRange, date_range, pick_bucket
+from ..config import get_settings
+from ..params import LABELS, LEVELS, TYPE_KEY_BY_VALUE, DateRange, date_range, pick_bucket
 from ..schemas import ArticlePage, CompanyOut, CompanySearchOut, SummaryOut, TimeseriesOut
-from ..sql import ARTICLE_SORTS, LABEL_FILTER, PAIRS_CTE
+from ..sql import ARTICLE_SORTS, LABEL_FILTER, LEVEL_FILTER, PAIRS_CTE
 from . import enrich
 
 router = APIRouter(prefix="/companies", tags=["công ty"])
@@ -28,7 +29,8 @@ def _context(symbol: str, d_from: date | None, d_to: date | None, source: str, m
     src = lookups.resolve_source(source)
     rng = date_range(d_from, d_to, lookups.data_through(src))
     params = {"cid": company["company_id"], "sid": src["source_id"] if src else None,
-              "model": lookups.active_model(), "mentions": mentions, "t0": rng.t0, "t1": rng.t1}
+              "model": lookups.active_model(), "mentions": mentions, "t0": rng.t0, "t1": rng.t1,
+              "strong": get_settings().sentiment_strong_threshold}
     return company, src, rng, params
 
 
@@ -79,6 +81,11 @@ def summary(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None 
                        count(*) FILTER (WHERE label = 'neutral') AS neutral,
                        count(*) FILTER (WHERE label = 'negative') AS negative,
                        count(*) FILTER (WHERE label IS NULL) AS unscored,
+                       count(*) FILTER (WHERE level = 'positive') AS lv_positive,
+                       count(*) FILTER (WHERE level = 'positive-neutral') AS lv_positive_neutral,
+                       count(*) FILTER (WHERE level = 'neutral') AS lv_neutral,
+                       count(*) FILTER (WHERE level = 'neutral-negative') AS lv_neutral_negative,
+                       count(*) FILTER (WHERE level = 'negative') AS lv_negative,
                        avg(score) AS avg_score
                 FROM pairs""", params).fetchone()
             by_source = conn.execute(f"""WITH {PAIRS_CTE}
@@ -90,6 +97,7 @@ def summary(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None 
         if params["model"]:
             sentiment = {k: row[k] for k in ("positive", "neutral", "negative", "unscored")}
             sentiment["avg_score"] = round(row["avg_score"], 4) if row["avg_score"] is not None else None
+            sentiment["levels"] = {lv: row["lv_" + lv.replace("-", "_")] for lv in LEVELS}
         return {**_echo(company, src, rng), "mentions": mentions, "total": row["total"],
                 "n_articles": row["n_articles"], "model_version": params["model"], "sentiment": sentiment,
                 "by_source": {names[r["source_id"]]: r["n"] for r in by_source},
@@ -101,14 +109,14 @@ def summary(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None 
 def timeseries(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None = TO,
                source: str = SOURCE, mentions: bool = MENTIONS,
                bucket: Literal["auto", "day", "week", "month"] = "auto",
-               group_by: Literal["auto", "label", "source"] = Query(
-                   "auto", description="auto = label khi có điểm sentiment, không thì source")):
+               group_by: Literal["auto", "label", "level", "source"] = Query(
+                   "auto", description="auto = label khi có điểm sentiment, không thì source; level = 5 mức")):
     """Mọi kỳ trong khoảng đều có mặt, kể cả kỳ 0 bài. Tuần bắt đầu thứ Hai."""
     company, src, rng, params = _context(symbol, d_from, d_to, source, mentions)
     bucket = pick_bucket(rng, bucket)
     if group_by == "auto":
         group_by = "label" if params["model"] else "source"
-    key_sql = "coalesce(label, 'unscored')" if group_by == "label" else "source_id::text"
+    key_sql = {"label": "coalesce(label, 'unscored')", "level": "coalesce(level, 'unscored')"}.get(group_by, "source_id::text")
     params = {**params, "bucket": bucket, "step": f"1 {bucket}"}
 
     def load() -> dict:
@@ -121,8 +129,8 @@ def timeseries(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | No
                                  %(step)s::interval) AS gs(period)
             LEFT JOIN agg ON agg.period = gs.period
             ORDER BY gs.period""", params)
-        if group_by == "label":
-            keys = LABELS + ["unscored"]
+        if group_by in ("label", "level"):
+            keys = (LABELS if group_by == "label" else LEVELS) + ["unscored"]
             name = {k: k for k in keys}
         else:
             name = {str(s["source_id"]): s["key"] for s in lookups.sources()}
@@ -143,17 +151,19 @@ def timeseries(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | No
 def articles(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None = TO,
              source: str = SOURCE, mentions: bool = MENTIONS,
              label: Literal["positive", "neutral", "negative", "unscored"] | None = None,
+             level: Literal["positive", "positive-neutral", "neutral", "neutral-negative", "negative", "unscored"] | None = Query(
+                 None, description="lọc theo 5 mức (dùng cùng label được, 2 điều kiện cùng phải đúng)"),
              sort: Literal["date_desc", "date_asc", "score_desc", "score_asc"] = "date_desc",
              page: int = Query(1, ge=1, le=10000), page_size: int = Query(20, ge=1, le=100)):
     company, src, rng, params = _context(symbol, d_from, d_to, source, mentions)
-    params = {**params, "label": label, "limit": page_size, "offset": (page - 1) * page_size}
+    params = {**params, "label": label, "level": level, "limit": page_size, "offset": (page - 1) * page_size}
 
     def load() -> dict:
         with db.connection() as conn:
-            total = conn.execute(f"WITH {PAIRS_CTE} SELECT count(*) AS n FROM pairs WHERE {LABEL_FILTER}",
+            total = conn.execute(f"WITH {PAIRS_CTE} SELECT count(*) AS n FROM pairs WHERE {LABEL_FILTER} AND {LEVEL_FILTER}",
                                  params).fetchone()["n"]
             rows = conn.execute(f"""WITH {PAIRS_CTE}
-                SELECT * FROM pairs WHERE {LABEL_FILTER}
+                SELECT * FROM pairs WHERE {LABEL_FILTER} AND {LEVEL_FILTER}
                 ORDER BY {ARTICLE_SORTS[sort]} LIMIT %(limit)s OFFSET %(offset)s""", params).fetchall()
             items = enrich.article_items(conn, rows)
         return {"total": total, "page": page, "page_size": page_size, "items": items}

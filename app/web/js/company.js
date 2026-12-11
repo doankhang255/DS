@@ -5,7 +5,7 @@
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, clear, h, icon } from "./dom.js";
 import {
-  LABEL_COLORS, LABEL_NAMES, LABEL_STACK, addDays, daysBetween, exchangeName, fmtAvg, fmtDate, fmtInt, pct,
+  LABEL_COLORS, LABEL_NAMES, LABEL_STACK, LEVELS, LEVEL_STACK, addDays, daysBetween, exchangeName, fmtAvg, fmtDate, fmtInt, pct,
   shortSource, sourceColor,
 } from "./format.js";
 import { done, emptyState, errorState, loading, renderChrome } from "./layout.js";
@@ -20,10 +20,11 @@ const SCHEMA = {
   to: { default: null },
   source: { default: "all" },
   label: { default: null },
+  level: { default: null },
   sort: { default: "date_desc" },
   page: { default: 1, type: "int" },
   mentions: { default: false, type: "bool" },
-  group: { default: "label" },
+  group: { default: "level" },
 };
 const PAGE_SIZE = 20;
 const PRESETS = [
@@ -48,7 +49,11 @@ if (state.symbol) showLoading();
 
 const sentimentOn = () => Boolean(meta?.features.sentiment);
 const sourceInfo = (key) => meta.sources.find((s) => s.key === key || s.short_key === key) || null;
-const groupBy = () => (sentimentOn() && state.group !== "source" ? "label" : "source");
+// Chia cột: 5 mức (mặc định), 3 nhãn (link cũ có group=label) hoặc theo nguồn.
+const groupBy = () => {
+  if (!sentimentOn() || state.group === "source") return "source";
+  return state.group === "label" ? "label" : "level";
+};
 
 function showLoading() {
   loading($("#cohead"), 1, 62, { pad: false });
@@ -98,7 +103,7 @@ function buildFilters() {
   $("#f-sort").addEventListener("change", (e) => update({ sort: e.target.value, page: 1 }, { listOnly: true }));
   if (sentimentOn()) {
     const seg = $("#f-group");
-    seg.replaceChildren(...[["label", "Theo nhãn"], ["source", "Theo nguồn"]].map(([key, text]) =>
+    seg.replaceChildren(...[["level", "Theo mức"], ["source", "Theo nguồn"]].map(([key, text]) =>
       h("button", { type: "button", "data-group": key, text, onclick: () => {
         if (groupBy() === key) return;
         state = { ...state, group: key };
@@ -131,7 +136,7 @@ function syncFilters() {
     b.setAttribute("aria-pressed", String(active));
   });
   document.querySelectorAll("#f-group [data-group]").forEach((b) =>
-    b.setAttribute("aria-pressed", String(b.dataset.group === groupBy())));
+    b.setAttribute("aria-pressed", String(b.dataset.group === (groupBy() === "label" ? "level" : groupBy()))));
 }
 
 // ---------------------------------------------------------------- thẻ đầu trang
@@ -166,11 +171,11 @@ function renderDonut() {
   box.classList.toggle("hidden", !s.total);
   if (!s.total) return;
   if (s.sentiment) {
-    const { positive, negative, neutral, unscored } = s.sentiment;
+    const { positive, negative, neutral, unscored, levels } = s.sentiment;
     const scored = positive + negative + neutral;
     const negLead = negative > positive;
-    clear(box, donut([{ n: positive, color: LABEL_COLORS.positive }, { n: negative, color: LABEL_COLORS.negative },
-      { n: neutral, color: LABEL_COLORS.neutral }, { n: unscored, color: LABEL_COLORS.unscored }]),
+    // 5 phần: xanh đậm, xanh nhạt, đỏ đậm, đỏ nhạt, xám (+ chưa chấm)
+    clear(box, donut(LEVEL_STACK.map((k) => ({ n: k === "unscored" ? unscored : levels[k], color: LABEL_COLORS[k] }))),
     h("div", null,
       h("div", { class: `big num ${negLead ? "ng" : "p"}`,
         text: scored ? `${pct(negLead ? negative : positive, scored)} ${negLead ? "tiêu cực" : "tích cực"}` : "Chưa chấm" }),
@@ -217,16 +222,18 @@ function renderCards() {
   const s = summary;
   const list = [];
   if (s.sentiment) {
-    const toggle = (label) => () => update({ label: state.label === label ? null : label, page: 1 }, { listOnly: true });
+    // 5 thẻ theo mức (bấm để lọc danh sách), thêm thẻ Chưa chấm khi có
+    const toggle = (level) => () => update({ level: state.level === level ? null : level, label: null, page: 1 },
+      { listOnly: true });
     const share = (n) => (s.total ? n / s.total : 0);
-    for (const [key, cls] of [["positive", "pos"], ["negative", "neg"], ["neutral", "neu"], ["unscored", "neu"]]) {
-      const n = s.sentiment[key];
+    const CLS = { positive: "pos", "positive-neutral": "posw", neutral: "neu", "neutral-negative": "negw", negative: "neg",
+      unscored: "neu" };
+    for (const key of [...LEVELS, "unscored"]) {
+      const n = key === "unscored" ? s.sentiment.unscored : s.sentiment.levels[key];
       if (key === "unscored" && !n) continue;
-      list.push(statCard({ cls, k: LABEL_NAMES[key], v: n, small: pct(n, s.total), color: LABEL_COLORS[key], share: share(n),
-        pressed: state.label === key, onclick: toggle(key) }));
+      list.push(statCard({ cls: CLS[key], k: LABEL_NAMES[key], v: n, small: pct(n, s.total), color: LABEL_COLORS[key],
+        share: share(n), pressed: state.level === key || (!state.level && state.label === key), onclick: toggle(key) }));
     }
-    list.push(statCard({ k: "Tổng", v: s.total, small: "tin", color: "var(--accent)", share: 1,
-      pressed: false, onclick: state.label ? () => update({ label: null, page: 1 }, { listOnly: true }) : null }));
   } else {
     // Chưa có sentiment: Tổng + số tin của từng nguồn (bấm để lọc nguồn).
     list.push(statCard({ k: "Tổng", v: s.total, small: "tin", color: "var(--accent)", share: 1 }));
@@ -239,8 +246,8 @@ function renderCards() {
         onclick: () => update({ source: picked ? "all" : src.short_key, page: 1 }) }));
     });
   }
-  cards.className = `stats${list.length === 5 ? " n5" : ""}`;
-  cards.replaceChildren(...list.slice(0, 5));
+  cards.className = `stats${list.length >= 5 ? ` n${Math.min(list.length, 6)}` : ""}`;
+  cards.replaceChildren(...list.slice(0, 6));
   done(cards);
 }
 
@@ -264,8 +271,8 @@ function renderBySource() {
 function renderSeries(ts) {
   $("#chart-title").textContent = `Số tin theo ${BUCKET_NAMES[ts.bucket]}`;
   let series;
-  if (ts.group_by === "label") {
-    series = LABEL_STACK.filter((k) => ts.keys.includes(k))
+  if (ts.group_by === "label" || ts.group_by === "level") {
+    series = (ts.group_by === "level" ? LEVEL_STACK : LABEL_STACK).filter((k) => ts.keys.includes(k))
       .filter((k) => k !== "unscored" || ts.items.some((p) => p.values.unscored))
       .map((k) => ({ key: k, name: LABEL_NAMES[k], color: LABEL_COLORS[k] }));
   } else {
@@ -274,10 +281,6 @@ function renderSeries(ts) {
       return { key, name: src?.name || key, color: sourceColor(src?.short_key || shortSource(key), i) };
     }).filter((s) => ts.items.some((p) => p.values[s.key]));
   }
-  const model = summary?.model_version || meta.model?.version;
-  $("#model-note").textContent = sentimentOn()
-    ? `Nhãn tích cực / tiêu cực do mô hình tự động chấm (${model}), chỉ để tham khảo. Rê chuột lên cột để xem số tin.`
-    : "Chưa có nhãn tích cực / tiêu cực: biểu đồ chia theo nguồn. Rê chuột lên cột để xem số tin.";
   if (!ts.items.some((p) => p.total)) {
     emptyState($("#chart"), "Không có tin trong khoảng này", "Thử nới khoảng ngày hoặc chọn Tất cả nguồn.");
   } else {
@@ -308,10 +311,11 @@ function renderListHead(total) {
   $("#list-count").textContent = total === null ? "" : fmtInt(total);
   const filter = $("#list-filter");
   filter.replaceChildren();
-  if (state.label) {
-    filter.append(h("span", { class: "ftag" }, LABEL_NAMES[state.label],
+  const picked = state.level || state.label;
+  if (picked) {
+    filter.append(h("span", { class: "ftag" }, LABEL_NAMES[picked],
       h("button", { type: "button", "aria-label": "Bỏ lọc nhãn", text: "×",
-        onclick: () => update({ label: null, page: 1 }, { listOnly: true }) })));
+        onclick: () => update({ label: null, level: null, page: 1 }, { listOnly: true }) })));
   }
 }
 
@@ -323,11 +327,12 @@ async function loadList({ scroll = false } = {}) {
   try {
     const data = await api(`/companies/${encodeURIComponent(state.symbol)}/articles`, {
       from: state.from, to: state.to, source: state.source, mentions: state.mentions, label: state.label,
-      sort, page: state.page, page_size: PAGE_SIZE,
+      level: state.level, sort, page: state.page, page_size: PAGE_SIZE,
     }, { signal: signals.list() });
     renderListHead(data.total);
     if (!data.items.length) {
-      emptyState(box, state.label ? `Không có tin ${LABEL_NAMES[state.label].toLowerCase()}` : "Không có tin nào",
+      const picked = state.level || state.label;
+      emptyState(box, picked ? `Không có tin ${LABEL_NAMES[picked].toLowerCase()}` : "Không có tin nào",
         "Trong khoảng ngày và nguồn đang chọn.");
       return;
     }
@@ -349,7 +354,7 @@ function showPicker() {
   $("#no-symbol").classList.remove("hidden");
   if (!pickSearch) {
     pickSearch = mountSearch($("#pick-search"), { placeholder: "Tìm mã hoặc tên công ty, VD: HPG, hoa phat",
-      onPick: (hit) => update({ symbol: hit.symbol, label: null, page: 1 }) });
+      onPick: (hit) => update({ symbol: hit.symbol, label: null, level: null, page: 1 }) });
   }
   pickSearch.input.focus();
 }

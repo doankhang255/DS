@@ -9,7 +9,7 @@ from fastapi import APIRouter, Query, Request
 from .. import db, lookups, r2
 from ..cache import cached
 from ..config import get_settings
-from ..params import ARTICLE_TYPES, LABELS, TYPE_KEY_BY_VALUE
+from ..params import ARTICLE_TYPES, LABELS, LEVELS, TYPE_KEY_BY_VALUE
 from ..schemas import HealthOut, MetaOut
 
 router = APIRouter(tags=["chung"])
@@ -75,10 +75,11 @@ def meta(request: Request):
             "article_types": [{"key": t["key"], "name": t["name"], "is_equity": t["is_equity"],
                                "n_articles": by_type.get(t["key"], 0)} for t in ARTICLE_TYPES],
             "labels": LABELS,
+            "levels": LEVELS,
         }
     # local_view không nằm trong cache: tuỳ máy gọi (mở web ngay trên máy chạy backend thì hiện thêm 2 loại tin kỹ thuật).
     # update_mode "github": update_public = ai cũng thấy nút; không thì web hỏi /api/admin/session bằng token admin.
     settings = get_settings()
     update_mode = settings.update_mode
-    return {**cached("meta", load), "local_view": is_local_request(request), "update_mode": update_mode,
+    return {**cached("meta", load), "strong_threshold": settings.sentiment_strong_threshold, "local_view": is_local_request(request), "update_mode": update_mode,
             "update_public": update_mode == "github" and settings.update_public}

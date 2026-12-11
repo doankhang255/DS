@@ -80,11 +80,8 @@ export function renderChrome(page) {
   const footer = $("#site-footer");
   footer.className = "foot";
   footer.replaceChildren(h("div", { class: "wrap" },
-    h("div", null, brand(),
-      h("p", { text: "Tin tức về các công ty niêm yết Việt Nam, gom từ nhiều báo và gắn theo mã cổ phiếu." }),
-      h("div", { class: "links" }, navLinks(null))),
-    h("div", null, h("b", { text: "Lưu ý" }),
-      h("p", { text: "Nhãn tích cực / tiêu cực do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư." }))));
+    h("b", { text: "Lưu ý" }),
+    h("p", { text: "Nhãn tích cực / tiêu cực do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư." })));
 
   getMeta().then((meta) => {
     freshDate.textContent = fmtDate(meta.data_through);
@@ -123,7 +120,7 @@ async function renderTape(tape) {
 
 export function loading(container, rows = 4, height = 46, { pad = true } = {}) {
   const skels = Array.from({ length: rows }, () =>
-    h("div", { class: "skel", style: { height: `${height}px`, margin: "10px 0" }, "aria-hidden": "true" }));
+    h("div", { class: "skel", style: { height: `${height / 16}rem`, margin: "0.625rem 0" }, "aria-hidden": "true" }));
   container.replaceChildren(pad ? h("div", { class: "skel-pad" }, skels) : h("div", null, skels));
   container.setAttribute("aria-busy", "true");
 }

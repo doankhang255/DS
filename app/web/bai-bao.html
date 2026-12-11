@@ -14,12 +14,13 @@
   <header id="site-header"></header>
   <main class="wrap">
     <div class="phead">
-      <div><h1>Tin tức</h1><p id="intro">Tất cả tin từ các báo, lọc theo loại tin, nguồn, ngày hoặc công ty.</p></div>
+      <div><h1>Tin tức</h1></div>
       <div class="r m-only"><button class="btn" type="button" id="f-toggle" aria-expanded="false" aria-controls="filters"></button></div>
     </div>
     <div class="layout-side">
       <aside class="card fside closed" id="filters" aria-label="Bộ lọc">
         <div class="fgroup"><h3 id="types-title">Loại tin</h3><div class="opts" id="f-types" role="radiogroup" aria-labelledby="types-title"></div></div>
+        <div class="fgroup hidden" id="f-level-group"><h3 id="levels-title">Sắc thái</h3><div class="opts" id="f-levels" role="radiogroup" aria-labelledby="levels-title"></div></div>
         <div class="fgroup"><h3 id="sources-title">Nguồn</h3><div class="opts" id="f-sources" role="radiogroup" aria-labelledby="sources-title"></div></div>
         <div class="fgroup"><h3>Khoảng ngày</h3>
           <label class="inp"><span class="lbl">Từ</span><input type="date" id="f-from" aria-label="Từ ngày"></label>
@@ -36,7 +37,6 @@
           <label class="select"><span class="sr-only">Sắp xếp</span>
             <select id="f-sort"><option value="date_desc">Mới nhất</option><option value="date_asc">Cũ nhất</option></select>
             <span data-icon="chevron"></span></label>
-          <span class="cnt" id="list-count" aria-live="polite"></span>
         </div>
         <div id="list"></div>
       </section>

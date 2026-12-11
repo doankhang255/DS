@@ -63,6 +63,8 @@ class MetaOut(_Out):
     sources: list[SourceOut]
     article_types: list[ArticleTypeOut]
     labels: list[str]
+    levels: list[str] = Field(description="5 mức sentiment, từ tích cực tới tiêu cực")
+    strong_threshold: float = Field(description="xác suất tối thiểu để positive / negative là mức rõ; dưới đó là mức hơi")
     local_view: bool = Field(False, description="mở web ngay trên máy chạy backend (localhost): hiện thêm loại Quảng cáo, "
                              "Nội dung rỗng")
     update_mode: str | None = Field(None, description='"github": nút Cập nhật chạy trên GitHub Actions; null: không có nút')
@@ -119,6 +121,8 @@ class SentimentCounts(_Out):
     negative: int
     unscored: int
     avg_score: float | None
+    levels: dict[str, int] = Field(description="số tin theo 5 mức (positive, positive-neutral, neutral, neutral-negative, "
+                                   "negative); tổng = positive + neutral + negative")
 
 
 class SummaryOut(_Out):
@@ -166,8 +170,11 @@ class ArticleItem(_Out):
     article_type: str | None
     is_subject: bool | None = Field(description="chỉ có ở danh sách bài của 1 công ty")
     label: str | None
+    level: str | None = Field(None, description="5 mức tính từ label + confidence; chỉ có khi bài kèm nhãn của 1 công ty")
     score: float | None
     subjects: list[str] = Field(description="mã các công ty chủ thể của bài")
+    subject_levels: dict[str, str | None] = Field(
+        default_factory=dict, description="mức sentiment (5 mức) của từng mã chủ thể; null = chưa chấm")
 
 
 class ArticlePage(_Out):
@@ -190,6 +197,7 @@ class ArticleCompanyOut(_Out):
     position: str
     mention_count: int
     label: str | None
+    level: str | None
     score: float | None
 
 

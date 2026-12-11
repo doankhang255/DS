@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # Model sentiment đang hiển thị. Bỏ trống: đọc app_settings.active_model_version, rồi model chấm gần nhất.
     # "none": tắt sentiment trên web (để thử giao diện khi chưa có điểm).
     active_model_version: str | None = None
+    # 5 mức sentiment (docs/ke_hoach_sentiment_5_muc.pdf): model chọn positive / negative với xác suất >= ngưỡng này là
+    # mức rõ (Tích cực / Tiêu cực), dưới ngưỡng là mức "hơi". Chỉ ảnh hưởng hiển thị: không chấm lại, không đổi Neon.
+    sentiment_strong_threshold: float = 0.8
 
     cache_ttl_seconds: int = 600
     rate_limit_per_minute: int = 120        # 0 = tắt

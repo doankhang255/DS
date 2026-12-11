@@ -105,8 +105,11 @@ SEED = 42
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--epochs", type=float, default=3.0)
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--grad-accum", type=int, default=2)
+    # 8 x 8 = batch hiệu dụng 64, như bản 32 x 2 cũ. Trên RTX 5060 8 GB (Windows + trình duyệt đã chiếm ~2 GB), vượt
+    # VRAM thì Windows đẩy phần dư sang RAM thường và train chậm ~8-30 lần. Đo 11/12/2026: batch 32 cần 9.6 GiB, batch 16
+    # 5.8 GiB (chạy thật vẫn đầy VRAM: 7.6 s/bước), batch 8 3.8 GiB ~66 mẫu/giây (gần bằng batch 16 khi không tràn).
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--grad-accum", type=int, default=8)
     parser.add_argument("--learning-rate", type=float, default=5e-5)
     parser.add_argument("--warmup-ratio", type=float, default=0.05)
     parser.add_argument("--weight-decay", type=float, default=0.01)
