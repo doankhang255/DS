@@ -18,7 +18,8 @@ title Luồng train model sentiment PhoBERT (dữ liệu trên Mac)
 start
 
 partition "1. Dữ liệu  <color:#777>prepare/build_train_corpus.py, model/common.py</color>" {
-  :**Kho equity news** trên Mac: 285.081 bài is_equity
+  :**Kho equity news** trên Mac: 257.619 bài is_equity
+  đăng tới 31/12/2025 (bài năm 2026 để riêng cho backtest)
   (4 file sạch data_news/clean + equity_news_articles.csv),
   tách câu + tách từ bằng underthesea như bước chấm
   <color:#777>data_news/sentiment/train/equity_corpus_tokenized.parquet</color>;

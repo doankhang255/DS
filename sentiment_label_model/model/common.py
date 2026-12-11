@@ -44,8 +44,12 @@ HOLDOUT_SPLIT_PATH = TUNE_HOLDOUT_DIR / "ground_truth_holdout.csv"
 TEACHER_SCORES_PATH = DATA_NEWS / "sentiment" / "article_scores_E3.parquet"
 DATA_DIR = SENTIMENT_DIR / "data"  # bảng kết quả train: metrics, dự đoán, ma trận nhầm lẫn
 MODEL_OUTPUT_DIR = SENTIMENT_DIR / "Model_Output"
-# PhoBERT gốc cho E1: tên trên Hugging Face (lần chạy đầu tải về cache) hoặc thư mục model có sẵn trên máy
-PHOBERT_BASE = os.environ.get("PHOBERT_BASE", "vinai/phobert-base-v2")
+# PhoBERT gốc cho E1: bản chép sẵn trong Model_Output/phobert-base-v2 (vinai/phobert-base-v2 trên Hugging Face
+# giờ phải đăng nhập + xin quyền mới tải được; bản này là snapshot e2375d26 lần train cũ dùng). Biến môi trường
+# PHOBERT_BASE ghi đè; không có thư mục thì dùng tên trên Hugging Face.
+LOCAL_PHOBERT_BASE = MODEL_OUTPUT_DIR / "phobert-base-v2"
+PHOBERT_BASE = os.environ.get("PHOBERT_BASE") or (
+    str(LOCAL_PHOBERT_BASE) if LOCAL_PHOBERT_BASE.exists() else "vinai/phobert-base-v2")
 # Đầu ra E1 = điểm xuất phát của E3 (bản cũ: ~/Downloads/Model_Output/phobert_domain_adapted, chép vào đây để dùng lại)
 BASE_MODEL_PATH = MODEL_OUTPUT_DIR / "phobert_domain_adapted"
 # Model đang chạy thật (bước chấm + R2 models/E3-article): script train KHÔNG ghi vào đây
@@ -375,9 +379,9 @@ def chunk_sentences_into_windows(
     one article's sentences and packs them into <= max_length windows (see
     pack_sentences_by_length) so every window can be scored, then the caller
     pools the per-chunk results back into one article-level result. For many
-    articles at once, prefer calling the tokenizer in bulk yourself and using
+    articles at once, prefer calling the tokenizer yourself and using
     pack_sentences_by_length directly - see
-    inference/score_corpus_phobert.py::build_article_chunks.
+    inference/score_equity_news.py::prepare_article.
     """
     if not sentence_strings:
         return []

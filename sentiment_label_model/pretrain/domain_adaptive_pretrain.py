@@ -20,8 +20,9 @@ What it does
 3. Hold out ``VAL_FRACTION`` of the blocks to track eval loss / perplexity - the
    signal that DAPT is actually adapting the model to the domain.
 4. Train ``AutoModelForMaskedLM`` starting from ``vinai/phobert-base-v2``
-   (``common.PHOBERT_BASE``: Hugging Face name, downloaded to the HF cache on
-   the first run, or a local model folder via the PHOBERT_BASE env var), with
+   (``common.PHOBERT_BASE``: the local copy in ``Model_Output/phobert-base-v2``
+   - the Hugging Face repo is gated now, a download needs a login - or the
+   PHOBERT_BASE env var), with
    dynamic 15% masking (``DataCollatorForLanguageModeling``).
 5. Save the adapted model + tokenizer to ``Model_Output/phobert_domain_adapted/``
    (this becomes the base checkpoint for E3
@@ -376,7 +377,8 @@ def main() -> None:
         logging_strategy="steps",
         logging_steps=50,
         learning_rate=args.learning_rate,
-        warmup_ratio=args.warmup_ratio,
+        # transformers 5 gộp warmup_ratio vào warmup_steps: số thực trong [0, 1) = tỉ lệ trên tổng số bước
+        warmup_steps=args.warmup_ratio,
         weight_decay=args.weight_decay,
         per_device_train_batch_size=args.batch_size,
         per_device_eval_batch_size=args.batch_size,

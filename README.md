@@ -59,9 +59,10 @@ thức, tên cũ trước khi đổi tên tìm từ kho tin, tên thương hiệ
 | `data_news/clean/<trang>_clean.parquet` | bộ đã làm sạch của từng trang, mỗi trang 1 bộ luật (`EDA_clean/clean_content.ipynb`) |
 | `data_news/GT.csv`, `data_news/Đức_GT.csv` | nhãn tay của 2 người gán |
 | `data_news/GT_final.csv` | nhãn tay dùng để train E3 (cột sentiment, title; có link càng tốt) |
-| `data_news/sentiment/train/equity_corpus_tokenized.parquet` | kho chữ đã tách từ cho E1 / E4 (`prepare/build_train_corpus.py`) |
+| `data_news/sentiment/train/equity_corpus_tokenized.parquet` | kho chữ đã tách từ cho E1 / E4 (`prepare/build_train_corpus.py`), chỉ bài đăng tới 31/12/2025: bài 2026 để backtest |
 | `data_news/sentiment/train/tune_holdout/*.csv` | chia Tune/Holdout cho `improve/` (tạo lần đầu, giữ cố định) |
 | `sentiment_label_model/Model_Output/` | checkpoint PhoBERT (E1, model đang chạy, model ứng viên) |
+| `sentiment_label_model/Model_Output/phobert-base-v2/` | PhoBERT gốc cho E1 (trên Hugging Face phải đăng nhập mới tải được: chép từ nơi lưu chung) |
 
 ## Chạy
 
@@ -100,7 +101,7 @@ python Crawler/crawl_dantri.py --delay 6 --workers 1
 # hoặc ô bootstrap cuối notebook.
 
 # PhoBERT
-python sentiment_label_model/prepare/build_train_corpus.py          # bước 0: kho chữ cho train
+python sentiment_label_model/prepare/build_train_corpus.py          # bước 0: kho chữ cho train (bài tới 31/12/2025)
 python sentiment_label_model/pretrain/domain_adaptive_pretrain.py   # E1
 python sentiment_label_model/model/finetune_phobert.py              # E3 -> Model_Output/phobert_finetuned_candidate
 python sentiment_label_model/inference/score_equity_news.py         # chấm các bài equity (model đang chạy)

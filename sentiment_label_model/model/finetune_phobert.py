@@ -210,7 +210,7 @@ def predict_pooled_probabilities(
 ) -> np.ndarray:
     """Run the model on every chunk, then weighted-mean-pool chunk-level
     probabilities back to one probability vector per document (matching the
-    pooling inference/score_corpus_phobert.py applies to the 126k corpus), so
+    pooling inference/score_equity_news.py applies to the equity articles), so
     CV metrics stay comparable to the pre-chunking protocol - one prediction
     per document, not per chunk."""
     chunk_logits = trainer.predict(chunk_dataset).predictions

@@ -1,14 +1,14 @@
 """Chấm sentiment cho các bài equity news (is_equity) của kho hiện tại bằng model E3
 (`Model_Output/phobert_finetuned_ground_truth`, fine-tune PhoBERT, 3 nhãn negative / neutral / positive).
 
-Khác `score_corpus_phobert.py` (chấm kho 126k cũ đã tách từ sẵn bằng VnCoreNLP):
+Khác bản chấm cũ `score_corpus_phobert.py` (đã bỏ; chấm kho 126k cũ đã tách từ sẵn bằng VnCoreNLP):
 - Đầu vào: bài có is_equity = True trong data_news/firm_extract/equity_news_articles.csv, nội dung lấy từ
   4 file data_news/clean/<trang>_clean.parquet (nối theo link).
 - Tách câu + tách từ bằng underthesea (`sent_tokenize`, `word_tokenize(format="text")`, ra dạng
   "thị_trường chứng_khoán" như VnCoreNLP), chạy song song nhiều tiến trình.
 - Văn bản chấm: nội dung như lúc huấn luyện E3; bài không có nội dung thì chấm sapo, không có sapo thì tiêu đề
   (cột text_source).
-- Giữ nguyên cách chấm bài dài của score_corpus_phobert.py: chia bài thành các cửa sổ <= 256 token theo câu
+- Giữ nguyên cách chấm bài dài của bản cũ: chia bài thành các cửa sổ <= 256 token theo câu
   (`common.pack_sentences_by_length`), chấm từng cửa sổ, gộp xác suất theo số chữ của cửa sổ
   (`common.pool_chunks_by_weight`).
 
