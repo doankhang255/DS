@@ -4,14 +4,17 @@ PAIRS_CTE: các bài của 1 công ty trong khoảng ngày, kèm nhãn của mod
 - Mặc định chỉ lấy cặp công ty chủ thể (is_subject); mentions=true thì lấy cả bài chỉ nhắc qua.
 - Mỗi bài tính 1 lần (khoá chính article_company là (article_id, company_id)); không gom tin trùng giữa các báo.
 - Model NULL (chưa có điểm) thì label/score NULL: mọi cặp tính là chưa chấm.
-- level: 5 mức tính từ label + confidence với ngưỡng %(strong)s (config.sentiment_strong_threshold).
+- level: 5 mức. Model 5 mức: lấy cột level trên Neon; model 3 lớp: tính từ label + confidence với ngưỡng
+  %(strong)s (config.sentiment_strong_threshold).
 """
 
 
 def level_sql(alias: str = "sp") -> str:
-    """Biểu thức 5 mức từ cột label / confidence của sentiment_predictions (alias). Cần tham số %(strong)s."""
+    """Biểu thức 5 mức của sentiment_predictions (alias). Model 5 mức: cột level do model chọn. Model 3 lớp (level
+    NULL): tính từ label / confidence với ngưỡng %(strong)s. Cần tham số %(strong)s."""
     return f"""CASE
     WHEN {alias}.label IS NULL THEN NULL
+    WHEN {alias}.level IS NOT NULL THEN {alias}.level::text
     WHEN {alias}.label = 'neutral' THEN 'neutral'
     WHEN {alias}.label = 'positive' AND {alias}.confidence >= %(strong)s THEN 'positive'
     WHEN {alias}.label = 'positive' THEN 'positive-neutral'

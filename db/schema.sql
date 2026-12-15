@@ -23,6 +23,11 @@ DO $$ BEGIN
   CREATE TYPE sentiment_label AS ENUM ('positive', 'neutral', 'negative');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- 5 mức của model 5 nhãn (E3 5 mức), cùng khoá với web (app/backend/params.LEVELS).
+DO $$ BEGIN
+  CREATE TYPE sentiment_level AS ENUM ('positive', 'positive-neutral', 'neutral', 'neutral-negative', 'negative');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
 
 -- Nguồn tin (domain_norm của kho).
 CREATE TABLE IF NOT EXISTS sources (
@@ -176,7 +181,11 @@ CREATE INDEX IF NOT EXISTS article_company_subject ON article_company (company_i
 -- tạo trước ngày này vẫn có cột: chạy lại file này (load_data.py --apply-schema) thì bỏ.
 ALTER TABLE article_company DROP COLUMN IF EXISTS context;
 
--- Điểm sentiment, nhiều model cùng lúc (model_version). score = prob_positive - prob_negative.
+-- Điểm sentiment, nhiều model cùng lúc (model_version).
+-- prob_negative / prob_neutral / prob_positive: 3 lớp (model 5 mức: prob_neutral = tổng 3 mức trung tính).
+-- Model 5 mức thêm level (mức model chọn) và 2 mức nghiêng; model 3 lớp để NULL (web tự tính level từ label +
+-- confidence, xem app/backend/sql.level_sql). label = level gộp về 3 lớp.
+-- score = prob_positive - prob_negative + 0.5 * (prob_neutral_positive - prob_neutral_negative) (model 3 lớp: như cũ).
 CREATE TABLE IF NOT EXISTS sentiment_predictions (
   article_id     char(16)        NOT NULL,
   company_id     integer         NOT NULL,
@@ -185,12 +194,30 @@ CREATE TABLE IF NOT EXISTS sentiment_predictions (
   prob_negative  real            NOT NULL,
   prob_neutral   real            NOT NULL,
   prob_positive  real            NOT NULL,
-  score          real GENERATED ALWAYS AS (prob_positive - prob_negative) STORED,
+  level                  sentiment_level,
+  prob_neutral_negative  real,
+  prob_neutral_positive  real,
+  score          real GENERATED ALWAYS AS (prob_positive - prob_negative
+                   + 0.5 * (coalesce(prob_neutral_positive, 0) - coalesce(prob_neutral_negative, 0))) STORED,
   confidence     real GENERATED ALWAYS AS (greatest(prob_negative, prob_neutral, prob_positive)) STORED,
   scored_at      timestamptz     NOT NULL DEFAULT now(),
   PRIMARY KEY (article_id, company_id, model_version),
   FOREIGN KEY (article_id, company_id) REFERENCES article_company ON DELETE CASCADE
 );
+-- 11/12/2026: thêm 5 mức. Database tạo trước ngày này: chạy lại file này thì thêm 3 cột và đổi công thức score
+-- (score của model 3 lớp không đổi giá trị vì 2 cột mới NULL).
+ALTER TABLE sentiment_predictions ADD COLUMN IF NOT EXISTS level sentiment_level;
+ALTER TABLE sentiment_predictions ADD COLUMN IF NOT EXISTS prob_neutral_negative real;
+ALTER TABLE sentiment_predictions ADD COLUMN IF NOT EXISTS prob_neutral_positive real;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'sentiment_predictions' AND column_name = 'score'
+                   AND generation_expression LIKE '%prob_neutral_positive%') THEN
+    ALTER TABLE sentiment_predictions DROP COLUMN score;
+    ALTER TABLE sentiment_predictions ADD COLUMN score real GENERATED ALWAYS AS (prob_positive - prob_negative
+      + 0.5 * (coalesce(prob_neutral_positive, 0) - coalesce(prob_neutral_negative, 0))) STORED;
+  END IF;
+END $$;
 
 -- 08/12/2026: bỏ bảng ticker_rankings (xếp hạng mã tính sẵn bằng job hằng ngày; job chưa từng có, bảng luôn trống,
 -- web tính xếp hạng trực tiếp ở app/backend/routers/rankings.py). Database tạo trước ngày này: chạy lại file này thì bỏ.

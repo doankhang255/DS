@@ -1,8 +1,8 @@
 @startuml train_model_flow
-' Luồng train model sentiment PhoBERT, đọc từ code trong sentiment_label_model/ (đã chuyển sang kho trên Mac:
-' 4 file sạch + equity_news_articles.csv, tách từ bằng underthesea như bước chấm). E3-article đang chạy là bản
-' train cũ trên máy GPU Windows (VnCoreNLP); số perplexity ở E1 là của lần đó.
-' Vẽ: plantuml -charset UTF-8 -tpng docs/train_model_flow.puml
+' Luồng train model sentiment PhoBERT, đọc từ code trong sentiment_label_model/ (4 file sạch +
+' equity_news_articles.csv, tách từ bằng underthesea như bước chấm). Số liệu là của lần train 5 mức 11-13/12/2026
+' trên RTX 5060 8 GB (Windows). E3-article đang chạy trên web vẫn là bản 3 nhãn cũ (VnCoreNLP).
+' Vẽ: java -jar C:/Users/doank/tools/plantuml/plantuml.jar -charset UTF-8 -tpng docs/train_model_flow.puml
 !theme plain
 skinparam defaultFontName Helvetica
 skinparam defaultFontSize 13
@@ -13,19 +13,21 @@ skinparam NoteBackgroundColor #FFFBE6
 skinparam NoteBorderColor #C9B458
 skinparam NoteFontSize 12
 
-title Luồng train model sentiment PhoBERT (dữ liệu trên Mac)
+title Luồng train model sentiment PhoBERT 5 mức (train 12/2026)
 
 start
 
 partition "1. Dữ liệu  <color:#777>prepare/build_train_corpus.py, model/common.py</color>" {
-  :**Kho equity news** trên Mac: 257.619 bài is_equity
+  :**Kho equity news**: 257.619 bài is_equity
   đăng tới 31/12/2025 (bài năm 2026 để riêng cho backtest)
   (4 file sạch data_news/clean + equity_news_articles.csv),
   tách câu + tách từ bằng underthesea như bước chấm
   <color:#777>data_news/sentiment/train/equity_corpus_tokenized.parquet</color>;
-  :**Nhãn tay** data_news/GT_final.csv (chưa có, thêm sau)
-  negative / neutral / positive
-  nối vào kho theo link, không có link thì theo trang + tiêu đề;
+  :**Nhãn tay** data_news/GT_final_ver2.csv: 2.031 bài
+  5 mức (cột sentiment): negative 477 · neutral_negative 340 ·
+  neutral 642 · neutral_positive 257 · positive 315
+  (3 nhãn cũ ở cột sentiment_3)
+  nối vào kho theo link: 1.894 bài, 137 bài dùng chữ trong file nhãn;
   note right
     Bài không tìm thấy trong kho: dùng chữ ngay trong file nhãn.
     Bỏ dòng nhãn lạ và bài rỗng.
@@ -34,19 +36,25 @@ partition "1. Dữ liệu  <color:#777>prepare/build_train_corpus.py, model/comm
 
 partition "2. E1 – Học tiếp tiếng Việt báo tài chính (DAPT)  <color:#777>pretrain/domain_adaptive_pretrain.py</color>" {
   :Bắt đầu từ **vinai/phobert-base-v2**;
-  :Bỏ các bài có trong GT_final khỏi kho (theo link)
-  (để lúc đánh giá, model chưa từng "đọc" bài kiểm tra);
+  :Bỏ 1.806 bài có trong file nhãn khỏi kho (theo link)
+  (để lúc đánh giá, model chưa từng "đọc" bài kiểm tra)
+  → còn 255.508 bài;
   :Gói nguyên câu thành khối ≤ 256 token
   (không cắt giữa câu, không nối 2 bài),
-  giữ 5% khối để đo perplexity;
+  → 640.666 khối, giữ 5% (32.034) để đo perplexity;
   :Masked LM: che ngẫu nhiên 15% token rồi đoán lại
-  3 epoch, batch 32 × 2, lr 5e-5;
+  3 epoch, batch 8 × tích luỹ 8 (= 64), lr 5e-5, bf16;
+  note right
+    Batch 8 cho vừa 8 GB VRAM: batch lớn hơn tràn sang
+    RAM thường (Windows), chậm 8–30 lần.
+    28.530 bước, ~9,5 giờ.
+  end note
   :**phobert_domain_adapted**
-  lần train cũ: perplexity 8,25 → 3,82;
+  perplexity 6,21 → 2,92;
 }
 
 partition "3. E3 – Fine-tune toàn phần  <color:#777>model/finetune_phobert.py</color>" {
-  :Encoder E1 + đầu phân loại 3 nhãn mới; <<#EAF5EA>>
+  :Encoder E1 + đầu phân loại 5 mức mới; <<#EAF5EA>>
   :Mỗi bài cắt thành cửa sổ ≤ 256 token theo câu,
   mỗi cửa sổ mang nhãn của bài; <<#EAF5EA>>
   :CV 5 fold phân tầng:
@@ -56,9 +64,13 @@ partition "3. E3 – Fine-tune toàn phần  <color:#777>model/finetune_phobert.
     (đếm theo bài, không theo cửa sổ).
     5 epoch, batch 16, lr 2e-5, seed 42 (bf16 khi có GPU CUDA).
     Xác suất của bài = trung bình các cửa sổ theo số từ
-    → macro-F1, ma trận nhầm lẫn (out-of-fold).
+    → macro-F1, ma trận nhầm lẫn (out-of-fold),
+    báo thêm số gộp về 3 lớp. ~15 phút.
   end note
-  :Fit cuối trên **toàn bộ** GT_final
+  :Kết quả out-of-fold (2.031 bài):
+  macro-F1 5 mức **0,671**, accuracy 0,691
+  gộp 3 lớp: macro-F1 0,776, accuracy 0,811; <<#EAF5EA>>
+  :Fit cuối trên **toàn bộ** 2.031 bài
   (số CV ở trên là ước lượng hiệu năng của model này); <<#EAF5EA>>
   :**phobert_finetuned_candidate** (model ứng viên)
   RobertaForSequenceClassification, ~540 MB
@@ -68,31 +80,37 @@ partition "3. E3 – Fine-tune toàn phần  <color:#777>model/finetune_phobert.
 partition "4. Kiểm tra độ tin cậy, không đổi model  <color:#777>improve/</color>" {
   fork
     :seed_variance_finetune.py
-    E3 với 5 seed
-    → macro-F1 trung bình ± độ lệch;
+    E3 với 5 seed (giữ cố định cách chia fold)
+    → macro-F1 5 mức 0,671 ± 0,003
+    (gộp 3 lớp 0,776 ± 0,004);
   fork again
     :repeated_cv_tune_holdout.py
-    chia Tune 70% / Holdout 30% (tạo lần đầu, giữ cố định),
-    CV lặp trên Tune, kiểm Holdout 1 lần;
-  fork again
-    :distill_phobert.py (E4)
-    học thêm xác suất E3 đã chấm
-    (article_scores_E3.parquet)
-    trên 5.000 bài chưa có nhãn;
+    chia Tune 1.421 / Holdout 610 bài (tạo lần đầu, giữ cố định),
+    CV lặp trên Tune, kiểm Holdout 1 lần
+    → 1 lượt: Holdout macro-F1 5 mức 0,660;
     note right
-      --save-production ghi vào phobert_distill_candidate,
-      không ghi đè model đang chạy.
+      Đã thử distill (học thêm xác suất model thầy
+      trên 5.000 bài chưa nhãn): Holdout 0,669,
+      không hơn fine-tune thuần có ý nghĩa → đã bỏ.
     end note
   end fork
 }
 
 partition "5. Đưa vào chạy" {
+  :Chấm thử cả kho bằng model ứng viên
+  score_equity_news.py (SENTIMENT_MODEL_PATH): 285.081 bài, ~53 phút
+  → data_news/sentiment/article_scores_E3.parquet;
+  note right
+    Chấm cửa sổ dài trước để bộ nhớ GPU không phình.
+    GT 93% là vietstock: model chưa được kiểm trên
+    stockbiz / baodautu / dantri (43% kho).
+  end note
   :Xem số CV của model ứng viên, được thì thay bằng tay vào
   <color:#777>Model_Output/phobert_finetuned_ground_truth</color>
   kèm model_version mới;
   :Đẩy lên R2 **models/{model_version}/** (6 file);
   :GitHub Actions chạy score_equity_news.py
-  → Neon sentiment_predictions (hiện là E3-article);
+  → Neon sentiment_predictions (hiện vẫn là E3-article 3 nhãn);
   note right
     Train và chạy cùng tách từ bằng underthesea
     (bản E3-article cũ train bằng VnCoreNLP).

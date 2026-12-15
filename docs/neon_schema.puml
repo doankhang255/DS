@@ -74,9 +74,12 @@ entity "sentiment_predictions\n<size:10>246.995 dòng · nhãn của cặp chủ
   --
   * label : sentiment_label <color:#777>positive / neutral / negative</color>
   * prob_negative : real
-  * prob_neutral : real
+  * prob_neutral : real <color:#777>model 5 mức: tổng 3 mức trung tính</color>
   * prob_positive : real
-  score : real <color:#777>tự tính = prob_positive - prob_negative</color>
+  level : sentiment_level <color:#777>model 5 mức; model 3 lớp NULL</color>
+  prob_neutral_negative : real <color:#777>model 5 mức</color>
+  prob_neutral_positive : real <color:#777>model 5 mức</color>
+  score : real <color:#777>tự tính = prob_positive - prob_negative + 0.5 * (neutral_positive - neutral_negative)</color>
   confidence : real <color:#777>tự tính = xác suất lớn nhất</color>
   * scored_at : timestamptz
 }

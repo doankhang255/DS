@@ -26,7 +26,8 @@ TYPE_BY_KEY = {t["key"]: t for t in ARTICLE_TYPES}
 TYPE_KEY_BY_VALUE = {t["value"]: t["key"] for t in ARTICLE_TYPES}
 
 LABELS = ["positive", "neutral", "negative"]
-# 5 mức, từ tích cực tới tiêu cực: tính từ label + confidence (sql.level_sql), không lưu trên Neon.
+# 5 mức, từ tích cực tới tiêu cực (sql.level_sql): model 5 mức lưu ở sentiment_predictions.level; model 3 lớp
+# thì tính từ label + confidence.
 LEVELS = ["positive", "positive-neutral", "neutral", "neutral-negative", "negative"]
 
 # baodautu lưu đường dẫn mục thay cho tên mục.

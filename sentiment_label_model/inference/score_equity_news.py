@@ -1,5 +1,7 @@
 """Chấm sentiment cho các bài equity news (is_equity) của kho hiện tại bằng model E3
-(`Model_Output/phobert_finetuned_ground_truth`, fine-tune PhoBERT, 3 nhãn negative / neutral / positive).
+(`Model_Output/phobert_finetuned_ground_truth`, fine-tune PhoBERT). Nhận cả 2 loại model, đọc từ config.json:
+3 nhãn negative / neutral / positive, hoặc 5 mức negative / neutral_negative / neutral / neutral_positive / positive
+(model/finetune_phobert.py --labels 5).
 
 Khác bản chấm cũ `score_corpus_phobert.py` (đã bỏ; chấm kho 126k cũ đã tách từ sẵn bằng VnCoreNLP):
 - Đầu vào: bài có is_equity = True trong data_news/firm_extract/equity_news_articles.csv, nội dung lấy từ
@@ -17,6 +19,10 @@ article_type, text_source, n_windows, prob_negative, prob_neutral, prob_positive
 net_sentiment_score (= prob_positive - prob_negative), content_hash (= sha1(title, description, content), cùng
 công thức db/load_data.content_hashes). Kèm <out-dir>/scored_state.json: dấu vân tay model + cách chấm, dấu vân tay
 đầu vào (kích thước + giờ sửa) của lần chấm gần nhất.
+Model 5 mức: prob_neutral = tổng 3 mức trung tính, thêm cột prob_neutral_negative, prob_neutral_positive, level
+(mức có xác suất lớn nhất, khoá web: positive / positive-neutral / neutral / neutral-negative / negative);
+label = level gộp về 3 lớp; net_sentiment_score = prob_positive - prob_negative
++ 0.5 * (prob_neutral_positive - prob_neutral_negative). Đổi model 3 lớp -> 5 mức là đổi model: chấm lại cả kho.
 
 5 chế độ (chạy từ gốc repo):
 
@@ -96,14 +102,44 @@ _spec = importlib.util.spec_from_file_location("sentiment_common", SENTIMENT_DIR
 common = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(common)
 MAX_LENGTH, VALID_LABELS = common.MAX_LENGTH, common.VALID_LABELS
+FINE_LABELS = common.FINE_LABELS
 
 PROB_COLUMNS = ["prob_negative", "prob_neutral", "prob_positive"]
-PART_COLUMNS = ["article_id", "link", "domain_norm", "article_type", "text_source", "n_windows", *PROB_COLUMNS]
-OUT_COLUMNS = [*PART_COLUMNS, "label", "net_sentiment_score", "content_hash"]
+# Model 5 mức: prob_neutral = tổng 3 mức trung tính; thêm 2 mức nghiêng và cột level (khoá web, common.FINE_TO_LEVEL)
+TILT_COLUMNS = ["prob_neutral_negative", "prob_neutral_positive"]
 META_COLUMNS = ["link", "domain_norm", "article_type"]
-# Kiểu cột của file điểm: --only không có bài nào vẫn ghi file rỗng đúng kiểu (không thành cột null)
-OUT_DTYPES = {**{c: "str" for c in OUT_COLUMNS}, "n_windows": "int64",
-              **{c: "float64" for c in [*PROB_COLUMNS, "net_sentiment_score"]}}
+
+
+@lru_cache(maxsize=None)
+def model_labels() -> tuple[str, ...]:
+    """Thứ tự nhãn của model (config.json id2label), không nạp model: 3 lớp VALID_LABELS hoặc 5 mức FINE_LABELS."""
+    config_path = MODEL_PATH / "config.json"
+    if not config_path.exists():
+        return tuple(VALID_LABELS)
+    id2label = json.loads(config_path.read_text(encoding="utf-8"))["id2label"]
+    labels = [id2label[str(i)] for i in range(len(id2label))]
+    if labels not in (VALID_LABELS, FINE_LABELS):
+        raise SystemExit(f"Thứ tự nhãn của model {labels} không phải {VALID_LABELS} hay {FINE_LABELS}")
+    return tuple(labels)
+
+
+def is_fine() -> bool:
+    return list(model_labels()) == FINE_LABELS
+
+
+def part_columns() -> list[str]:
+    return ["article_id", "link", "domain_norm", "article_type", "text_source", "n_windows", *PROB_COLUMNS,
+            *(TILT_COLUMNS if is_fine() else [])]
+
+
+def out_columns() -> list[str]:
+    return [*part_columns(), "label", *(["level"] if is_fine() else []), "net_sentiment_score", "content_hash"]
+
+
+def out_dtypes() -> dict[str, str]:
+    """Kiểu cột của file điểm: --only không có bài nào vẫn ghi file rỗng đúng kiểu (không thành cột null)."""
+    floats = [*PROB_COLUMNS, *(TILT_COLUMNS if is_fine() else []), "net_sentiment_score"]
+    return {**{c: "str" for c in out_columns()}, "n_windows": "int64", **{c: "float64" for c in floats}}
 
 _TOKENIZER = None
 
@@ -205,6 +241,9 @@ def method_fingerprint() -> str:
              f"underthesea={metadata.version('underthesea')}",
              *(inspect.getsource(fn) for fn in (choose_text, prepare_article, common.pack_sentences_by_length,
                                                  common.pool_chunks_by_weight))]
+    if is_fine():  # model 3 lớp: giữ nguyên dấu vân tay cũ, không phải chấm lại cả kho
+        parts += [f"FINE_LABELS={FINE_LABELS}", f"FINE_TO_LEVEL={common.FINE_TO_LEVEL}",
+                  inspect.getsource(pooled_columns), inspect.getsource(finalize)]
     return hashlib.sha1("\n".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -235,7 +274,7 @@ def write_state(out_dir: Path, model_version: str, n_articles: int, inputs: dict
 def write_scores(out_dir: Path, scores: pd.DataFrame) -> Path:
     out_path = out_dir / OUT_NAME
     tmp = out_path.with_name(out_path.name + ".tmp")
-    scores[OUT_COLUMNS].to_parquet(tmp, index=False)
+    scores[out_columns()].to_parquet(tmp, index=False)
     os.replace(tmp, out_path)
     return out_path
 
@@ -283,17 +322,23 @@ def load_model(device_name: str = "auto"):
     device = torch.device(device_name)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH, use_fast=False, local_files_only=True)
     model = AutoModelForSequenceClassification.from_pretrained(MODEL_PATH, local_files_only=True).to(device).eval()
-    if [model.config.id2label[i] for i in range(len(VALID_LABELS))] != VALID_LABELS:
-        raise SystemExit(f"Thứ tự nhãn của model {model.config.id2label} khác {VALID_LABELS}")
+    labels = list(model_labels())
+    if model.config.num_labels != len(labels) or [model.config.id2label[i] for i in range(len(labels))] != labels:
+        raise SystemExit(f"Thứ tự nhãn của model {model.config.id2label} khác {labels}")
     return model, device, tokenizer.pad_token_id
 
 
 def score_windows(windows: list[list[int]], model, device, batch_size: int, pad_id: int) -> np.ndarray:
-    """Xác suất [negative, neutral, positive] của từng cửa sổ; xếp theo độ dài để giảm padding."""
+    """Xác suất theo model_labels() của từng cửa sổ; xếp theo độ dài để giảm padding.
+
+    Chấm từ cửa sổ DÀI nhất trước: batch đầu cấp phát khối bộ nhớ lớn nhất, các batch sau ngắn hơn dùng lại khối đó.
+    Xếp tăng dần thì mỗi batch lại cần khối to hơn khối đã giữ, bộ nhớ đệm của PyTorch phình dần. Trên Windows (WDDM)
+    cấp phát không báo hết VRAM mà tràn sang RAM thường, nên chấm chậm khoảng 40 lần (đo 12/12/2026 trên RTX 5060:
+    ~5 cửa sổ/giây thay vì ~180)."""
     import torch
 
-    order = np.argsort([len(ids) for ids in windows], kind="stable")
-    probs = np.zeros((len(windows), len(VALID_LABELS)), dtype=np.float32)
+    order = np.argsort([-len(ids) for ids in windows], kind="stable")
+    probs = np.zeros((len(windows), len(model_labels())), dtype=np.float32)
     with torch.inference_mode():
         for start in range(0, len(order), batch_size):
             batch = [windows[i] for i in order[start:start + batch_size]]
@@ -308,13 +353,25 @@ def score_windows(windows: list[list[int]], model, device, batch_size: int, pad_
     return probs
 
 
+def pooled_columns(pooled: np.ndarray) -> dict[str, np.ndarray]:
+    """Xác suất cả bài theo model_labels() -> cột của file điểm. Model 5 mức: prob_neutral = tổng 3 mức trung
+    tính, thêm prob_neutral_negative / prob_neutral_positive."""
+    if not is_fine():
+        return {column: pooled[:, i] for i, column in enumerate(PROB_COLUMNS)}
+    p = {label: pooled[:, i] for i, label in enumerate(FINE_LABELS)}
+    return {"prob_negative": p["negative"],
+            "prob_neutral": p["neutral_negative"] + p["neutral"] + p["neutral_positive"],
+            "prob_positive": p["positive"],
+            "prob_neutral_negative": p["neutral_negative"], "prob_neutral_positive": p["neutral_positive"]}
+
+
 def part_path(parts_dir: Path, start: int, end: int) -> Path:
     return parts_dir / f"part_{start:06d}_{end - 1:06d}.parquet"
 
 
 def score_frame(articles: pd.DataFrame, model, device, pad_id: int, workers: int, batch_size: int,
                 part_size: int, parts_dir: Path | None = None) -> pd.DataFrame:
-    """Chấm các bài, giữ thứ tự -> PART_COLUMNS (bài không có chữ nào: xác suất NaN). parts_dir: ghi từng phần ra
+    """Chấm các bài, giữ thứ tự -> part_columns() (bài không có chữ nào: xác suất NaN). parts_dir: ghi từng phần ra
     đĩa, chạy lại thì bỏ qua phần đã có; không có thì giữ trong bộ nhớ."""
     n = len(articles)
     bounds = [(s, min(s + part_size, n)) for s in range(0, n, part_size)]
@@ -338,20 +395,20 @@ def score_frame(articles: pd.DataFrame, model, device, pad_id: int, workers: int
             weights = np.array([w for _, article_weights in prepared for w in article_weights], dtype=np.float64)
             doc_index = np.repeat(np.arange(e - s), [len(article_windows) for article_windows, _ in prepared])
             probs = (score_windows(windows, model, device, batch_size, pad_id) if windows
-                     else np.zeros((0, len(VALID_LABELS)), dtype=np.float32))
+                     else np.zeros((0, len(model_labels())), dtype=np.float32))
             pooled = common.pool_chunks_by_weight(probs, doc_index, weights, e - s)
 
             part = articles.iloc[s:e][["article_id", *META_COLUMNS, "text_source"]].copy()
             part["n_windows"] = [len(article_windows) for article_windows, _ in prepared]
-            for i, column in enumerate(PROB_COLUMNS):
-                part[column] = pooled[:, i]
+            for column, values in pooled_columns(pooled).items():
+                part[column] = values
             if parts_dir is not None:
                 path = part_path(parts_dir, s, e)
                 tmp = path.with_name(path.name + ".tmp")
-                part[PART_COLUMNS].to_parquet(tmp, index=False)
+                part[part_columns()].to_parquet(tmp, index=False)
                 os.replace(tmp, path)
             else:
-                in_memory[(s, e)] = part[PART_COLUMNS]
+                in_memory[(s, e)] = part[part_columns()]
             done_articles += e - s
             elapsed = time.perf_counter() - started
             remaining = (total - done_articles) * elapsed / done_articles
@@ -369,23 +426,39 @@ def score_frame(articles: pd.DataFrame, model, device, pad_id: int, workers: int
         parts = [pd.read_parquet(part_path(parts_dir, s, e)) for s, e in bounds]
     else:
         parts = [in_memory[b] for b in bounds]
-    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=PART_COLUMNS)
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=part_columns())
 
 
 def finalize(scores: pd.DataFrame) -> pd.DataFrame:
-    """Thêm label + net_sentiment_score từ 3 xác suất."""
-    probs = scores[PROB_COLUMNS].to_numpy()
-    scores["label"] = [VALID_LABELS[i] for i in probs.argmax(axis=1)] if len(scores) else []
-    scores["net_sentiment_score"] = scores["prob_positive"] - scores["prob_negative"]
+    """Thêm label + net_sentiment_score (model 5 mức: thêm level).
+
+    Model 3 lớp: label = xác suất lớn nhất, net = P(positive) - P(negative).
+    Model 5 mức: level = mức có xác suất lớn nhất trong 5 mức (khoá web), label = level gộp về 3 lớp,
+    net = P(positive) - P(negative) + 0.5 * (P(neutral_positive) - P(neutral_negative)) (cùng công thức cột score
+    trên Neon)."""
+    if not is_fine():
+        probs = scores[PROB_COLUMNS].to_numpy()
+        scores["label"] = [VALID_LABELS[i] for i in probs.argmax(axis=1)] if len(scores) else []
+        scores["net_sentiment_score"] = scores["prob_positive"] - scores["prob_negative"]
+        return scores
+    neutral_pure = scores["prob_neutral"] - scores["prob_neutral_negative"] - scores["prob_neutral_positive"]
+    fine = np.column_stack([scores["prob_negative"], scores["prob_neutral_negative"], neutral_pure,
+                            scores["prob_neutral_positive"], scores["prob_positive"]]).astype(np.float64)
+    picked = [FINE_LABELS[i] for i in fine.argmax(axis=1)] if len(scores) else []
+    scores["level"] = [common.FINE_TO_LEVEL[label] for label in picked]
+    scores["label"] = [common.FINE_TO_COARSE[label] for label in picked]
+    scores["net_sentiment_score"] = (scores["prob_positive"] - scores["prob_negative"]
+                                     + 0.5 * (scores["prob_neutral_positive"] - scores["prob_neutral_negative"]))
     return scores
 
 
 def same_scores(a: pd.DataFrame, b: pd.DataFrame) -> bool:
     """Cùng dòng, cùng thứ tự, cùng giá trị (không so kiểu cột: str / object)."""
-    if len(a) != len(b):
+    columns = out_columns()
+    if len(a) != len(b) or not set(columns) <= set(a.columns) & set(b.columns):
         return False
-    a, b = a[OUT_COLUMNS].reset_index(drop=True), b[OUT_COLUMNS].reset_index(drop=True)
-    return all(np.array_equal(a[c].to_numpy(object), b[c].to_numpy(object)) for c in OUT_COLUMNS)
+    a, b = a[columns].reset_index(drop=True), b[columns].reset_index(drop=True)
+    return all(np.array_equal(a[c].to_numpy(object), b[c].to_numpy(object)) for c in columns)
 
 
 def label_counts(scores: pd.DataFrame) -> str:
@@ -444,7 +517,7 @@ def run_incremental(args) -> None:
     print(f"{len(articles):,} bài is_equity; chấm {len(todo):,} ({int(is_new.sum()):,} mới, {int(changed.sum()):,} "
           f"đổi nội dung); bỏ {len(removed):,} bài không còn is_equity; {n_empty} bài không có chữ", flush=True)
 
-    fresh = pd.DataFrame(columns=PART_COLUMNS)
+    fresh = pd.DataFrame(columns=part_columns())
     if len(todo):
         workers = max(1, min(args.workers, math.ceil(len(todo) / ARTICLES_PER_WORKER)))
         model, device, pad_id = load_model(args.device)
@@ -457,12 +530,12 @@ def run_incremental(args) -> None:
     fresh = finalize(fresh[~no_text].reset_index(drop=True))
 
     keep = old[old["article_id"].isin(articles.loc[unchanged, "article_id"])]
-    score_columns = [c for c in OUT_COLUMNS if c not in META_COLUMNS]
+    score_columns = [c for c in out_columns() if c not in META_COLUMNS]
     # Không ghép khung rỗng (cột object) để giữ kiểu số của cột xác suất
     merged = pd.concat([frame[score_columns] for frame in (keep, fresh) if len(frame)] or [keep[score_columns]],
                        ignore_index=True)
     scores = articles[["article_id", *META_COLUMNS]].merge(merged, on="article_id", how="inner", validate="one_to_one")
-    scores = scores[OUT_COLUMNS]
+    scores = scores[out_columns()]
 
     n_empty += int(no_text.sum())
     extra = f", {n_empty} bài không có chữ (không chấm)" if n_empty else ""
@@ -550,7 +623,7 @@ def run_only(args) -> None:
     todo = articles[~empty].reset_index(drop=True)
     print(f"{len(articles):,} bài is_equity; chấm {len(todo):,}, {int(empty.sum())} bài không có chữ", flush=True)
 
-    fresh = pd.DataFrame(columns=PART_COLUMNS)
+    fresh = pd.DataFrame(columns=part_columns())
     if len(todo):
         workers = max(1, min(args.workers, math.ceil(len(todo) / ARTICLES_PER_WORKER)))
         model, device, pad_id = load_model(args.device)
@@ -565,7 +638,7 @@ def run_only(args) -> None:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_name(out_path.name + ".tmp")
-    fresh[OUT_COLUMNS].astype(OUT_DTYPES).to_parquet(tmp, index=False)
+    fresh[out_columns()].astype(out_dtypes()).to_parquet(tmp, index=False)
     os.replace(tmp, out_path)
     n_empty = int(empty.sum() + no_text.sum())
     print(f"{rel(out_path)}: {len(fresh):,} bài")

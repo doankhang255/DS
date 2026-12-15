@@ -3,7 +3,7 @@
 Dữ liệu train lấy từ kho trên máy Mac (đường dẫn tính từ gốc repo):
 - 4 file sạch data_news/clean/<trang>_clean.parquet + danh sách bài equity data_news/firm_extract/equity_news_articles.csv
   -> prepare/build_train_corpus.py tách câu + tách từ bằng underthesea (như bước chấm) -> CORPUS_PATH.
-- Nhãn tay: GROUND_TRUTH_PATH (data_news/GT_final.csv, chưa có: người dùng thêm sau). Mỗi dòng nhãn được nối vào kho
+- Nhãn tay: GROUND_TRUTH_PATH (data_news/GT_final_ver2.csv: 5 mức ở cột sentiment, 3 lớp ở sentiment_3). Mỗi dòng nhãn được nối vào kho
   theo link, file nhãn không có link thì theo (trang, tiêu đề). Văn bản lấy từ kho, cùng cách chọn với bước chấm (nội
   dung, không có thì sapo, không có nữa thì tiêu đề); bài không thấy trong kho thì lấy văn bản trong chính file nhãn.
 
@@ -32,16 +32,16 @@ DATA_NEWS = ROOT / "data_news"
 CLEAN_DIR = DATA_NEWS / "clean"
 CLEAN_SITES = ("vietstock", "stockbiz", "baodautu", "dantri")
 EQUITY_PATH = DATA_NEWS / "firm_extract" / "equity_news_articles.csv"
-# Nhãn tay: để trống, người dùng thêm file sau. Cột bắt buộc: sentiment, title; có link (hoặc domain_norm) thì nối vào
-# kho chắc hơn; có description / content thì dùng được cả khi bài không còn trong kho.
-GROUND_TRUTH_PATH = DATA_NEWS / "GT_final.csv"
+# Nhãn tay. Cột bắt buộc: sentiment, title; có link (hoặc domain_norm) thì nối vào kho chắc hơn; có description /
+# content thì dùng được cả khi bài không còn trong kho. GT_final_ver2.csv: cột sentiment có 5 mức (FINE_LABELS), cột
+# sentiment_3 giữ nhãn 3 lớp gốc (các script 3 lớp đọc cột này, xem _read_ground_truth).
+GROUND_TRUTH_PATH = DATA_NEWS / "GT_final_ver2.csv"
+COARSE_LABEL_COLUMN = "sentiment_3"
 TRAIN_DIR = DATA_NEWS / "sentiment" / "train"
 CORPUS_PATH = TRAIN_DIR / "equity_corpus_tokenized.parquet"
 TUNE_HOLDOUT_DIR = TRAIN_DIR / "tune_holdout"
 TUNE_SPLIT_PATH = TUNE_HOLDOUT_DIR / "ground_truth_tune.csv"
 HOLDOUT_SPLIT_PATH = TUNE_HOLDOUT_DIR / "ground_truth_holdout.csv"
-# Điểm model đang chạy trên cả kho (score_equity_news.py): xác suất "thầy" cho improve/distill_phobert.py
-TEACHER_SCORES_PATH = DATA_NEWS / "sentiment" / "article_scores_E3.parquet"
 DATA_DIR = SENTIMENT_DIR / "data"  # bảng kết quả train: metrics, dự đoán, ma trận nhầm lẫn
 MODEL_OUTPUT_DIR = SENTIMENT_DIR / "Model_Output"
 # PhoBERT gốc cho E1: bản chép sẵn trong Model_Output/phobert-base-v2 (vinai/phobert-base-v2 trên Hugging Face
@@ -75,6 +75,37 @@ LABEL_ALIASES = {
     "pos": "positive",
     "positive": "positive",
 }
+# 5 mức (finetune_phobert.py và các script improve/, --labels 5). Tách riêng khỏi VALID_LABELS: các cột
+# prob_negative / neutral / positive (file dự đoán, DB) vẫn là 3 lớp, prob_neutral = tổng 3 mức trung tính. Gộp 5 -> 3: hai mức neutral_* về neutral (đúng như
+# nhãn gốc trong sentiment_3), nên F1 3 lớp gộp lại so được với E3 3 lớp cũ.
+FINE_LABELS = ["negative", "neutral_negative", "neutral", "neutral_positive", "positive"]
+FINE_TO_COARSE = {
+    "negative": "negative",
+    "neutral_negative": "neutral",
+    "neutral": "neutral",
+    "neutral_positive": "neutral",
+    "positive": "positive",
+}
+# Khoá 5 mức trên web / Neon (cột sentiment_predictions.level, app/backend/params.LEVELS)
+FINE_TO_LEVEL = {
+    "negative": "negative",
+    "neutral_negative": "neutral-negative",
+    "neutral": "neutral",
+    "neutral_positive": "positive-neutral",
+    "positive": "positive",
+}
+# Điểm liên tục -1..1 từ xác suất 5 mức (tổng có trọng số)
+FINE_SCORE_WEIGHTS = {"negative": -1.0, "neutral_negative": -0.5, "neutral": 0.0, "neutral_positive": 0.5,
+                      "positive": 1.0}
+FINE_LABEL_ALIASES = {
+    **LABEL_ALIASES,
+    "neutral_negative": "neutral_negative",
+    "neutral-negative": "neutral_negative",
+    "neutral negative": "neutral_negative",
+    "neutral_positive": "neutral_positive",
+    "neutral-positive": "neutral_positive",
+    "neutral positive": "neutral_positive",
+}
 RANDOM_SEED = 42
 MAX_LENGTH = 256
 VAL_SIZE = 0.2
@@ -85,6 +116,12 @@ def normalize_label(value: object) -> str | None:
     if pd.isna(value):
         return None
     return LABEL_ALIASES.get(str(value).strip().casefold())
+
+
+def normalize_fine_label(value: object) -> str | None:
+    if pd.isna(value):
+        return None
+    return FINE_LABEL_ALIASES.get(str(value).strip().casefold())
 
 
 # ---------------------------------------------------------------- tách từ
@@ -164,18 +201,30 @@ def _require_ground_truth(path: Path) -> None:
         )
 
 
-def _read_ground_truth(path: Path) -> pd.DataFrame:
-    """File nhãn -> các dòng có nhãn hợp lệ, thêm ground_truth_label và gt_key."""
+def _read_ground_truth(path: Path, fine: bool = False) -> pd.DataFrame:
+    """File nhãn -> các dòng có nhãn hợp lệ, thêm ground_truth_label, ground_truth_label_3 và gt_key.
+
+    fine=False (mặc định, mọi script 3 lớp): ground_truth_label 3 lớp, lấy từ cột sentiment_3 nếu file có, không thì
+    từ cột sentiment. fine=True (E3 5 mức): ground_truth_label theo FINE_LABELS lấy từ cột sentiment."""
     _require_ground_truth(path)
     raw = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
     missing = {LABEL_COLUMN, "title"}.difference(raw.columns)
     if missing:
         raise ValueError(f"File nhãn {path} thiếu cột {sorted(missing)}")
-    out = raw.assign(ground_truth_label=raw[LABEL_COLUMN].map(normalize_label))
+    coarse_column = COARSE_LABEL_COLUMN if COARSE_LABEL_COLUMN in raw.columns else LABEL_COLUMN
+    if fine:
+        labels = raw[LABEL_COLUMN].map(normalize_fine_label)
+        allowed = FINE_LABELS
+    else:
+        labels = raw[coarse_column].map(normalize_label)
+        allowed = VALID_LABELS
+    out = raw.assign(ground_truth_label=labels)
     n_bad = int(out["ground_truth_label"].isna().sum())
-    out = out[out["ground_truth_label"].isin(VALID_LABELS)].reset_index(drop=True)
+    out = out[out["ground_truth_label"].isin(allowed)].reset_index(drop=True)
     if out.empty:
-        raise ValueError(f"File nhãn {path} không có dòng nào nhãn negative / neutral / positive")
+        raise ValueError(f"File nhãn {path} không có dòng nào nhãn {' / '.join(allowed)}")
+    out["ground_truth_label_3"] = (out["ground_truth_label"].map(FINE_TO_COARSE) if fine
+                                   else out["ground_truth_label"])
     keys = None
     for column in ("id", "source_row_id"):
         if column in out.columns and out[column].ne("").all() and out[column].is_unique:
@@ -216,13 +265,14 @@ def _ground_truth_cache_path(path: Path) -> Path:
     return TRAIN_DIR / f"ground_truth_segmented_{digest.hexdigest()[:12]}.parquet"
 
 
-def load_ground_truth(path: Path = GROUND_TRUTH_PATH, workers: int = 4) -> pd.DataFrame:
+def load_ground_truth(path: Path = GROUND_TRUTH_PATH, workers: int = 4, fine: bool = False) -> pd.DataFrame:
     """Nhãn tay + văn bản đã tách từ (TEXT_COLUMN phẳng, SENTENCES_COLUMN theo câu) cho mỗi dòng nhãn.
 
     Văn bản: bài nối được vào kho thì lấy từ kho (cùng cách chọn với bước chấm), không thì lấy title / description /
     content trong file nhãn. Phần tách từ được lưu đệm trong TRAIN_DIR (tách lại khi file nhãn hoặc kho đổi).
+    fine=True: ground_truth_label theo FINE_LABELS (5 mức), xem _read_ground_truth.
     """
-    gt = _read_ground_truth(path)
+    gt = _read_ground_truth(path, fine=fine)
     gt[KEY_COLUMN] = match_ground_truth(gt)
     matched = gt[KEY_COLUMN].ne("")
 
@@ -250,7 +300,8 @@ def load_ground_truth(path: Path = GROUND_TRUTH_PATH, workers: int = 4) -> pd.Da
     out[TEXT_COLUMN] = [" ".join(" ".join(sentence) for sentence in s) for s in out[SENTENCES_COLUMN]]
     empty = out[TEXT_COLUMN].str.len().eq(0)
     out = out[~empty].reset_index(drop=True)
-    counts = out["ground_truth_label"].value_counts().reindex(VALID_LABELS, fill_value=0).to_dict()
+    counts = out["ground_truth_label"].value_counts().reindex(FINE_LABELS if fine else VALID_LABELS,
+                                                               fill_value=0).to_dict()
     print(f"Nhãn: {len(out):,} bài {counts} | nối vào kho {int(out[KEY_COLUMN].ne('').sum()):,}, "
           f"văn bản trong file nhãn {int(out[KEY_COLUMN].eq('').sum()):,}"
           + (f", bỏ {int(empty.sum())} bài không có chữ" if empty.any() else ""))
@@ -258,7 +309,7 @@ def load_ground_truth(path: Path = GROUND_TRUTH_PATH, workers: int = 4) -> pd.Da
 
 
 def ground_truth_links(path: Path = GROUND_TRUTH_PATH) -> set[str]:
-    """Link trong kho của các bài có nhãn (để loại khỏi dữ liệu E1 / mẫu chưa nhãn của distillation). Chưa có file
+    """Link trong kho của các bài có nhãn (để loại khỏi dữ liệu E1). Chưa có file
     nhãn thì trả tập rỗng và báo."""
     if not Path(path).exists():
         print(f"(chưa có file nhãn {path}: không loại được bài có nhãn)")
@@ -268,21 +319,23 @@ def ground_truth_links(path: Path = GROUND_TRUTH_PATH) -> set[str]:
     return set(links[links.ne("")])
 
 
-def load_ground_truth_tune_holdout(path: Path = GROUND_TRUTH_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_ground_truth_tune_holdout(path: Path = GROUND_TRUTH_PATH,
+                                   fine: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Chia load_ground_truth() thành Tune / Holdout cố định (theo gt_key, lưu ở TUNE_HOLDOUT_DIR). Chưa có file chia
-    thì tạo: 70 / 30 phân tầng theo nhãn, seed RANDOM_SEED. File nhãn đổi mà file chia cũ không khớp thì báo lỗi."""
-    full = load_ground_truth(path)
+    thì tạo: 70 / 30 phân tầng theo nhãn 3 lớp, seed RANDOM_SEED. File nhãn đổi mà file chia cũ không khớp thì báo lỗi.
+    fine=True: nhãn 5 mức (như load_ground_truth), cùng một chia với 3 lớp nên kết quả 2 cách so được trên cùng bài."""
+    full = load_ground_truth(path, fine=fine)
     if not TUNE_SPLIT_PATH.exists() or not HOLDOUT_SPLIT_PATH.exists():
         from sklearn.model_selection import train_test_split
 
         tune_keys, holdout_keys = train_test_split(
-            full[GT_KEY_COLUMN], test_size=HOLDOUT_FRACTION, stratify=full["ground_truth_label"],
+            full[GT_KEY_COLUMN], test_size=HOLDOUT_FRACTION, stratify=full["ground_truth_label_3"],
             random_state=RANDOM_SEED,
         )
         TUNE_HOLDOUT_DIR.mkdir(parents=True, exist_ok=True)
-        columns = [GT_KEY_COLUMN, KEY_COLUMN, "ground_truth_label"]
-        full.loc[full[GT_KEY_COLUMN].isin(set(tune_keys)), columns].to_csv(TUNE_SPLIT_PATH, index=False, encoding="utf-8-sig")
-        full.loc[full[GT_KEY_COLUMN].isin(set(holdout_keys)), columns].to_csv(HOLDOUT_SPLIT_PATH, index=False, encoding="utf-8-sig")
+        split = full[[GT_KEY_COLUMN, KEY_COLUMN]].assign(ground_truth_label=full["ground_truth_label_3"])
+        split[split[GT_KEY_COLUMN].isin(set(tune_keys))].to_csv(TUNE_SPLIT_PATH, index=False, encoding="utf-8-sig")
+        split[split[GT_KEY_COLUMN].isin(set(holdout_keys))].to_csv(HOLDOUT_SPLIT_PATH, index=False, encoding="utf-8-sig")
         print(f"Tạo chia Tune / Holdout mới ({len(tune_keys)} / {len(holdout_keys)}) ở {TUNE_HOLDOUT_DIR}: giữ cố định "
               "cho các lần sau")
 
@@ -410,19 +463,20 @@ def pool_chunks_by_weight(
         return weighted_sum / weight_sum[:, None]
 
 
-def encode_labels(labels: pd.Series) -> list[int]:
-    label_to_id = {label: index for index, label in enumerate(VALID_LABELS)}
+def encode_labels(labels: pd.Series, label_list: list[str] = VALID_LABELS) -> list[int]:
+    label_to_id = {label: index for index, label in enumerate(label_list)}
     return labels.map(label_to_id).tolist()
 
 
-def confusion_matrix(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
-    matrix = np.zeros((len(VALID_LABELS), len(VALID_LABELS)), dtype=int)
+def confusion_matrix(y_true: np.ndarray, y_pred: np.ndarray, label_list: list[str] = VALID_LABELS) -> np.ndarray:
+    matrix = np.zeros((len(label_list), len(label_list)), dtype=int)
     for true_label, pred_label in zip(y_true, y_pred, strict=False):
         matrix[true_label, pred_label] += 1
     return matrix
 
 
-def compute_metrics_table(y_true: np.ndarray, y_pred: np.ndarray) -> pd.DataFrame:
+def compute_metrics_table(y_true: np.ndarray, y_pred: np.ndarray,
+                          label_list: list[str] = VALID_LABELS) -> pd.DataFrame:
     """Same precision/recall/f1/accuracy layout as
     Traditional_ML/model/common.py's compute_metrics, kept as a separate
     copy here (rather than imported) so Transfer_Learning stays a
@@ -431,7 +485,7 @@ def compute_metrics_table(y_true: np.ndarray, y_pred: np.ndarray) -> pd.DataFram
     """
     rows = []
     f1_values = []
-    for label_id, label in enumerate(VALID_LABELS):
+    for label_id, label in enumerate(label_list):
         true_positive = int(((y_true == label_id) & (y_pred == label_id)).sum())
         false_positive = int(((y_true != label_id) & (y_pred == label_id)).sum())
         false_negative = int(((y_true == label_id) & (y_pred != label_id)).sum())

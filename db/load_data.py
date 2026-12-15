@@ -7,7 +7,8 @@
 - data_news/firm_extract/equity_news_articles.csv (article_type, is_equity, subject_symbols)
   và firm_symbols.csv (cặp bài–mã).
 - data_news/vn_stock_symbols.csv, name_history.csv, subsidiary_names.csv (danh mục công ty).
-- file điểm sentiment (--scores, nếu có): link, prob_negative, prob_neutral, prob_positive của cả bài;
+- file điểm sentiment (--scores, nếu có): link, prob_negative, prob_neutral, prob_positive của cả bài (model 5 mức
+  có thêm level, prob_neutral_negative, prob_neutral_positive);
   nhãn cả bài được gán cho mọi công ty chủ thể của bài. File là bản đầy đủ của model --model-version: điểm của
   model đó trên database mà không còn trong file (vd cặp không còn là chủ thể) bị xoá, cùng ngưỡng
   --max-delete-share. Chỉ ghi dòng điểm mới / đổi (scored_at = lúc ghi). Không có --scores thì không đụng điểm.
@@ -70,6 +71,10 @@ ARTICLE_TYPES = {"tin công ty", "tin tổng hợp và thị trường", "không
 NAME_TYPES = {"tên hiện tại": "official", "tên cũ": "old"}
 RULE_PREFIX = "luật ngày - "
 LABELS = ["negative", "neutral", "positive"]   # thứ tự cột prob_*
+# Model 5 mức: cột thêm trong file điểm (score_equity_news.py) và trên sentiment_predictions; level -> label 3 lớp
+FINE_COLUMNS = ["level", "prob_neutral_negative", "prob_neutral_positive"]
+LEVEL_TO_LABEL = {"positive": "positive", "positive-neutral": "neutral", "neutral": "neutral",
+                  "neutral-negative": "neutral", "negative": "negative"}
 
 
 # ---------------------------------------------------------------- đọc và chuẩn hoá file
@@ -287,16 +292,32 @@ def build_pairs(firm_dir: Path, ea: pd.DataFrame, key_to_company: dict, article_
 
 
 def build_scores(path: Path, model_version: str, pairs: pd.DataFrame) -> pd.DataFrame:
-    """Nhãn cả bài gán cho mọi công ty chủ thể của bài."""
-    scores = pd.read_parquet(path, columns=["link", "prob_negative", "prob_neutral", "prob_positive"])
+    """Nhãn cả bài gán cho mọi công ty chủ thể của bài.
+
+    File điểm của model 5 mức có thêm level, prob_neutral_negative, prob_neutral_positive: label = level gộp về 3
+    lớp (như file điểm). Model 3 lớp: 3 cột này để trống (NULL), label = xác suất lớn nhất."""
+    import pyarrow.parquet as pq
+
+    present = set(pq.read_schema(path).names)
+    fine = [c for c in FINE_COLUMNS if c in present]
+    if fine and len(fine) != len(FINE_COLUMNS):
+        raise SystemExit(f"{path}: có {fine} nhưng thiếu {sorted(set(FINE_COLUMNS) - set(fine))}")
+    scores = pd.read_parquet(path, columns=["link", "prob_negative", "prob_neutral", "prob_positive", *fine])
     scores["article_id"] = scores["link"].map(article_id)
-    probs = scores[["prob_negative", "prob_neutral", "prob_positive"]].to_numpy()
-    scores["label"] = [LABELS[i] for i in probs.argmax(axis=1)]
+    if fine:
+        bad = set(scores["level"].dropna()) - set(LEVEL_TO_LABEL)
+        if bad or scores["level"].isna().any():
+            raise SystemExit(f"{path}: cột level có giá trị lạ / trống: {sorted(bad)[:5]}")
+        scores["label"] = scores["level"].map(LEVEL_TO_LABEL)
+    else:
+        probs = scores[["prob_negative", "prob_neutral", "prob_positive"]].to_numpy()
+        scores["label"] = [LABELS[i] for i in probs.argmax(axis=1)]
+        for column in FINE_COLUMNS:
+            scores[column] = None
     subject = pairs.loc[pairs["is_subject"], ["article_id", "company_symbol"]]
     out = subject.merge(scores.drop(columns="link"), on="article_id")
     out["model_version"] = model_version
-    return out[["article_id", "company_symbol", "model_version", "label",
-                "prob_negative", "prob_neutral", "prob_positive"]]
+    return out[STAGE_COLUMNS["stg_scores"]]
 
 
 # ---------------------------------------------------------------- kiểm tra
@@ -379,7 +400,8 @@ CREATE TEMP TABLE stg_articles (article_id text, link text, domain text, categor
 CREATE TEMP TABLE stg_pairs (article_id text, company_symbol text, matched_by text, evidence text, mention_count integer,
   body_mentions integer, position text, first_word integer, is_subject boolean) ON COMMIT DROP;
 CREATE TEMP TABLE stg_scores (article_id text, company_symbol text, model_version text, label text,
-  prob_negative real, prob_neutral real, prob_positive real) ON COMMIT DROP;
+  prob_negative real, prob_neutral real, prob_positive real, level text, prob_neutral_negative real,
+  prob_neutral_positive real) ON COMMIT DROP;
 """
 
 STAGE_COLUMNS = {
@@ -394,7 +416,7 @@ STAGE_COLUMNS = {
     "stg_pairs": ["article_id", "company_symbol", "matched_by", "evidence", "mention_count", "body_mentions",
                   "position", "first_word", "is_subject"],
     "stg_scores": ["article_id", "company_symbol", "model_version", "label", "prob_negative", "prob_neutral",
-                   "prob_positive"],
+                   "prob_positive", "level", "prob_neutral_negative", "prob_neutral_positive"],
 }
 
 
@@ -543,16 +565,22 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                                        SELECT 1 FROM sentiment_predictions sp WHERE sp.article_id = s.article_id
                                          AND sp.company_id = s.company_id AND sp.model_version = s.model_version)""")
     cur.execute("""INSERT INTO sentiment_predictions (article_id, company_id, model_version, label, prob_negative,
-                     prob_neutral, prob_positive)
+                     prob_neutral, prob_positive, level, prob_neutral_negative, prob_neutral_positive)
                    SELECT article_id, company_id, model_version, label::sentiment_label, prob_negative,
-                     prob_neutral, prob_positive FROM stg_scores_r
+                     prob_neutral, prob_positive, level::sentiment_level, prob_neutral_negative,
+                     prob_neutral_positive FROM stg_scores_r
                    ON CONFLICT (article_id, company_id, model_version) DO UPDATE SET label = EXCLUDED.label,
                      prob_negative = EXCLUDED.prob_negative, prob_neutral = EXCLUDED.prob_neutral,
-                     prob_positive = EXCLUDED.prob_positive, scored_at = now()
+                     prob_positive = EXCLUDED.prob_positive, level = EXCLUDED.level,
+                     prob_neutral_negative = EXCLUDED.prob_neutral_negative,
+                     prob_neutral_positive = EXCLUDED.prob_neutral_positive, scored_at = now()
                    WHERE (sentiment_predictions.label, sentiment_predictions.prob_negative,
-                          sentiment_predictions.prob_neutral, sentiment_predictions.prob_positive)
+                          sentiment_predictions.prob_neutral, sentiment_predictions.prob_positive,
+                          sentiment_predictions.level, sentiment_predictions.prob_neutral_negative,
+                          sentiment_predictions.prob_neutral_positive)
                      IS DISTINCT FROM (EXCLUDED.label, EXCLUDED.prob_negative, EXCLUDED.prob_neutral,
-                          EXCLUDED.prob_positive)""")
+                          EXCLUDED.prob_positive, EXCLUDED.level, EXCLUDED.prob_neutral_negative,
+                          EXCLUDED.prob_neutral_positive)""")
     n["scored_updated"] = cur.rowcount - n["scored_new"]
     # Gồm cả điểm đi theo bài / cặp bị xoá (CASCADE), mọi model.
     n["scored_deleted"] = (scores_before + n["scored_new"]

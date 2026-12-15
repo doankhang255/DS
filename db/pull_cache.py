@@ -30,7 +30,8 @@ TIME_COLUMNS = {"publication_date", "first_seen_at", "scored_at", "started_at", 
                 "updated_at", "created_at"}
 TEXT_COLUMNS = {"article_id", "link", "symbol", "name", "evidence", "content_hash", "title", "category", "note",
                 "valid_from", "valid_to"}
-REAL_COLUMNS = {"prob_negative", "prob_neutral", "prob_positive", "score", "confidence", "rank_score"}
+REAL_COLUMNS = {"prob_negative", "prob_neutral", "prob_positive", "prob_neutral_negative", "prob_neutral_positive",
+                "score", "confidence", "rank_score"}
 
 
 def pull_table(conn, table: str) -> pd.DataFrame:

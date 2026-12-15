@@ -10,9 +10,15 @@ phuong sai ma mentor de cap (phuong sai do fine-tune, khong tron voi phuong
 sai do chia fold khac nhau - cai do improve/repeated_cv_tune_holdout.py da
 kiem tra roi, la 1 cau hoi khac).
 
-Chay (tu goc repo; can accelerate cho Trainer; CUDA, Apple MPS hoac CPU; can file nhan data_news/GT_final.csv)::
+Nhan (--labels, mac dinh 5 nhu E3): 5 muc negative / neutral_negative / neutral /
+neutral_positive / positive; bao cao them macro-F1 3 lop (_3: muc du doan gop ve 3 lop,
+so voi nhan 3 lop goc sentiment_3) de so duoc voi E3 3 lop. --labels 3: E3 3 lop cu.
+File ket qua 5 muc co tien to seed_variance_finetune5_ (khong de len ket qua 3 lop).
+
+Chay (tu goc repo; can accelerate cho Trainer; CUDA, Apple MPS hoac CPU; can file nhan data_news/GT_final_ver2.csv)::
 
     .venv/bin/python sentiment_label_model/improve/seed_variance_finetune.py
+    .venv/bin/python sentiment_label_model/improve/seed_variance_finetune.py --labels 3
 """
 
 from __future__ import annotations
@@ -35,8 +41,6 @@ if str(ROOT) not in sys.path:
 
 from sentiment_label_model.model.common import (  # noqa: E402
     BASE_MODEL_PATH,
-    VALID_LABELS,
-    compute_metrics_table,
     encode_labels,
     load_ground_truth,
 )
@@ -45,9 +49,11 @@ from sentiment_label_model.model.finetune_phobert import (  # noqa: E402
     build_chunk_frame,
     build_classifier,
     compute_balanced_class_weights,
+    label_scheme,
     make_dataset,
     make_training_args,
     predict_pooled_probabilities,
+    summary_row,
 )
 
 IMPROVE_DIR = Path(__file__).resolve().parent
@@ -59,6 +65,8 @@ FOLD_SPLIT_SEED = 42  # CO DINH cho ca 5 lan chay - chi doi seed khoi tao/train
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--labels", type=int, choices=[3, 5], default=5,
+                        help="5 muc (mac dinh, nhu E3) hoac 3 lop cu")
     parser.add_argument("--folds", type=int, default=5)
     parser.add_argument("--epochs", type=float, default=5.0)
     parser.add_argument("--batch-size", type=int, default=16)
@@ -72,6 +80,7 @@ def run_one_seed(
     seed: int,
     ground_truth_df: pd.DataFrame,
     y: np.ndarray,
+    y3: np.ndarray,
     tokenizer,
     data_collator,
     args: argparse.Namespace,
@@ -86,7 +95,8 @@ def run_one_seed(
     # CO DINH random_state cho fold split (khong doi theo seed) - dung 1 phan
     # chia fold nhu nhau cho ca 5 lan chay, chi doi seed khoi tao/train.
     skf = StratifiedKFold(n_splits=args.folds, shuffle=True, random_state=FOLD_SPLIT_SEED)
-    oof_proba = np.zeros((n_rows, len(VALID_LABELS)), dtype=np.float64)
+    label_list, to_coarse, _ = label_scheme(args.labels)
+    oof_proba = np.zeros((n_rows, len(label_list)), dtype=np.float64)
     oof_pred = np.full(n_rows, -1, dtype=int)
 
     with tempfile.TemporaryDirectory(prefix=f"phobert_seedvar_{seed}_") as scratch:
@@ -94,13 +104,13 @@ def run_one_seed(
             train_frame = ground_truth_df.iloc[train_idx].reset_index(drop=True)
             val_frame = ground_truth_df.iloc[val_idx].reset_index(drop=True)
 
-            class_weights = compute_balanced_class_weights(train_frame["label"].tolist())
+            class_weights = compute_balanced_class_weights(train_frame["label"].tolist(), len(label_list))
             train_chunk_frame = build_chunk_frame(train_frame, tokenizer)
             val_chunk_frame = build_chunk_frame(val_frame, tokenizer)
             train_dataset = make_dataset(train_chunk_frame, tokenizer)
             val_dataset = make_dataset(val_chunk_frame, tokenizer)
 
-            model = build_classifier()
+            model = build_classifier(label_list, to_coarse)
             trainer = WeightedLossTrainer(
                 model=model,
                 args=make_training_args(
@@ -120,17 +130,7 @@ def run_one_seed(
             if on_cuda:
                 torch.cuda.empty_cache()
 
-    metrics_df = compute_metrics_table(y, oof_pred)
-    overall = metrics_df.loc[metrics_df["metric_scope"].eq("overall")].iloc[0]
-    per_class = metrics_df.set_index("metric_scope")["f1"]
-    return {
-        "seed": seed,
-        "macro_f1": float(overall["f1"]),
-        "accuracy": float(overall["accuracy"]),
-        "f1_negative": float(per_class["negative"]),
-        "f1_neutral": float(per_class["neutral"]),
-        "f1_positive": float(per_class["positive"]),
-    }
+    return {"seed": seed, **summary_row(y, oof_pred, y3, label_list, to_coarse)}
 
 
 def main() -> None:
@@ -149,11 +149,14 @@ def main() -> None:
           else "mps" if torch.backends.mps.is_available() else "cpu")
     print("Seeds      :", SEEDS, "| fold split seed (co dinh):", FOLD_SPLIT_SEED)
 
-    ground_truth_df = load_ground_truth()
+    label_list, _, _ = label_scheme(args.labels)
+    print("Labels     :", len(label_list), label_list)
+    ground_truth_df = load_ground_truth(fine=args.labels == 5)
     ground_truth_df = ground_truth_df.assign(
-        label=encode_labels(ground_truth_df["ground_truth_label"])
+        label=encode_labels(ground_truth_df["ground_truth_label"], label_list)
     ).reset_index(drop=True)
     y = np.asarray(ground_truth_df["label"], dtype=int)
+    y3 = np.asarray(encode_labels(ground_truth_df["ground_truth_label_3"]), dtype=int)
     print("Documents  :", len(ground_truth_df))
 
     tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL_PATH, use_fast=False, local_files_only=True)
@@ -163,23 +166,25 @@ def main() -> None:
     overall_start = time.perf_counter()
     for seed in SEEDS:
         seed_start = time.perf_counter()
-        result = run_one_seed(seed, ground_truth_df, y, tokenizer, data_collator, args, use_bf16, use_fp16, on_cuda)
+        result = run_one_seed(seed, ground_truth_df, y, y3, tokenizer, data_collator, args, use_bf16, use_fp16, on_cuda)
         rows.append(result)
+        extra = f" macro_f1_3={result['macro_f1_3']:.4f}" if "macro_f1_3" in result else ""
         print(
-            f"seed={seed}: macro_f1={result['macro_f1']:.4f} acc={result['accuracy']:.4f} "
+            f"seed={seed}: macro_f1={result['macro_f1']:.4f} acc={result['accuracy']:.4f}{extra} "
             f"({time.perf_counter() - seed_start:.1f}s)"
         )
 
     per_seed_df = pd.DataFrame(rows)
-    summary = {"model": "phobert_finetune"}
-    for column in ("macro_f1", "accuracy", "f1_negative", "f1_neutral", "f1_positive"):
+    summary = {"model": "phobert_finetune" if args.labels == 3 else f"phobert_finetune{args.labels}"}
+    for column in [c for c in per_seed_df.columns if c != "seed"]:
         summary[f"{column}_mean"] = float(per_seed_df[column].mean())
         summary[f"{column}_std"] = float(per_seed_df[column].std(ddof=1))
     summary_df = pd.DataFrame([summary])
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    per_seed_df.to_csv(DATA_DIR / "seed_variance_finetune_per_seed.csv", index=False, encoding="utf-8-sig")
-    summary_df.to_csv(DATA_DIR / "seed_variance_finetune_summary.csv", index=False, encoding="utf-8-sig")
+    stem = "seed_variance_finetune" if args.labels == 3 else f"seed_variance_finetune{args.labels}"
+    per_seed_df.to_csv(DATA_DIR / f"{stem}_per_seed.csv", index=False, encoding="utf-8-sig")
+    summary_df.to_csv(DATA_DIR / f"{stem}_summary.csv", index=False, encoding="utf-8-sig")
 
     print(f"\n=== Ket qua tung seed (5-fold CV, {len(ground_truth_df)} bai, fold split co dinh) ===")
     print(per_seed_df.to_string(index=False))
