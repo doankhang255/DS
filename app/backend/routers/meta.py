@@ -56,11 +56,13 @@ def meta(request: Request):
                     "max_date": stats.get(s["source_id"], {}).get("max_date")}
                    for s in lookups.sources()]
         sources.sort(key=lambda s: -s["n_articles"])
-        type_rows = db.fetch_all("SELECT article_type, count(*) AS n FROM articles GROUP BY article_type")
+        type_rows, last_loads = db.fetch_batch([
+            ("SELECT article_type, count(*) AS n FROM articles GROUP BY article_type", None),
+            ("""SELECT run_id, finished_at, n_new_articles, n_updated, n_deleted, n_scored
+                FROM pipeline_runs WHERE kind = 'load' AND status = 'success'
+                ORDER BY run_id DESC LIMIT 1""", None)])
         by_type = {TYPE_KEY_BY_VALUE.get(r["article_type"]): r["n"] for r in type_rows}
-        last_load = db.fetch_one("""SELECT run_id, finished_at, n_new_articles, n_updated, n_deleted, n_scored
-                                    FROM pipeline_runs WHERE kind = 'load' AND status = 'success'
-                                    ORDER BY run_id DESC LIMIT 1""")
+        last_load = last_loads[0] if last_loads else None
         model_version = lookups.active_model()
         model = next(({"version": m["model_version"], "n_pairs": m["n_pairs"], "scored_at": m["scored_at"]}
                       for m in lookups.models() if m["model_version"] == model_version), None)

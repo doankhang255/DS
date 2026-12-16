@@ -2,13 +2,20 @@
 
 Chuỗi pooled của Neon đi qua PgBouncer chế độ transaction, nên:
 - tắt prepared statement (prepare_threshold=None);
-- mọi cài đặt phiên đặt bằng set_config(..., true), chỉ sống trong giao dịch hiện tại.
+- không đặt được cài đặt phiên (cả tham số `options` lúc kết nối cũng bị từ chối): statement_timeout / TimeZone đặt bằng
+  set_config(..., true), chỉ sống trong giao dịch ngầm hiện tại.
+
+Mỗi vòng đi-về tới Neon mất ~50 ms, nên kết nối chạy autocommit và mỗi lệnh (hoặc cả nhóm lệnh của batch) gửi trong 1
+pipeline: set_config + câu truy vấn đi cùng 1 gói, 1 lần Sync = 1 giao dịch ngầm = 1 vòng đi-về. (Cách cũ: kiểm tra
+kết nối + set_config + truy vấn + COMMIT = 4-5 vòng, ~280 ms cho cả câu `SELECT 1`.)
 """
 
 from __future__ import annotations
 
+import logging
+import time
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 
 import psycopg
 from psycopg.rows import dict_row
@@ -17,7 +24,16 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from .config import get_settings
 from .errors import ApiError
 
+log = logging.getLogger("finnews.db")
+
 _pool: ConnectionPool | None = None
+_FRESH_S = 20.0     # kết nối vừa dùng trong 20 giây coi là còn sống, khỏi kiểm tra lại (kiểm tra = thêm 1 vòng đi-về)
+
+
+def _check(conn: psycopg.Connection) -> None:
+    """Chỉ kiểm tra kết nối đã nằm rảnh lâu (Neon / PgBouncer có thể đã cắt); kết nối mới dùng thì bỏ qua."""
+    if time.monotonic() - getattr(conn, "finnews_last_used", 0.0) >= _FRESH_S:
+        ConnectionPool.check_connection(conn)
 
 
 def open_pool() -> None:
@@ -29,11 +45,11 @@ def open_pool() -> None:
         max_size=settings.db_pool_max,
         open=False,
         max_idle=240,                      # Neon tự ngủ sau 5 phút; đóng kết nối rảnh trước đó
-        check=ConnectionPool.check_connection,
+        check=_check,
         # Mặc định 300 giây: sau sự cố dài, lần thử lại có thể cách nhau cả phút nên DB bật lại rồi web vẫn lỗi.
         reconnect_timeout=settings.reconnect_timeout_s,
         kwargs={"connect_timeout": settings.connect_timeout_s, "prepare_threshold": None,
-                "application_name": "finnews-web", "row_factory": dict_row},
+                "application_name": "finnews-web", "row_factory": dict_row, "autocommit": True},
     )
     _pool.open(wait=False)
 
@@ -43,16 +59,42 @@ def close_pool() -> None:
         _pool.close()
 
 
+_SET = "SELECT set_config('statement_timeout', %s, true), set_config('TimeZone', 'Asia/Ho_Chi_Minh', true)"
+
+
+class Session:
+    """1 kết nối đã lấy từ pool. execute() = 1 lệnh; batch() = nhiều lệnh độc lập trong 1 vòng đi-về."""
+
+    def __init__(self, conn: psycopg.Connection, timeout_ms: int):
+        self._conn = conn
+        self._timeout = f"{timeout_ms}ms"
+
+    def batch(self, queries: Sequence[tuple[str, dict[str, Any] | None]]) -> list[list[dict]]:
+        conn = self._conn
+        with conn.pipeline():
+            conn.execute(_SET, (self._timeout,))
+            cursors = [conn.execute(sql, params or {}) for sql, params in queries]
+        return [cur.fetchall() for cur in cursors]
+
+    def all(self, sql: str, params: dict[str, Any] | None = None) -> list[dict]:
+        return self.batch([(sql, params)])[0]
+
+    def one(self, sql: str, params: dict[str, Any] | None = None) -> dict | None:
+        rows = self.all(sql, params)
+        return rows[0] if rows else None
+
+
 @contextmanager
-def connection() -> Iterator[psycopg.Connection]:
+def connection() -> Iterator[Session]:
     if _pool is None:
         raise RuntimeError("Pool chưa mở")
     settings = get_settings()
     try:
         with _pool.connection(timeout=settings.pool_timeout_s) as conn:
-            conn.execute("SELECT set_config('statement_timeout', %s, true), set_config('TimeZone', %s, true)",
-                         (f"{settings.statement_timeout_ms}ms", "Asia/Ho_Chi_Minh"))
-            yield conn
+            try:
+                yield Session(conn, settings.statement_timeout_ms)
+            finally:
+                conn.finnews_last_used = time.monotonic()
     except PoolTimeout as exc:
         raise ApiError(503, "db_unavailable", "Database đang khởi động hoặc quá tải, thử lại sau ít giây.",
                        retry_after=5) from exc
@@ -62,24 +104,29 @@ def connection() -> Iterator[psycopg.Connection]:
         raise ApiError(503, "db_timeout", "Truy vấn quá lâu, hãy thu hẹp khoảng ngày hoặc thử lại.",
                        retry_after=5) from exc
     except psycopg.OperationalError as exc:
+        log.warning("Mất kết nối database: %s", type(exc).__name__)
         raise ApiError(503, "db_unavailable", "Không kết nối được database, thử lại sau ít giây.",
                        retry_after=5) from exc
 
 
 def fetch_all(sql: str, params: dict[str, Any] | None = None) -> list[dict]:
-    with connection() as conn:
-        return conn.execute(sql, params or {}).fetchall()
+    with connection() as session:
+        return session.all(sql, params)
 
 
 def fetch_one(sql: str, params: dict[str, Any] | None = None) -> dict | None:
-    with connection() as conn:
-        return conn.execute(sql, params or {}).fetchone()
+    with connection() as session:
+        return session.one(sql, params)
+
+
+def fetch_batch(queries: Sequence[tuple[str, dict[str, Any] | None]]) -> list[list[dict]]:
+    """Nhiều truy vấn độc lập, 1 vòng đi-về."""
+    with connection() as session:
+        return session.batch(queries)
 
 
 def ping() -> float:
     """Thời gian (ms) chạy SELECT 1, cho /api/health?db=1."""
-    import time
-
     started = time.perf_counter()
     fetch_one("SELECT 1 AS ok")
     return round((time.perf_counter() - started) * 1000, 1)

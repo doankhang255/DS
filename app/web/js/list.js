@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { clear, h, icon } from "./dom.js";
 import {
-  LABEL_COLORS, LABEL_NAMES, avatarColor, dayKey, fmtDay, fmtDayTime, fmtTime, fmtWeekday, shortSource, sourceColor,
+  LABEL_COLORS, LABEL_NAMES, LEVELS, avatarColor, dayKey, fmtDay, fmtDayTime, fmtTime, fmtWeekday, shortSource, sourceColor,
 } from "./format.js";
 import { companyUrl } from "./url.js";
 
@@ -40,13 +40,29 @@ export function externalLink(href, text, cls = "t", withIcon = true) {
   return h("a", { class: cls, href, target: "_blank", rel: "noopener noreferrer" }, text, withIcon ? icon("external") : null);
 }
 
-/** Thanh 3 màu tích cực / tiêu cực / trung lập (bỏ qua khi chưa có điểm). */
+/**
+ * Thanh phân bố sắc thái, bỏ qua khi chưa có điểm. Có counts.levels (API trả 5 mức) thì 5 đoạn từ tích cực tới tiêu cực
+ * (xanh đậm, xanh nhạt, xám, đỏ nhạt, đỏ đậm); không thì 3 đoạn như cũ.
+ */
 export function distBar(counts, cls = "mbar") {
-  const parts = [["positive", "var(--pos)"], ["negative", "var(--neg)"], ["neutral", "var(--neu)"]];
-  const sum = parts.reduce((acc, [k]) => acc + (counts[k] || 0), 0);
+  const fine = Boolean(counts.levels);
+  const parts = fine ? LEVELS.map((k) => [k, LABEL_COLORS[k]])
+    : [["positive", "var(--pos)"], ["negative", "var(--neg)"], ["neutral", "var(--neu)"]];
+  const value = (k) => (fine ? counts.levels[k] : counts[k]) || 0;
+  const sum = parts.reduce((acc, [k]) => acc + value(k), 0);
   if (!sum) return null;
-  return h("span", { class: cls, "aria-hidden": "true" }, parts.filter(([k]) => counts[k]).map(([k, color]) =>
-    h("i", { style: { width: `${(counts[k] / sum) * 100}%`, background: color } })));
+  const title = parts.filter(([k]) => value(k)).map(([k]) => `${LABEL_NAMES[k]} ${value(k)}`).join(" · ");
+  return h("span", { class: cls, title, "aria-hidden": "true" }, parts.filter(([k]) => value(k)).map(([k, color]) =>
+    h("i", { style: { width: `${(value(k) / sum) * 100}%`, background: color } })));
+}
+
+/** Số tin theo 5 mức, mỗi mức 1 chấm màu + số (0 thì mờ); không có levels thì null. */
+export function levelCounts(counts, cls = "lvc") {
+  if (!counts.levels) return null;
+  return h("span", { class: cls }, LEVELS.map((k) => h("span", { class: counts.levels[k] ? "" : "zero", title: LABEL_NAMES[k] },
+    h("i", { class: "lvdot", style: { background: LABEL_COLORS[k] }, "aria-hidden": "true" }),
+    h("span", { class: "num", text: new Intl.NumberFormat("vi-VN").format(counts.levels[k]) }),
+    h("span", { class: "sr-only", text: ` ${LABEL_NAMES[k]}` }))));
 }
 
 /** Chip đổi hạng so với kỳ liền trước cùng độ dài (rank_change của /api/rankings). */
@@ -118,7 +134,7 @@ async function toggleDetail(item, detail, toggle) {
 
 /**
  * Chèn dòng "Thứ Hai, 30/11/2026" trước tin đầu tiên của mỗi ngày. state.lastDay giữ ngày của dòng trước
- * (để nối thêm tin vào danh sách đang có).
+ * (để nối thêm tin vào danh sách đang có). rowFn trả 1 phần tử hoặc 1 mảng phần tử.
  */
 export function withDaySeps(items, rowFn, state = { lastDay: null }) {
   const out = [];
@@ -128,7 +144,7 @@ export function withDaySeps(items, rowFn, state = { lastDay: null }) {
       out.push(h("li", { class: "daysep", role: "presentation", text: fmtWeekday(item.publication_date) }));
       state.lastDay = day;
     }
-    out.push(rowFn(item));
+    out.push(...[rowFn(item)].flat());
   }
   return out;
 }

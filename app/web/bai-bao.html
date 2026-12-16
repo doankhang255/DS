@@ -7,6 +7,7 @@
   <meta name="api-base" content="">
   <title>Tin tức · FinNews Tracker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E">
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/articles.js"></script>
 </head>
@@ -34,6 +35,8 @@
         <div class="listbar" id="list-top">
           <label class="inp"><span data-icon="search"></span><span class="sr-only">Tìm trong tiêu đề</span>
             <input type="search" id="f-q" placeholder="Tìm trong tiêu đề, VD: cổ tức, lợi nhuận quý" autocomplete="off"></label>
+          <div class="seg quickseg" id="f-quick" role="group" aria-label="Khoảng ngày nhanh"></div>
+          <span class="listcount num" id="list-count" aria-live="polite"></span>
           <label class="select"><span class="sr-only">Sắp xếp</span>
             <select id="f-sort"><option value="date_desc">Mới nhất</option><option value="date_asc">Cũ nhất</option></select>
             <span data-icon="chevron"></span></label>

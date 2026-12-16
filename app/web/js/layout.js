@@ -4,7 +4,7 @@
 import { checkSession, getToken } from "./admin-auth.js";
 import { api, getMeta } from "./api.js";
 import { $, h, icon } from "./dom.js";
-import { fmtDate, fmtInt } from "./format.js";
+import { daysBetween, fmtDate, fmtInt, todayKey } from "./format.js";
 import { distBar, toneOf } from "./list.js";
 import { mountSearch } from "./search.js";
 import { companyUrl } from "./url.js";
@@ -28,14 +28,41 @@ export function mentionsRanking() {
 const brand = () => h("a", { class: "brand", href: "index.html", "aria-label": "FinNews Tracker – trang chủ" },
   h("span", { class: "mark" }, icon("mark")), h("span", { class: "txt", text: "FinNews Tracker" }));
 
+/** Nút đổi nền sáng / tối; lựa chọn lưu ở localStorage (js/theme.js áp lại ở lần mở sau). */
+function themeButton() {
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
+  const isDark = () => (document.documentElement.dataset.theme || (prefersDark.matches ? "dark" : "light")) === "dark";
+  const btn = h("button", { class: "iconbtn themebtn", type: "button" });
+  const sync = () => {
+    const dark = isDark();
+    btn.replaceChildren(icon(dark ? "sun" : "moon"));
+    btn.setAttribute("aria-label", dark ? "Chuyển sang nền sáng" : "Chuyển sang nền tối");
+    btn.title = dark ? "Nền sáng" : "Nền tối";
+  };
+  btn.addEventListener("click", () => {
+    const next = isDark() ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("finnews:theme", next); } catch { /* chế độ riêng tư: chỉ đổi lần này */ }
+    sync();
+  });
+  prefersDark.addEventListener("change", sync);
+  sync();
+  return btn;
+}
+
 const navLinks = (page) => NAV.map((item) =>
   h("a", { href: item.href, text: item.text, "aria-current": item.page === page ? "page" : null }));
 
 export function renderChrome(page) {
   const header = $("#site-header");
+  const main = $("main");
+  main.id = "main";
+  main.tabIndex = -1;
+  document.body.prepend(h("a", { class: "skip", href: "#main", text: "Bỏ qua, tới nội dung chính" }));
   header.className = "topbar";
   const searchSlot = h("div", { class: "tsearch" });
   const freshDate = h("b", { text: "…" });
+  const fresh = h("div", { class: "fresh" }, "Dữ liệu tới", freshDate);
   const updSlot = h("div", { class: "upd-wrap" });
   const msearch = h("div", { class: "msearch hidden" });
   const searchBtn = h("button", { class: "iconbtn m-only", type: "button", "aria-label": "Tìm công ty",
@@ -44,7 +71,7 @@ export function renderChrome(page) {
     h("div", { class: "wrap" }, brand(),
       h("nav", { class: "nav", "aria-label": "Chính" }, navLinks(page)),
       searchSlot,
-      h("div", { class: "tright" }, h("div", { class: "fresh" }, "Dữ liệu tới", freshDate), searchBtn, updSlot)),
+      h("div", { class: "tright" }, fresh, themeButton(), searchBtn, updSlot)),
     msearch);
   const desktop = mountSearch(searchSlot, { placeholder: "Tìm mã hoặc tên công ty…", hint: "/" });
 
@@ -81,10 +108,16 @@ export function renderChrome(page) {
   footer.className = "foot";
   footer.replaceChildren(h("div", { class: "wrap" },
     h("b", { text: "Lưu ý" }),
-    h("p", { text: "Nhãn tích cực / tiêu cực do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư." })));
+    h("p", { text: "Nhãn tích cực / tiêu cực do mô hình tự động chấm trên nội dung tin, chỉ để tham khảo, không phải khuyến nghị "
+      + "đầu tư. Số tin ít thì điểm sắc thái dễ nhiễu: luôn xem kèm số tin (n)." })));
 
   getMeta().then((meta) => {
     freshDate.textContent = fmtDate(meta.data_through);
+    const lag = daysBetween(meta.data_through, todayKey());
+    if (lag >= 3) {                       // cuối tuần nghỉ tối đa 2 ngày: từ 3 ngày là dữ liệu đã cũ
+      fresh.classList.add("stale");
+      fresh.title = `Tin mới nhất trong kho là của ngày ${fmtDate(meta.data_through)} (cách ${lag} ngày).`;
+    }
     // Nút Cập nhật (chạy trên GitHub Actions): tải code riêng khi server có bật nút. Ai cũng thấy (update_public);
     // có token quản trị còn hạn (quan-tri.html) thì thêm phần cho admin. update_public = false: chỉ admin thấy nút.
     if (meta.update_mode === "github") {

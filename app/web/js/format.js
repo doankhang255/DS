@@ -9,8 +9,8 @@ const keyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric",
 
 export const LABEL_NAMES = {
   positive: "Tích cực", negative: "Tiêu cực", neutral: "Trung lập", unscored: "Chưa chấm",
-  // 2 mức "hơi" của 5 mức (model chọn tích cực / tiêu cực nhưng chắc dưới ngưỡng meta.strong_threshold)
-  "positive-neutral": "Hơi tích cực", "neutral-negative": "Hơi tiêu cực",
+  // 2 mức nghiêng của 5 mức: giữ tên neutral-positive / neutral-negative (khoá nội bộ của mức đầu vẫn là positive-neutral)
+  "positive-neutral": "neutral-positive", "neutral-negative": "neutral-negative",
 };
 // Thứ tự xếp cột từ dưới lên, như mockup: xanh, đỏ, xám.
 export const LABEL_STACK = ["positive", "negative", "neutral", "unscored"];
@@ -76,15 +76,25 @@ export function fmtPeriodLong(iso, bucket) {
   return fmtDate(iso);
 }
 
+const scoreFmt = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signedScoreFmt = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
+const ratioFmt = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+
+/** Điểm sắc thái, dạng 0,42 (dấu phẩy thập phân kiểu Việt Nam). */
 export function fmtScore(x) {
-  return x === null || x === undefined ? "–" : x.toFixed(2);
+  return x === null || x === undefined ? "–" : scoreFmt.format(x);
 }
 
-export function fmtSigned(n) {
-  if (n === null || n === undefined) return "mới";
-  if (n > 0) return `+${n}`;
-  return String(n);
+/** Có dấu: +0,42 / −0,18 / 0,00. */
+export function fmtSignedScore(x) {
+  return x === null || x === undefined ? "–" : signedScoreFmt.format(x).replace("-", "\u2212");
 }
+
+/** Gấp bao nhiêu lần: ×2,4. */
+export const fmtRatio = (r) => `×${ratioFmt.format(r)}`;
+
+/** Số lẻ 1 chữ số theo kiểu Việt Nam: 4,3. */
+export const fmtDec = (n) => ratioFmt.format(n);
 
 /** HSX hiển thị là HOSE. Giá trị có thể là "HSX, UPCOM". */
 export function exchangeName(x) {
@@ -141,10 +151,10 @@ export function dayKey(isoDateTime) {
 /** vietstock.vn -> vietstock. */
 export const shortSource = (key) => (key || "").split(".")[0];
 
-export function fmtAvg(x) {
-  if (x === null || x === undefined) return "–";
-  return `${x > 0 ? "+" : ""}${x.toFixed(2)}`;
-}
+export const fmtAvg = fmtSignedScore;
+
+/** Ngày hôm nay (giờ Việt Nam) dạng 'YYYY-MM-DD'. */
+export const todayKey = () => keyFmt.format(new Date());
 
 // Màu ô vuông của mã: cố định theo mã (không phải màu tốt / xấu).
 const AVATAR_COLORS = ["#2459d6", "#0e9384", "#7a5af8", "#dd6b20", "#d6336c", "#1570ef", "#039855", "#c4320a", "#6941c6", "#0086c9"];

@@ -68,12 +68,23 @@ class DateRange:
         return (self.d_to - self.d_from).days + 1
 
 
+MIN_DATE = date(1990, 1, 1)             # kho bắt đầu từ 2010; ngoài khoảng này là nhập sai (và date + 1 ngày có thể tràn)
+MAX_DATE = date(2100, 12, 31)
+BUCKET_VI = {"day": "ngày", "week": "tuần", "month": "tháng"}
+MAX_BUCKETS = 2000                      # số kỳ tối đa của 1 chuỗi thời gian (giữ payload và truy vấn nhỏ)
+
+
 def date_range(d_from: date | None, d_to: date | None, end_default: date,
                default_days: int | None = DEFAULT_RANGE_DAYS) -> DateRange | None:
-    """Thiếu to: lấy ngày cuối có dữ liệu. Thiếu from: lùi default_days (None = không giới hạn)."""
+    """Thiếu to: lấy ngày cuối có dữ liệu (nếu from đã vượt ngày đó thì to = from: khoảng rỗng, không báo lỗi).
+    Thiếu from: lùi default_days (None = không giới hạn)."""
     if d_from is None and d_to is None and default_days is None:
         return None
-    d_to = d_to or end_default
+    for name, value in (("from", d_from), ("to", d_to)):
+        if value is not None and not MIN_DATE <= value <= MAX_DATE:
+            raise ApiError(422, "invalid_params", f"{name} phải nằm trong khoảng {MIN_DATE} đến {MAX_DATE}.")
+    if d_to is None:
+        d_to = max(end_default, d_from) if d_from else end_default
     if d_from is None:
         d_from = d_to - timedelta(days=default_days - 1) if default_days else date(2000, 1, 1)
     if d_from > d_to:
@@ -81,13 +92,23 @@ def date_range(d_from: date | None, d_to: date | None, end_default: date,
     return DateRange(d_from, d_to)
 
 
+def n_buckets(rng: DateRange, bucket: str) -> int:
+    if bucket == "day":
+        return rng.days
+    if bucket == "week":
+        return rng.days // 7 + 2
+    return (rng.d_to.year - rng.d_from.year) * 12 + rng.d_to.month - rng.d_from.month + 1
+
+
 def pick_bucket(rng: DateRange, bucket: str) -> str:
     if bucket == "auto":
         if rng.days <= 62:
             return "day"
         return "week" if rng.days <= 730 else "month"
-    if bucket == "day" and rng.days > 1000:
-        raise ApiError(422, "invalid_params", "Khoảng quá dài để chia theo ngày; dùng week hoặc month.")
+    if n_buckets(rng, bucket) > MAX_BUCKETS:
+        raise ApiError(422, "invalid_params", f"Khoảng quá dài để chia theo {BUCKET_VI.get(bucket, bucket)} "
+                       f"(tối đa {MAX_BUCKETS} kỳ); "
+                       "dùng kỳ dài hơn (week, month) hoặc thu hẹp from / to.")
     return bucket
 
 

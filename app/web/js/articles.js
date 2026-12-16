@@ -3,7 +3,7 @@
 
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, debounce, h, icon } from "./dom.js";
-import { LABEL_COLORS, LABEL_NAMES, LEVELS, TECH_TYPES, TYPE_NAMES, sourceColor } from "./format.js";
+import { LABEL_COLORS, LABEL_NAMES, LEVELS, TECH_TYPES, TYPE_NAMES, addDays, fmtInt, sourceColor } from "./format.js";
 import { done, emptyState, errorState, loading, renderChrome } from "./layout.js";
 import { articleRow, pager, withDaySeps } from "./list.js";
 import { mountSearch } from "./search.js";
@@ -21,6 +21,7 @@ const SCHEMA = {
   page: { default: 1, type: "int" },
 };
 const PAGE_SIZE = 20;
+const QUICK = [{ days: 1, text: "Ngày cuối" }, { days: 3, text: "3 ngày" }, { days: 7, text: "7 ngày" }, { days: 30, text: "30 ngày" }];
 
 renderChrome("articles");
 document.querySelectorAll("[data-icon]").forEach((el) => el.replaceWith(icon(el.dataset.icon)));
@@ -104,6 +105,10 @@ function buildFilters() {
     if ((value || null) !== state.q) update({ q: value || null, page: 1 });
   }, 400));
 
+  // Nút ngày nhanh tính tới ngày cuối có dữ liệu (không phải hôm nay, vì dữ liệu có thể trễ vài ngày).
+  const end = () => (meta.sources.find((x) => x.short_key === state.source)?.max_date || meta.data_through);
+  $("#f-quick").replaceChildren(...QUICK.map((d) => h("button", { type: "button", "data-days": d.days, text: d.text,
+    onclick: () => update({ from: addDays(end(), -(d.days - 1)), to: end(), page: 1 }) })));
   const onDate = () => {
     let from = $("#f-from").value || null;
     let to = $("#f-to").value || null;
@@ -140,6 +145,9 @@ function syncFilters() {
   $("#f-from").value = state.from || "";
   $("#f-to").value = state.to || "";
   $("#f-sort").value = state.sort;
+  const end = meta.sources.find((x) => x.short_key === state.source)?.max_date || meta.data_through;
+  document.querySelectorAll("#f-quick [data-days]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(state.to === end && state.from === addDays(end, -(Number(b.dataset.days) - 1)))));
   $("#f-symbol-tag").replaceChildren(state.symbol ? h("span", { class: "ftag" }, `Mã ${state.symbol}`,
     h("button", { type: "button", "aria-label": `Bỏ lọc mã ${state.symbol}`, text: "×",
       onclick: () => update({ symbol: null, page: 1 }) })) : "");
@@ -155,10 +163,12 @@ async function load({ scroll = false } = {}) {
   syncFilters();
   const box = $("#list");
   loading(box, 6, 54);
+  $("#list-count").textContent = "";
   try {
     const data = await api("/articles", {
       ...filterParams(), type: state.type, sort: state.sort, page: state.page, page_size: PAGE_SIZE,
     }, { signal: signals.list() });
+    $("#list-count").replaceChildren(h("b", { text: fmtInt(data.total) }), " tin");
     if (!data.items.length) {
       emptyState(box, "Không có tin nào", "Thử bỏ bớt bộ lọc hoặc chọn loại tin khác.");
       return;

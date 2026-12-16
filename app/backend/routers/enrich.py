@@ -1,37 +1,38 @@
-"""Bổ sung cho mỗi bài trong danh sách: mã chủ thể, tên nguồn, tên mục."""
+"""Bổ sung cho mỗi bài trong danh sách: mã chủ thể + mức của từng mã (lấy ngay trong câu truy vấn trang, không tốn thêm
+vòng đi-về tới database), tên nguồn, tên mục."""
 
 from __future__ import annotations
 
-import psycopg
-
 from .. import lookups
-from ..config import get_settings
 from ..params import TYPE_KEY_BY_VALUE, category_label
 from ..sql import level_sql
 
 
-def article_items(conn: psycopg.Connection, rows: list[dict]) -> list[dict]:
+def with_subjects(page_sql: str, order_by: str) -> str:
+    """Bọc câu truy vấn 1 trang bài (cột article_id, ...) để mỗi dòng kèm `subj` = [[mã, mức], ...] của các công ty chủ thể.
+    order_by: sắp xếp lại ở ngoài (bọc làm mất thứ tự), chỉ dùng tên cột của trang. Cần tham số %(model)s, %(strong)s."""
+    return f"""SELECT p.*, s.subj FROM ({page_sql}) p
+    LEFT JOIN LATERAL (
+      SELECT json_agg(json_build_array(c.symbol, {level_sql("sp")}) ORDER BY c.symbol) AS subj
+      FROM article_company ac JOIN companies c ON c.company_id = ac.company_id
+      LEFT JOIN sentiment_predictions sp
+             ON sp.article_id = ac.article_id AND sp.company_id = ac.company_id
+            AND sp.model_version = %(model)s::varchar
+      WHERE ac.article_id = p.article_id AND ac.is_subject) s ON true
+    ORDER BY {order_by}"""
+
+
+def article_items(rows: list[dict], has_model: bool | None = None) -> list[dict]:
+    """rows: kết quả with_subjects(...). has_model: có model sentiment đang hiển thị (không: subject_levels rỗng)."""
     if not rows:
         return []
-    ids = [r["article_id"] for r in rows]
-    subjects: dict[str, list[str]] = {}
-    levels: dict[str, dict[str, str | None]] = {}
-    model = lookups.active_model()
-    for r in conn.execute(f"""SELECT ac.article_id, c.symbol, {level_sql("sp")} AS level
-                              FROM article_company ac JOIN companies c USING (company_id)
-                              LEFT JOIN sentiment_predictions sp
-                                     ON sp.article_id = ac.article_id AND sp.company_id = ac.company_id
-                                    AND sp.model_version = %(model)s::varchar
-                              WHERE ac.article_id = ANY(%(ids)s) AND ac.is_subject ORDER BY c.symbol""",
-                          {"ids": ids, "model": model,
-                           "strong": get_settings().sentiment_strong_threshold}).fetchall():
-        subjects.setdefault(r["article_id"], []).append(r["symbol"])
-        levels.setdefault(r["article_id"], {})[r["symbol"]] = r["level"]
-
+    if has_model is None:
+        has_model = lookups.active_model() is not None
     sources = {s["source_id"]: s for s in lookups.sources()}
     items = []
     for r in rows:
         src = sources[r["source_id"]]
+        subj = r.get("subj") or []
         items.append({
             "article_id": r["article_id"], "title": r["title"], "link": r["link"],
             "source": src["key"], "source_name": src["display_name"],
@@ -42,7 +43,7 @@ def article_items(conn: psycopg.Connection, rows: list[dict]) -> list[dict]:
             "label": r.get("label"),
             "level": r.get("level"),
             "score": round(r["score"], 4) if r.get("score") is not None else None,
-            "subjects": subjects.get(r["article_id"], []),
-            "subject_levels": levels.get(r["article_id"], {}) if model else {},
+            "subjects": [symbol for symbol, _ in subj],
+            "subject_levels": {symbol: level for symbol, level in subj} if has_model else {},
         })
     return items

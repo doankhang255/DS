@@ -16,23 +16,32 @@ from .params import short_key
 from .textnorm import fold
 
 
-# ---------------------------------------------------------------- nguồn tin
+# ---------------------------------------------------------------- bảng tra cứu nhỏ (1 vòng đi-về tới Neon cho cả 4)
+
+def _core() -> dict:
+    def load() -> dict:
+        sources_rows, stats_rows, settings_rows, model_rows = db.fetch_batch([
+            ("SELECT source_id, domain, display_name FROM sources ORDER BY source_id", None),
+            ("""SELECT source_id, count(*) AS n_articles,
+                       min(publication_date)::date AS min_date, max(publication_date)::date AS max_date
+                FROM articles GROUP BY source_id""", None),
+            ("SELECT key, value FROM app_settings", None),
+            ("""SELECT model_version, count(*) AS n_pairs, max(scored_at) AS scored_at, count(level) AS n_levels
+                FROM sentiment_predictions GROUP BY model_version ORDER BY max(scored_at) DESC""", None),
+        ])
+        return {"sources": [{**r, "key": r["domain"], "short_key": short_key(r["domain"])} for r in sources_rows],
+                "source_stats": {r["source_id"]: r for r in stats_rows},
+                "settings": {r["key"]: r["value"] for r in settings_rows}, "models": model_rows}
+    return cached("lookups_core", load)
+
 
 def sources() -> list[dict]:
-    def load() -> list[dict]:
-        rows = db.fetch_all("SELECT source_id, domain, display_name FROM sources ORDER BY source_id")
-        return [{**r, "key": r["domain"], "short_key": short_key(r["domain"])} for r in rows]
-    return cached("sources", load)
+    return _core()["sources"]
 
 
 def source_stats() -> dict[int, dict]:
     """Số bài, ngày đầu, ngày cuối của từng nguồn (quét bảng articles: cache)."""
-    def load() -> dict[int, dict]:
-        rows = db.fetch_all("""SELECT source_id, count(*) AS n_articles,
-                                      min(publication_date)::date AS min_date, max(publication_date)::date AS max_date
-                               FROM articles GROUP BY source_id""")
-        return {r["source_id"]: r for r in rows}
-    return cached("source_stats", load)
+    return _core()["source_stats"]
 
 
 def resolve_source(value: str | None) -> dict | None:
@@ -46,8 +55,7 @@ def resolve_source(value: str | None) -> dict | None:
 
 
 def settings_table() -> dict[str, str]:
-    return cached("app_settings", lambda: {r["key"]: r["value"] for r in
-                                           db.fetch_all("SELECT key, value FROM app_settings")})
+    return _core()["settings"]
 
 
 def data_through(source: dict | None = None) -> date:
@@ -66,9 +74,7 @@ def data_through(source: dict | None = None) -> date:
 # ---------------------------------------------------------------- model sentiment
 
 def models() -> list[dict]:
-    return cached("models", lambda: db.fetch_all(
-        """SELECT model_version, count(*) AS n_pairs, max(scored_at) AS scored_at
-           FROM sentiment_predictions GROUP BY model_version ORDER BY max(scored_at) DESC"""))
+    return _core()["models"]
 
 
 def active_model() -> str | None:
@@ -83,22 +89,26 @@ def active_model() -> str | None:
     return models()[0]["model_version"] if models() else None
 
 
+def model_has_levels(model: str | None) -> bool:
+    """Model ghi sẵn cột level cho mọi cặp (model 5 mức): lọc thẳng sp.level, khỏi tính CASE từ label + confidence."""
+    return any(m["model_version"] == model and m["n_pairs"] > 0 and m["n_levels"] == m["n_pairs"] for m in models())
+
+
 # ---------------------------------------------------------------- công ty
 
 def company_index() -> dict:
     def load() -> dict:
-        companies = db.fetch_all(
+        companies, symbols, names = db.fetch_batch([(
             """SELECT c.company_id, c.symbol, c.organ_name, c.short_name, c.status, c.search_text,
                       coalesce(n.n_subject, 0) AS n_subject
                FROM companies c
                LEFT JOIN (SELECT company_id, count(*) AS n_subject FROM article_company
-                          WHERE is_subject GROUP BY company_id) n USING (company_id)""")
-        # valid_from = '-infinity' (không rõ ngày bắt đầu) -> None: Python date không biểu diễn được.
-        symbols = db.fetch_all("""SELECT company_id, symbol, exchange,
-                                         nullif(valid_from, '-infinity'::date) AS valid_from, valid_to
-                                  FROM company_symbols ORDER BY company_id, valid_from""")
-        names = db.fetch_all("""SELECT company_id, name, name_type, valid_from, valid_to
-                                FROM company_names ORDER BY company_id, name_type, name""")
+                          WHERE is_subject GROUP BY company_id) n USING (company_id)""", None),
+            # valid_from = '-infinity' (không rõ ngày bắt đầu) -> None: Python date không biểu diễn được.
+            ("""SELECT company_id, symbol, exchange, nullif(valid_from, '-infinity'::date) AS valid_from, valid_to
+                FROM company_symbols ORDER BY company_id, valid_from""", None),
+            ("""SELECT company_id, name, name_type, valid_from, valid_to
+                FROM company_names ORDER BY company_id, name_type, name""", None)])
         by_id = {c["company_id"]: {**c, "symbols": [], "names": [], "exchange": None} for c in companies}
         for s in symbols:
             comp = by_id.get(s["company_id"])

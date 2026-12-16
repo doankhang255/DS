@@ -7,6 +7,7 @@
   <meta name="api-base" content="">
   <title>Xếp hạng mã theo tin tức · FinNews Tracker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E">
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/rank.js"></script>
 </head>
@@ -17,14 +18,14 @@
     <section class="card rank-card" aria-labelledby="rank-tabs">
       <div class="card-h">
         <div class="tabs" role="tablist" id="rank-tabs" aria-label="Xếp theo"></div>
-        <div class="r">
-          <div class="seg" id="r-window" role="group" aria-label="Số ngày"></div>
-          <label class="inp days" id="r-days-box"><span>Tuỳ chọn</span>
-            <input type="number" id="r-days" min="1" max="365" step="1" inputmode="numeric" placeholder="–" aria-label="Số ngày tuỳ chọn, từ 1 đến 365"><span>ngày</span></label>
-          <label class="select"><span class="sr-only">Nguồn tin</span>
-            <select id="r-source"><option value="all">Tất cả nguồn</option></select><span data-icon="chevron"></span>
-          </label>
-        </div>
+      </div>
+      <div class="rank-tools">
+        <div class="seg" id="r-window" role="group" aria-label="Số ngày"></div>
+        <label class="inp days" id="r-days-box"><span>Tuỳ chọn</span>
+          <input type="number" id="r-days" min="1" max="365" step="1" inputmode="numeric" placeholder="–" aria-label="Số ngày tuỳ chọn, từ 1 đến 365"><span>ngày</span></label>
+        <label class="select"><span class="sr-only">Nguồn tin</span>
+          <select id="r-source"><option value="all">Tất cả nguồn</option></select><span data-icon="chevron"></span>
+        </label>
       </div>
       <div id="rank-body" role="tabpanel"></div>
       <div class="card-f" id="rank-note"></div>

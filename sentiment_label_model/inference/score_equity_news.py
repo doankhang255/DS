@@ -108,6 +108,12 @@ PROB_COLUMNS = ["prob_negative", "prob_neutral", "prob_positive"]
 # Model 5 mức: prob_neutral = tổng 3 mức trung tính; thêm 2 mức nghiêng và cột level (khoá web, common.FINE_TO_LEVEL)
 TILT_COLUMNS = ["prob_neutral_negative", "prob_neutral_positive"]
 META_COLUMNS = ["link", "domain_norm", "article_type"]
+# Mức cực (positive / negative) chỉ giữ khi điểm net_sentiment_score đủ lớn về độ lớn; yếu hơn thì lùi 1 bậc về mức
+# nghiêng (positive-neutral / neutral-negative). Chặn trường hợp mức cực thắng argmax với xác suất thấp (xác suất
+# trung tính bị chia ra 3 mức nên 1 mức cực 0,3-0,4 vẫn thắng) trong khi điểm gần 0 (vd bài cổ tức bằng cổ phiếu: -0,08).
+STRONG_MIN = 0.30
+LEVEL_TO_COARSE = {"positive": "positive", "positive-neutral": "neutral", "neutral": "neutral",
+                   "neutral-negative": "neutral", "negative": "negative"}
 
 
 @lru_cache(maxsize=None)
@@ -435,7 +441,7 @@ def finalize(scores: pd.DataFrame) -> pd.DataFrame:
     Model 3 lớp: label = xác suất lớn nhất, net = P(positive) - P(negative).
     Model 5 mức: level = mức có xác suất lớn nhất trong 5 mức (khoá web), label = level gộp về 3 lớp,
     net = P(positive) - P(negative) + 0.5 * (P(neutral_positive) - P(neutral_negative)) (cùng công thức cột score
-    trên Neon)."""
+    trên Neon). Mức cực có |net| < STRONG_MIN thì lùi 1 bậc về mức nghiêng (label tính lại từ level đã lùi)."""
     if not is_fine():
         probs = scores[PROB_COLUMNS].to_numpy()
         scores["label"] = [VALID_LABELS[i] for i in probs.argmax(axis=1)] if len(scores) else []
@@ -445,10 +451,14 @@ def finalize(scores: pd.DataFrame) -> pd.DataFrame:
     fine = np.column_stack([scores["prob_negative"], scores["prob_neutral_negative"], neutral_pure,
                             scores["prob_neutral_positive"], scores["prob_positive"]]).astype(np.float64)
     picked = [FINE_LABELS[i] for i in fine.argmax(axis=1)] if len(scores) else []
-    scores["level"] = [common.FINE_TO_LEVEL[label] for label in picked]
-    scores["label"] = [common.FINE_TO_COARSE[label] for label in picked]
     scores["net_sentiment_score"] = (scores["prob_positive"] - scores["prob_negative"]
                                      + 0.5 * (scores["prob_neutral_positive"] - scores["prob_neutral_negative"]))
+    level = pd.Series([common.FINE_TO_LEVEL[label] for label in picked], index=scores.index, dtype="object")
+    net = scores["net_sentiment_score"]
+    level[(level == "positive") & (net < STRONG_MIN)] = "positive-neutral"
+    level[(level == "negative") & (net > -STRONG_MIN)] = "neutral-negative"
+    scores["level"] = level
+    scores["label"] = level.map(LEVEL_TO_COARSE)
     return scores
 
 

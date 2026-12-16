@@ -5,14 +5,16 @@
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, clear, h, icon } from "./dom.js";
 import {
-  LABEL_COLORS, LABEL_NAMES, LABEL_STACK, LEVELS, LEVEL_STACK, addDays, daysBetween, exchangeName, fmtAvg, fmtDate, fmtInt, pct,
-  shortSource, sourceColor,
+  LABEL_COLORS, LABEL_NAMES, LABEL_STACK, LEVELS, LEVEL_STACK, addDays, daysBetween, exchangeName, fmtAvg, fmtDate, fmtDec, fmtInt,
+  fmtRatio, fmtShortDate, fmtSignedScore, pct, shortSource, sourceColor,
 } from "./format.js";
+import { BASE_DAYS, SHIFT_MIN, SPIKE_MIN_N, SPIKE_RATIO, companyInsights, coverageBadge } from "./insight.js";
 import { done, emptyState, errorState, loading, renderChrome } from "./layout.js";
-import { articleRow, avatar, pager } from "./list.js";
+import { articleRow, avatar, distBar, externalLink, labelPill, pager, sourceTag } from "./list.js";
 import { mountSearch } from "./search.js";
-import { donut, renderStackedBars } from "./chart.js";
+import { donut, renderStackedBars, renderToneBars, sparkBars } from "./chart.js";
 import { readState, writeState } from "./url.js";
+import { watchButton } from "./watch.js";
 
 const SCHEMA = {
   symbol: { default: "" },
@@ -43,17 +45,19 @@ let state = readState(SCHEMA);
 let meta = null;
 let company = null;
 let summary = null;
-const signals = { company: latest(), summary: latest(), series: latest(), list: latest() };
+const signals = { company: latest(), summary: latest(), series: latest(), list: latest(), pulse: latest(), notable: latest() };
 let pickSearch = null;
 if (state.symbol) showLoading();
 
 const sentimentOn = () => Boolean(meta?.features.sentiment);
 const sourceInfo = (key) => meta.sources.find((s) => s.key === key || s.short_key === key) || null;
-// Chia cột: 5 mức (mặc định), 3 nhãn (link cũ có group=label) hoặc theo nguồn.
+// Chia cột (tham số group_by của API): 5 mức (mặc định), 3 nhãn (link cũ có group=label) hoặc theo nguồn.
 const groupBy = () => {
   if (!sentimentOn() || state.group === "source") return "source";
   return state.group === "label" ? "label" : "level";
 };
+// Cách vẽ: ngoài 3 kiểu trên còn "tone" = cột tích cực / tiêu cực quanh trục 0 (dùng dữ liệu 5 mức).
+const chartView = () => (sentimentOn() && state.group === "tone" ? "tone" : groupBy());
 
 function showLoading() {
   loading($("#cohead"), 1, 62, { pad: false });
@@ -103,9 +107,9 @@ function buildFilters() {
   $("#f-sort").addEventListener("change", (e) => update({ sort: e.target.value, page: 1 }, { listOnly: true }));
   if (sentimentOn()) {
     const seg = $("#f-group");
-    seg.replaceChildren(...[["level", "Theo mức"], ["source", "Theo nguồn"]].map(([key, text]) =>
+    seg.replaceChildren(...[["level", "Theo mức"], ["tone", "Tích cực / tiêu cực"], ["source", "Theo nguồn"]].map(([key, text]) =>
       h("button", { type: "button", "data-group": key, text, onclick: () => {
-        if (groupBy() === key) return;
+        if (chartView() === key) return;
         state = { ...state, group: key };
         writeState(state, SCHEMA, { replace: true });
         loadSeries();
@@ -136,7 +140,7 @@ function syncFilters() {
     b.setAttribute("aria-pressed", String(active));
   });
   document.querySelectorAll("#f-group [data-group]").forEach((b) =>
-    b.setAttribute("aria-pressed", String(b.dataset.group === (groupBy() === "label" ? "level" : groupBy()))));
+    b.setAttribute("aria-pressed", String(b.dataset.group === (chartView() === "label" ? "level" : chartView()))));
 }
 
 // ---------------------------------------------------------------- thẻ đầu trang
@@ -147,7 +151,7 @@ function renderHead() {
   const oldSymbols = [...new Set(company.symbols.map((s) => s.symbol).filter((s) => s !== company.symbol))];
   clear($("#cohead"), avatar(company.symbol),
     h("div", { class: "info" },
-      h("h1", null, display, h("span", { class: "tk", text: company.symbol }),
+      h("h1", null, display, display !== company.symbol ? h("span", { class: "tk", text: company.symbol }) : null,
         exchange ? h("span", { class: "tag", text: exchange }) : null,
         company.status !== "listed" ? h("span", { class: "tag warn", text: "Đã huỷ niêm yết" }) : null),
       display !== company.organ_name ? h("div", { class: "sub", text: company.organ_name }) : null,
@@ -155,7 +159,8 @@ function renderHead() {
         company.n_articles ? `${fmtInt(company.n_articles)} tin có công ty là chủ thể · ${fmtDate(company.first_date)} – `
           + `${fmtDate(company.last_date)}` : "Chưa có tin nào về công ty này.",
         oldSymbols.length ? `Mã cũ: ${oldSymbols.join(", ")}` : null,
-      ].filter(Boolean).join(" · ") })),
+      ].filter(Boolean).join(" · ") }),
+      h("div", { class: "coact" }, watchButton(company.symbol, { name: display }))),
     h("div", { class: "donut-box hidden", id: "donut" }));
   done($("#cohead"));
   $("#crumb-sym").textContent = company.symbol;
@@ -266,12 +271,120 @@ function renderBySource() {
     h("span", { class: "tr" }, h("i", { style: { width: `${(n / max) * 100}%`, background: sourceColor(src.short_key, i) } })))));
 }
 
+// ---------------------------------------------------------------- nhịp tin 7 ngày + tin nổi bật (API /companies/{symbol}/insights)
+
+const PULSE_DAYS = 7;
+const NOTABLE_DAYS = 30;
+const SPARK_DAYS = PULSE_DAYS + BASE_DAYS;       // biểu đồ nhỏ: 7 ngày đang xem + 30 ngày nền
+
+function pulseCell(label, value, sub, extra = null) {
+  return h("div", { class: "pcell" }, h("div", { class: "k", text: label }), h("div", { class: "v num" }, value), extra,
+    h("div", { class: "s" }, sub));
+}
+
+/** Mức đưa tin của ngày cuối / 3 ngày / 7 ngày so với nền 30 ngày (server tính status). */
+function coverageLine(ins) {
+  const NAMES = { 1: "Ngày cuối", 3: "3 ngày", 7: "7 ngày" };
+  const STATUS = { spike: "dồn dập", quiet: "ít tin", new: "mới xuất hiện", none: "không có tin", normal: "bình thường" };
+  return h("span", { class: "covline" }, ins.coverage.map((c) => h("span", { class: `cv ${c.status}`,
+    title: `${NAMES[c.days]}: ${c.n} tin (${fmtDec(c.daily_avg)}/ngày) so với nền ${c.baseline_days} ngày trước ${fmtDec(c.baseline_daily_avg)}/ngày${c.low_n ? "; nền ít tin nên tỉ lệ dễ nhảy" : ""}` },
+  `${NAMES[c.days]}: `, h("b", { text: c.ratio !== null ? fmtRatio(c.ratio) : STATUS[c.status] }))));
+}
+
+function renderPulse(ins, series) {
+  const box = $("#pulse");
+  const cur = ins.current;
+  const prev = ins.previous;
+  const toneCls = (x) => (x > 0 ? "p" : x < 0 ? "ng" : "");
+  const week = ins.coverage.find((c) => c.days === PULSE_DAYS);
+  const cells = [
+    pulseCell(`Số tin · ${PULSE_DAYS} ngày`, [fmtInt(cur.n), coverageBadge(week) || h("span", { class: "bdg", text: "bình thường" })],
+      [`Thường ~${fmtDec(week.baseline_daily_avg * PULSE_DAYS)} tin / ${PULSE_DAYS} ngày (${BASE_DAYS} ngày trước có ${fmtInt(week.baseline_n)} tin); ${PULSE_DAYS} ngày trước đó: ${fmtInt(prev.n)} tin`,
+        h("br"), coverageLine(ins)]),
+  ];
+  const d = ins.delta.avg_score;
+  cells.push(pulseCell(`Sắc thái · ${PULSE_DAYS} ngày`,
+    cur.avg_score === null ? ["–", h("small", { text: `n = ${fmtInt(cur.n_scored)}, chưa có tin đã chấm` })]
+      : [h("span", { class: toneCls(cur.avg_score), text: fmtSignedScore(cur.avg_score) }),
+        h("small", { text: `n = ${fmtInt(cur.n_scored)} tin đã chấm${cur.low_n ? " (mẫu nhỏ)" : ""}` }),
+        d !== null ? h("small", { class: d >= SHIFT_MIN ? "p" : d <= -SHIFT_MIN ? "ng" : "faint",
+          title: ins.delta.low_n ? "Một trong hai kỳ dưới 5 tin đã chấm: chênh lệch chưa đáng tin" : null,
+          text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)}${ins.delta.low_n ? " (mẫu nhỏ)" : ""}` }) : null],
+    prev.avg_score === null ? `${PULSE_DAYS} ngày trước: n = ${fmtInt(prev.n_scored)}, chưa có tin đã chấm`
+      : `${PULSE_DAYS} ngày trước: ${fmtSignedScore(prev.avg_score)} (n = ${fmtInt(prev.n_scored)})`,
+    cur.n_scored ? distBar({ levels: cur.levels }) : null));
+  if (series) {
+    cells.push(pulseCell(`Nhịp tin · ${SPARK_DAYS} ngày`, [fmtInt(series.reduce((a, p) => a + p.total, 0)), h("small", { text: "tin" })],
+      `${fmtShortDate(series[0].period)} – ${fmtShortDate(series[series.length - 1].period)}; ${PULSE_DAYS} ngày cuối tô đậm`,
+      sparkBars(series.map((p) => ({ date: p.period, total: p.total })), PULSE_DAYS,
+        `Số tin mỗi ngày trong ${series.length} ngày, ${PULSE_DAYS} ngày cuối tô đậm`)));
+  }
+  clear(box,
+    h("div", { class: "card-h" }, h("h2", { id: "pulse-title" }, "Nhịp tin gần đây"),
+      h("span", { class: "sub", text: `${PULSE_DAYS} ngày tới ${fmtDate(ins.as_of)}, so với ${PULSE_DAYS} ngày liền trước` })),
+    h("div", { class: `pulse-grid c${cells.length}` }, cells),
+    h("div", { class: "card-f", text: "Mọi nguồn, chỉ tin có công ty là chủ thể; không phụ thuộc bộ lọc bên dưới. "
+      + "Điểm sắc thái = trung bình điểm từng tin đã chấm, từ −1 đến +1; dưới 5 tin đã chấm thì điểm còn nhiễu (mẫu nhỏ). "
+      + `Mức đưa tin = số tin/ngày so với trung bình của ${BASE_DAYS} ngày liền trước kỳ đó; dồn dập khi từ ${SPIKE_RATIO} lần trở lên và có ít nhất ${SPIKE_MIN_N} tin. ` +
+      "Ngày cuối có thể chưa đủ ngày nên dễ bị đánh giá thấp." }));
+  box.classList.remove("hidden");
+}
+
+async function loadPulseCard() {
+  const box = $("#pulse");
+  box.classList.add("hidden");
+  const symbol = company.symbol;
+  if (!sentimentOn() || !company.n_articles) return;
+  try {
+    const signal = signals.pulse();               // 1 signal cho cả 2 call (mỗi lần gọi signals.pulse() huỷ call trước)
+    const [ins, ts] = await Promise.all([
+      companyInsights(symbol, { window: PULSE_DAYS, top: 0, signal }),
+      api(`/companies/${encodeURIComponent(symbol)}/timeseries`, { bucket: "day", group_by: "source",
+        from: addDays(meta.data_through, -(SPARK_DAYS - 1)), to: meta.data_through }, { signal }).catch((err) => {
+        if (isAbort(err)) throw err;
+        return null;
+      }),
+    ]);
+    if (!company || company.symbol !== symbol) return;
+    renderPulse(ins, ts?.items || null);
+  } catch (err) {
+    if (!isAbort(err)) box.classList.add("hidden");           // chỉ là phần thêm: lỗi thì không hiện
+  }
+}
+
+/** 3 tin tích cực mạnh nhất và 3 tin tiêu cực mạnh nhất (theo điểm của mô hình) trong 30 ngày tới ngày cuối có dữ liệu. */
+async function loadNotable() {
+  const card = $("#notable");
+  card.classList.add("hidden");
+  if (!sentimentOn() || !company?.n_articles) return;
+  const symbol = company.symbol;
+  try {
+    const ins = await companyInsights(symbol, { window: NOTABLE_DAYS, top: 3, signal: signals.notable() });
+    if (!company || company.symbol !== symbol || !(ins.top_positive.length || ins.top_negative.length)) return;
+    const group = (title, color, items) => items.length ? [
+      h("div", { class: "xsub" }, h("span", { class: "ldot", style: { background: color } }), title),
+      h("ul", { class: "xlist" }, items.map((a) => h("li", null, externalLink(a.link, a.title, "t", false),
+        h("div", { class: "m" }, labelPill(null, a.level), h("b", { text: fmtSignedScore(a.score) }), sourceTag(a),
+          h("span", { class: "num", text: fmtShortDate(a.publication_date) })))))] : null;
+    clear($("#notable-body"), group("Tích cực nhất", "var(--pos)", ins.top_positive), group("Tiêu cực nhất", "var(--neg)", ins.top_negative),
+      h("p", { class: "note", style: { marginTop: "0.5rem" },
+        text: `Xếp theo điểm của mô hình (−1 đến +1) trong ${NOTABLE_DAYS} ngày tới ${fmtDate(ins.as_of)}; tối đa 3 tin mỗi bên. Bấm tiêu đề để đọc bài gốc.` }));
+    card.classList.remove("hidden");
+  } catch (err) {
+    if (!isAbort(err)) card.classList.add("hidden");
+  }
+}
+
 // ---------------------------------------------------------------- biểu đồ
 
 function renderSeries(ts) {
-  $("#chart-title").textContent = `Số tin theo ${BUCKET_NAMES[ts.bucket]}`;
+  const tone = chartView() === "tone" && ts.group_by === "level";
+  $("#chart-title").textContent = tone ? `Tin tích cực và tiêu cực theo ${BUCKET_NAMES[ts.bucket]}` : `Số tin theo ${BUCKET_NAMES[ts.bucket]}`;
   let series;
-  if (ts.group_by === "label" || ts.group_by === "level") {
+  if (tone) {
+    series = [{ key: "pos", name: "Tích cực (gồm neutral-positive)", color: "var(--pos)" },
+      { key: "neg", name: "Tiêu cực (gồm neutral-negative)", color: "var(--neg)" }];
+  } else if (ts.group_by === "label" || ts.group_by === "level") {
     series = (ts.group_by === "level" ? LEVEL_STACK : LABEL_STACK).filter((k) => ts.keys.includes(k))
       .filter((k) => k !== "unscored" || ts.items.some((p) => p.values.unscored))
       .map((k) => ({ key: k, name: LABEL_NAMES[k], color: LABEL_COLORS[k] }));
@@ -284,7 +397,7 @@ function renderSeries(ts) {
   if (!ts.items.some((p) => p.total)) {
     emptyState($("#chart"), "Không có tin trong khoảng này", "Thử nới khoảng ngày hoặc chọn Tất cả nguồn.");
   } else {
-    renderStackedBars($("#chart"), { items: ts.items, series, bucket: ts.bucket });
+    (tone ? renderToneBars : renderStackedBars)($("#chart"), { items: ts.items, series, bucket: ts.bucket });
     done($("#chart"));
   }
   $("#legend").replaceChildren(...series.map((s) =>
@@ -381,6 +494,8 @@ async function load() {
         $("#notice").replaceChildren();
       }
       renderHead();
+      loadPulseCard();
+      loadNotable();
     }
     const base = `/companies/${encodeURIComponent(state.symbol)}`;
     const listPromise = loadList();

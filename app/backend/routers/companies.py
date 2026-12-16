@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Path, Query
 
-from .. import db, lookups
+from .. import db, facts, lookups
 from ..cache import cached
 from ..config import get_settings
 from ..params import LABELS, LEVELS, TYPE_KEY_BY_VALUE, DateRange, date_range, pick_bucket
@@ -74,35 +74,62 @@ def summary(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None 
     company, src, rng, params = _context(symbol, d_from, d_to, source, mentions)
 
     def load() -> dict:
-        with db.connection() as conn:
-            row = conn.execute(f"""WITH {PAIRS_CTE}
-                SELECT count(*) AS n_articles, count(*) AS total,
-                       count(*) FILTER (WHERE label = 'positive') AS positive,
-                       count(*) FILTER (WHERE label = 'neutral') AS neutral,
-                       count(*) FILTER (WHERE label = 'negative') AS negative,
-                       count(*) FILTER (WHERE label IS NULL) AS unscored,
-                       count(*) FILTER (WHERE level = 'positive') AS lv_positive,
-                       count(*) FILTER (WHERE level = 'positive-neutral') AS lv_positive_neutral,
-                       count(*) FILTER (WHERE level = 'neutral') AS lv_neutral,
-                       count(*) FILTER (WHERE level = 'neutral-negative') AS lv_neutral_negative,
-                       count(*) FILTER (WHERE level = 'negative') AS lv_negative,
-                       avg(score) AS avg_score
-                FROM pairs""", params).fetchone()
-            by_source = conn.execute(f"""WITH {PAIRS_CTE}
-                SELECT source_id, count(*) AS n FROM pairs GROUP BY source_id""", params).fetchall()
-            by_type = conn.execute(f"""WITH {PAIRS_CTE}
-                SELECT article_type, count(*) AS n FROM pairs GROUP BY article_type""", params).fetchall()
+        # Tính trong bộ nhớ từ toàn bộ số liệu của mã (facts.company_rows: 1 truy vấn / mã, cache), mọi khoảng ngày đều được.
+        acc, by_source, by_type = facts.new_acc(), {}, {}
+        for row in facts.company_rows(company["company_id"], rng.d_from, rng.d_to,
+                                      src["source_id"] if src else None, mentions):
+            facts.add_row(acc, row)
+            by_source[row[2]] = by_source.get(row[2], 0) + row[6]
+            by_type[row[3]] = by_type.get(row[3], 0) + row[6]
         names = {s["source_id"]: s["key"] for s in lookups.sources()}
         sentiment = None
         if params["model"]:
-            sentiment = {k: row[k] for k in ("positive", "neutral", "negative", "unscored")}
-            sentiment["avg_score"] = round(row["avg_score"], 4) if row["avg_score"] is not None else None
-            sentiment["levels"] = {lv: row["lv_" + lv.replace("-", "_")] for lv in LEVELS}
-        return {**_echo(company, src, rng), "mentions": mentions, "total": row["total"],
-                "n_articles": row["n_articles"], "model_version": params["model"], "sentiment": sentiment,
-                "by_source": {names[r["source_id"]]: r["n"] for r in by_source},
-                "by_type": {TYPE_KEY_BY_VALUE.get(r["article_type"], "chua_xu_ly"): r["n"] for r in by_type}}
+            sentiment = {"positive": acc[facts.POS], "neutral": acc[facts.NEU], "negative": acc[facts.NEG],
+                         "unscored": acc[facts.N] - acc[facts.SCORED],
+                         "avg_score": round(facts.avg_score(acc), 4) if acc[facts.SCORED] else None,
+                         "levels": facts.level_dict(acc)}
+        return {**_echo(company, src, rng), "mentions": mentions, "total": acc[facts.N], "n_articles": acc[facts.N],
+                "model_version": params["model"], "sentiment": sentiment,
+                "by_source": {names[k]: v for k, v in by_source.items()},
+                "by_type": {TYPE_KEY_BY_VALUE.get(k, "chua_xu_ly"): v for k, v in by_type.items()}}
     return cached(("summary", tuple(sorted(params.items()))), load)
+
+
+def _trunc(d: date, bucket: str) -> date:
+    """Đầu kỳ như date_trunc của Postgres: tuần bắt đầu thứ Hai, tháng bắt đầu ngày 1."""
+    if bucket == "week":
+        return d - timedelta(days=d.weekday())
+    if bucket == "month":
+        return d.replace(day=1)
+    return d
+
+
+def _next_period(d: date, bucket: str) -> date:
+    if bucket == "day":
+        return d + timedelta(days=1)
+    if bucket == "week":
+        return d + timedelta(days=7)
+    return date(d.year + d.month // 12, d.month % 12 + 1, 1)
+
+
+def _timeseries_from_facts(company: dict, src: dict | None, rng: DateRange, bucket: str, group_by: str,
+                           keys: list[str], name: dict, mentions: bool) -> list[dict]:
+    items: dict[date, dict] = {}
+    p, end = _trunc(rng.d_from, bucket), _trunc(rng.d_to, bucket)
+    while p <= end:
+        items[p] = {"period": p, "total": 0, "values": {k: 0 for k in keys}}
+        p = _next_period(p, bucket)
+    for row in facts.company_rows(company["company_id"], rng.d_from, rng.d_to, src["source_id"] if src else None, mentions):
+        if group_by == "label":
+            key = LABELS[row[4]] if row[4] >= 0 else "unscored"
+        elif group_by == "level":
+            key = LEVELS[row[5]] if row[5] >= 0 else "unscored"
+        else:
+            key = name[str(row[2])]
+        point = items[_trunc(row[0], bucket)]
+        point["values"][key] += row[6]
+        point["total"] += row[6]
+    return list(items.values())
 
 
 @router.get("/{symbol}/timeseries", response_model=TimeseriesOut, summary="Số tin theo ngày / tuần / tháng")
@@ -111,39 +138,22 @@ def timeseries(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | No
                bucket: Literal["auto", "day", "week", "month"] = "auto",
                group_by: Literal["auto", "label", "level", "source"] = Query(
                    "auto", description="auto = label khi có điểm sentiment, không thì source; level = 5 mức")):
-    """Mọi kỳ trong khoảng đều có mặt, kể cả kỳ 0 bài. Tuần bắt đầu thứ Hai."""
+    """Mọi kỳ trong khoảng đều có mặt, kể cả kỳ 0 bài. Tuần bắt đầu thứ Hai. Tối đa 2000 kỳ."""
     company, src, rng, params = _context(symbol, d_from, d_to, source, mentions)
     bucket = pick_bucket(rng, bucket)
     if group_by == "auto":
         group_by = "label" if params["model"] else "source"
-    key_sql = {"label": "coalesce(label, 'unscored')", "level": "coalesce(level, 'unscored')"}.get(group_by, "source_id::text")
-    params = {**params, "bucket": bucket, "step": f"1 {bucket}"}
+    params = {**params, "bucket": bucket}
 
     def load() -> dict:
-        rows = db.fetch_all(f"""WITH {PAIRS_CTE},
-            agg AS (SELECT date_trunc(%(bucket)s, publication_date) AS period, {key_sql} AS k, count(*) AS n
-                    FROM pairs GROUP BY 1, 2)
-            SELECT gs.period::date AS period, agg.k, agg.n
-            FROM generate_series(date_trunc(%(bucket)s, %(t0)s::timestamptz),
-                                 date_trunc(%(bucket)s, %(t1)s::timestamptz - interval '1 microsecond'),
-                                 %(step)s::interval) AS gs(period)
-            LEFT JOIN agg ON agg.period = gs.period
-            ORDER BY gs.period""", params)
         if group_by in ("label", "level"):
             keys = (LABELS if group_by == "label" else LEVELS) + ["unscored"]
             name = {k: k for k in keys}
         else:
             name = {str(s["source_id"]): s["key"] for s in lookups.sources()}
             keys = [s["key"] for s in lookups.sources()]
-        items: dict = {}
-        for r in rows:
-            point = items.setdefault(r["period"], {"period": r["period"], "total": 0,
-                                                   "values": {k: 0 for k in keys}})
-            if r["k"] is not None:
-                point["values"][name[r["k"]]] += r["n"]
-                point["total"] += r["n"]
-        return {**_echo(company, src, rng), "bucket": bucket, "group_by": group_by, "keys": keys,
-                "items": list(items.values())}
+        points = _timeseries_from_facts(company, src, rng, bucket, group_by, keys, name, mentions)
+        return {**_echo(company, src, rng), "bucket": bucket, "group_by": group_by, "keys": keys, "items": points}
     return cached(("timeseries", tuple(sorted(params.items())), group_by), load)
 
 
@@ -159,12 +169,11 @@ def articles(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None
     params = {**params, "label": label, "level": level, "limit": page_size, "offset": (page - 1) * page_size}
 
     def load() -> dict:
-        with db.connection() as conn:
-            total = conn.execute(f"WITH {PAIRS_CTE} SELECT count(*) AS n FROM pairs WHERE {LABEL_FILTER} AND {LEVEL_FILTER}",
-                                 params).fetchone()["n"]
-            rows = conn.execute(f"""WITH {PAIRS_CTE}
-                SELECT * FROM pairs WHERE {LABEL_FILTER} AND {LEVEL_FILTER}
-                ORDER BY {ARTICLE_SORTS[sort]} LIMIT %(limit)s OFFSET %(offset)s""", params).fetchall()
-            items = enrich.article_items(conn, rows)
-        return {"total": total, "page": page, "page_size": page_size, "items": items}
+        total_rows, rows = db.fetch_batch([
+            (f"WITH {PAIRS_CTE} SELECT count(*) AS n FROM pairs WHERE {LABEL_FILTER} AND {LEVEL_FILTER}", params),
+            (f"""WITH {PAIRS_CTE}
+                {enrich.with_subjects(f"""SELECT * FROM pairs WHERE {LABEL_FILTER} AND {LEVEL_FILTER}
+                ORDER BY {ARTICLE_SORTS[sort]} LIMIT %(limit)s OFFSET %(offset)s""", ARTICLE_SORTS[sort])}""", params)])
+        items = enrich.article_items(rows, params["model"] is not None)
+        return {"total": total_rows[0]["n"], "page": page, "page_size": page_size, "items": items}
     return cached(("company_articles", tuple(sorted(params.items())), sort), load)

@@ -7,6 +7,7 @@
   <meta name="api-base" content="">
   <title>Công ty · FinNews Tracker</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232459d6' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E">
+  <script src="js/theme.js"></script>
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/company.js"></script>
 </head>
@@ -24,6 +25,9 @@
 
     <div id="company-area">
       <section class="card cohead" id="cohead"></section>
+
+      <!-- nhịp tin 7 ngày qua so với 30 ngày trước đó: không phụ thuộc bộ lọc bên dưới -->
+      <section class="card pulse hidden" id="pulse" aria-labelledby="pulse-title"></section>
 
       <div class="toolbar" id="toolbar" aria-label="Bộ lọc" role="group">
         <div class="seg" id="f-presets" role="group" aria-label="Khoảng ngày nhanh"></div>
@@ -61,6 +65,8 @@
           <div id="list"></div>
         </section>
         <div class="stack">
+          <section class="card hidden" id="notable" aria-labelledby="notable-title"><div class="card-h"><h2 id="notable-title">Tin nổi bật 30 ngày</h2></div>
+            <div class="card-b" id="notable-body"></div></section>
           <section class="card" aria-labelledby="src-title"><div class="card-h"><h2 id="src-title">Theo nguồn</h2></div>
             <div class="card-b" id="by-source"></div></section>
           <section class="card" aria-labelledby="names-title"><div class="card-h"><h2 id="names-title">Tên gọi &amp; mã</h2></div>

@@ -19,9 +19,38 @@ def api_error_handler(_: Request, exc: ApiError) -> JSONResponse:
                         headers=headers)
 
 
+def _vi_message(err: dict) -> str:
+    """Thông báo tiếng Việt cho các lỗi tham số thường gặp (pydantic trả tiếng Anh)."""
+    kind, ctx = err.get("type", ""), err.get("ctx") or {}
+    if kind == "missing":
+        return "thiếu tham số bắt buộc"
+    if kind in ("int_parsing", "int_from_float", "int_type"):
+        return "phải là số nguyên"
+    if kind in ("float_parsing", "float_type"):
+        return "phải là số"
+    if kind in ("bool_parsing", "bool_type"):
+        return "phải là true hoặc false"
+    if kind.startswith("date") or kind.startswith("datetime"):
+        return "phải là ngày dạng YYYY-MM-DD"
+    if kind in ("greater_than_equal", "greater_than"):
+        return f"phải {'>=' if kind.endswith('equal') else '>'} {ctx.get('ge', ctx.get('gt'))}"
+    if kind in ("less_than_equal", "less_than"):
+        return f"phải {'<=' if kind.endswith('equal') else '<'} {ctx.get('le', ctx.get('lt'))}"
+    if kind == "string_too_long":
+        return f"tối đa {ctx.get('max_length')} ký tự"
+    if kind == "string_too_short":
+        return f"tối thiểu {ctx.get('min_length')} ký tự"
+    if kind == "string_pattern_mismatch":
+        return "sai định dạng"
+    if kind in ("literal_error", "enum"):
+        return "phải là một trong: " + str(ctx.get("expected", "")).replace(" or ", ", ")
+    return str(err.get("msg"))
+
+
 def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
     parts = []
     for err in exc.errors():
         where = ".".join(str(p) for p in err.get("loc", []) if p not in ("query", "path"))
-        parts.append(f"{where}: {err.get('msg')}" if where else str(err.get("msg")))
+        message = _vi_message(err)
+        parts.append(f"{where}: {message}" if where else message)
     return JSONResponse({"detail": {"code": "invalid_params", "message": "; ".join(parts)}}, status_code=422)

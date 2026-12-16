@@ -1,4 +1,5 @@
-"""Bảng xếp hạng mã cho trang chủ, tính trực tiếp từ article_company (cache 10 phút).
+"""Bảng xếp hạng mã cho trang chủ, tính trong bộ nhớ từ facts.py (số liệu tổng hợp theo ngày / công ty, nạp 1 lần từ
+article_company; cache.py nạp lại khi có dữ liệu mới).
 
 - metric=mentions: mã có nhiều tin nhất (dùng được cả khi chưa có điểm sentiment).
 - metric=positive / negative: rank_score = (tích cực - tiêu cực) / (số tin đã chấm + 5); chỉ xếp mã có
@@ -16,7 +17,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Query
 
-from .. import db, lookups
+from .. import facts, lookups
 from ..cache import cached
 from ..errors import ApiError
 from ..params import DateRange
@@ -43,6 +44,11 @@ def min_scored(window: int) -> int:
 def rankings(window: int = Query(30, description="Số ngày, 1–365"), source: str = "all",
              metric: Literal["mentions", "positive", "negative"] = "positive",
              limit: int = Query(10, ge=1, le=50)):
+    """Xếp hạng mã theo cửa sổ `window` ngày kết thúc ở ngày cuối có dữ liệu (`as_of`).
+
+    Mỗi dòng luôn kèm số mẫu (`total`, `n_scored`) và `low_n` (true khi < 5 tin đã chấm: điểm còn nhiễu, không bị ẩn).
+    Kỳ liền trước cùng độ dài cho `prev_total`, `prev_rank_score`, `score_delta` (= rank_score - prev_rank_score) và
+    `rank_change`. `avg_score` là điểm sentiment trung bình (-1..1) của các tin đã chấm."""
     if not 1 <= window <= MAX_WINDOW:
         raise ApiError(422, "invalid_params", f"window phải từ 1 đến {MAX_WINDOW}.")
     need = min_scored(window)
@@ -51,64 +57,59 @@ def rankings(window: int = Query(30, description="Số ngày, 1–365"), source:
     if metric != "mentions" and model is None:
         raise ApiError(409, "no_sentiment", "Chưa có điểm sentiment; dùng metric=mentions.")
     as_of = lookups.data_through(src)
-    current = DateRange(as_of - timedelta(days=window - 1), as_of)
-    previous = DateRange(current.d_from - timedelta(days=window), current.d_from - timedelta(days=1))
-    params = {"sid": src["source_id"] if src else None, "model": model, "prev0": previous.t0,
-              "cur0": current.t0, "cur1": current.t1}
+    sid = src["source_id"] if src else None
+    key = ("rankings", sid, model, metric, window, limit, as_of)
 
     def load() -> dict:
-        rows = db.fetch_all("""
-            WITH base AS (
-              SELECT ac.company_id, a.publication_date >= %(cur0)s AS cur, sp.label::text AS label
-              FROM article_company ac
-              JOIN articles a ON a.article_id = ac.article_id
-              LEFT JOIN sentiment_predictions sp
-                     ON sp.article_id = ac.article_id AND sp.company_id = ac.company_id
-                    AND sp.model_version = %(model)s::varchar
-              WHERE ac.is_subject
-                AND a.publication_date >= %(prev0)s AND a.publication_date < %(cur1)s
-                AND (%(sid)s::smallint IS NULL OR a.source_id = %(sid)s)
-            )
-            SELECT company_id, cur, count(*) AS total,
-                   count(*) FILTER (WHERE label = 'positive') AS positive,
-                   count(*) FILTER (WHERE label = 'neutral') AS neutral,
-                   count(*) FILTER (WHERE label = 'negative') AS negative,
-                   count(*) FILTER (WHERE label IS NULL) AS unscored
-            FROM base GROUP BY company_id, cur""", params)
-        windows = {True: {}, False: {}}
-        for r in rows:
-            windows[r["cur"]][r["company_id"]] = r
+        data = facts.get()
+        current = DateRange(as_of - timedelta(days=window - 1), as_of)
+        previous = DateRange(current.d_from - timedelta(days=window), current.d_from - timedelta(days=1))
+        now_stats = data.per_company(current.d_from, current.d_to, sid)
+        prev_stats = data.per_company(previous.d_from, previous.d_to, sid)
 
-        def ranked(stats: dict) -> list[tuple[int, dict, float | None]]:
+        def score_of(acc: list) -> float:
+            n_scored = acc[facts.SCORED]
+            return (acc[facts.POS] - acc[facts.NEG]) / (n_scored + SMOOTHING) if n_scored else 0.0
+
+        def ranked(stats: dict) -> list[tuple[int, list, float | None]]:
             if metric == "mentions":
-                scored = [(cid, r, None) for cid, r in stats.items()]
-                scored.sort(key=lambda x: (-x[1]["total"], x[0]))
-                return scored
+                out = [(cid, acc, None) for cid, acc in stats.items()]
+                out.sort(key=lambda x: (-x[1][facts.N], x[0]))
+                return out
             out = []
-            for cid, r in stats.items():
-                n_scored = r["total"] - r["unscored"]
-                score = (r["positive"] - r["negative"]) / (n_scored + SMOOTHING) if n_scored else 0.0
-                if n_scored >= need and (score > 0 if metric == "positive" else score < 0):
-                    out.append((cid, r, score))
+            for cid, acc in stats.items():
+                score = score_of(acc)
+                if acc[facts.SCORED] >= need and (score > 0 if metric == "positive" else score < 0):
+                    out.append((cid, acc, score))
             sign = -1 if metric == "positive" else 1
-            out.sort(key=lambda x: (sign * x[2], -x[1]["total"], x[0]))
+            out.sort(key=lambda x: (sign * x[2], -x[1][facts.N], x[0]))
             return out
 
-        now_ranked, prev_ranked = ranked(windows[True]), ranked(windows[False])
-        prev_rank = {cid: i + 1 for i, (cid, _, _) in enumerate(prev_ranked)}
+        now_ranked = ranked(now_stats)
+        prev_rank = {cid: i + 1 for i, (cid, _, _) in enumerate(ranked(prev_stats))}
         by_id = lookups.company_index()["by_id"]
-        items = []
         sentiment = model is not None
-        for i, (cid, r, score) in enumerate(now_ranked[:limit]):
+        items = []
+        for i, (cid, acc, score) in enumerate(now_ranked[:limit]):
             comp = by_id[cid]
+            prev = prev_stats.get(cid)
+            prev_score = score_of(prev) if prev and metric != "mentions" else None
             items.append({
                 "rank": i + 1, "symbol": comp["symbol"], "organ_name": comp["organ_name"],
-                "short_name": comp["short_name"], "total": r["total"],
-                "positive": r["positive"] if sentiment else None, "neutral": r["neutral"] if sentiment else None,
-                "negative": r["negative"] if sentiment else None, "unscored": r["unscored"] if sentiment else None,
+                "short_name": comp["short_name"], "total": acc[facts.N],
+                "positive": acc[facts.POS] if sentiment else None, "neutral": acc[facts.NEU] if sentiment else None,
+                "negative": acc[facts.NEG] if sentiment else None,
+                "unscored": acc[facts.N] - acc[facts.SCORED] if sentiment else None,
+                "levels": facts.level_dict(acc) if sentiment else None,
                 "rank_score": round(score, 4) if score is not None else None,
                 "rank_change": prev_rank[cid] - (i + 1) if cid in prev_rank else None,
+                "n_scored": acc[facts.SCORED] if sentiment else None,
+                "low_n": acc[facts.SCORED] < facts.LOW_N if sentiment else None,
+                "avg_score": round(facts.avg_score(acc), 4) if sentiment and acc[facts.SCORED] else None,
+                "prev_total": prev[facts.N] if prev else 0,
+                "prev_rank_score": round(prev_score, 4) if prev_score is not None else None,
+                "score_delta": round(score - prev_score, 4) if score is not None and prev_score is not None else None,
             })
         return {"metric": metric, "window": window, "source": src["key"] if src else "all", "as_of": as_of,
                 "model_version": model, "min_articles": need if metric != "mentions" else 1, "items": items}
-    return cached(("rankings", tuple(sorted(params.items())), metric, window, limit), load)
+    return cached(key, load)
