@@ -16,10 +16,10 @@ const NAV = [
 ];
 
 let mentionsPromise = null;
-/** 12 mã nhiều tin nhất 7 ngày (dải mã + thẻ mã ở trang chủ dùng chung 1 lần gọi). */
+/** 10 mã nhiều tin nhất 7 ngày (dải mã + thẻ mã ở trang chủ dùng chung 1 lần gọi). */
 export function mentionsRanking() {
   if (!mentionsPromise) {
-    mentionsPromise = api("/rankings", { metric: "mentions", window: 7, limit: 12 })
+    mentionsPromise = api("/rankings", { metric: "mentions", window: 7, limit: 10 })
       .catch((err) => { mentionsPromise = null; throw err; });
   }
   return mentionsPromise;
@@ -108,7 +108,7 @@ export function renderChrome(page) {
   footer.className = "foot";
   footer.replaceChildren(h("div", { class: "wrap" },
     h("b", { text: "Lưu ý" }),
-    h("p", { text: "Nhãn tích cực / tiêu cực do mô hình tự động chấm trên nội dung tin, chỉ để tham khảo, không phải khuyến nghị "
+    h("p", { text: "Nhãn positive / negative do mô hình tự động chấm trên nội dung tin, chỉ để tham khảo, không phải khuyến nghị "
       + "đầu tư. Số tin ít thì điểm sắc thái dễ nhiễu: luôn xem kèm số tin (n)." })));
 
   getMeta().then((meta) => {

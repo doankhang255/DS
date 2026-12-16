@@ -8,7 +8,7 @@ const weekdayFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, weekday: "lo
 const keyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 
 export const LABEL_NAMES = {
-  positive: "Tích cực", negative: "Tiêu cực", neutral: "Trung lập", unscored: "Chưa chấm",
+  positive: "Positive", negative: "Negative", neutral: "Neutral", unscored: "Chưa chấm",
   // 2 mức nghiêng của 5 mức: giữ tên neutral-positive / neutral-negative (khoá nội bộ của mức đầu vẫn là positive-neutral)
   "positive-neutral": "neutral-positive", "neutral-negative": "neutral-negative",
 };

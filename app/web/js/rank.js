@@ -16,8 +16,8 @@ const SCHEMA = {
   source: { default: "all" },
 };
 const METRICS = [
-  { key: "positive", text: "Tích cực nhất", sentiment: true },
-  { key: "negative", text: "Tiêu cực nhất", sentiment: true },
+  { key: "positive", text: "Positive nhất", sentiment: true },
+  { key: "negative", text: "Negative nhất", sentiment: true },
   { key: "mentions", text: "Nhiều tin nhất" },
   { key: "spike", text: "Tin tăng đột biến", mover: true },
   { key: "up", text: "Sắc thái cải thiện", mover: true, sentiment: true },
@@ -56,7 +56,7 @@ function buildControls() {
   tabs.replaceChildren(...METRICS.map((m) => h("button", {
     type: "button", role: "tab", "data-metric": m.key, text: m.text,
     disabled: !sentiment && m.sentiment,
-    title: !sentiment && m.sentiment ? "Chưa có nhãn tích cực / tiêu cực" : null,
+    title: !sentiment && m.sentiment ? "Chưa có nhãn positive / negative" : null,
     onclick: () => setState({ metric: m.key }),
   })));
   tabs.addEventListener("keydown", (e) => {
@@ -134,7 +134,7 @@ function renderTable(data) {
       h("th", { scope: "col", class: "rk", text: "#" }),
       h("th", { scope: "col", text: "Công ty" }),
       sentiment ? h("th", { scope: "col", class: "dist",
-        text: data.items.some((it) => it.levels) ? "Phân bố 5 mức (tích cực → tiêu cực)" : "Tích cực · tiêu cực · trung lập" })
+        text: data.items.some((it) => it.levels) ? "Phân bố 5 mức (positive → negative)" : "Positive · negative · neutral" })
         : null,
       h("th", { scope: "col", class: `r${scoreCol ? " hide-m" : ""}`, text: "Số tin" }),
       scoreCol ? h("th", { scope: "col", class: "r", title: "Điểm sắc thái và số tin đã chấm (n)", text: "Điểm (n)" }) : null,
@@ -225,7 +225,7 @@ async function load() {
       emptyState(body, "Chưa đủ dữ liệu để xếp hạng",
         data.metric === "mentions" ? "Không có tin nào trong khoảng này."
           : `Chưa có mã nào đủ ${data.min_articles} tin đã chấm trong ${span} với tin `
-            + `${data.metric === "positive" ? "tích cực" : "tiêu cực"} trội hơn. Thử chọn nhiều ngày hơn.`);
+            + `${data.metric === "positive" ? "positive" : "negative"} trội hơn. Thử chọn nhiều ngày hơn.`);
     } else {
       body.replaceChildren(renderTable(data));
     }
@@ -233,7 +233,7 @@ async function load() {
     $("#rank-note").textContent = data.metric === "mentions"
       ? `Số tin có công ty là chủ thể trong ${span}. Hạng: so với ${prev}.`
       : "Xếp theo nhãn tin do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư. "
-        + `Điểm = (tích cực − tiêu cực) / (số tin đã chấm + 5); chỉ xếp mã có ít nhất ${data.min_articles} tin đã chấm `
+        + `Điểm = (positive − negative) / (số tin đã chấm + 5); chỉ xếp mã có ít nhất ${data.min_articles} tin đã chấm `
         + `trong ${span}. Hạng: so với ${prev}.`;
   } catch (err) {
     if (isAbort(err)) return;

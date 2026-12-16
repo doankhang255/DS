@@ -164,21 +164,21 @@ function toneTile(o) {
   const pos = c.positive / c.n_scored;
   const neg = c.negative / c.n_scored;
   const prev = o.previous.avg_score;
-  return kpi("Sắc thái · 7 ngày", [pctText(pos), h("small", { class: "dl up", text: "tích cực" }),
-    h("small", { class: "dl down", text: `${pctText(neg)} tiêu cực` })],
+  return kpi("Sắc thái · 7 ngày", [pctText(pos), h("small", { class: "dl up", text: "positive" }),
+    h("small", { class: "dl down", text: `${pctText(neg)} negative` })],
   [`n = ${fmtInt(c.n_scored)} tin đã chấm · điểm TB ${fmtSignedScore(c.avg_score)}`,
     prev !== null ? ` (kỳ trước ${fmtSignedScore(prev)})` : null, c.low_n ? " · mẫu nhỏ" : null],
   distBar({ levels: c.levels }),
-  "Tỉ lệ tin tích cực (gồm neutral-positive) và tiêu cực (gồm neutral-negative) trong số tin đã chấm của 7 ngày. Điểm TB: trung bình điểm từng tin, từ −1 đến +1.");
+  "Tỉ lệ tin ở mức positive và negative (không gồm neutral-positive / neutral-negative, hai mức này nằm trong thanh 5 màu bên dưới) trong số tin đã chấm của 7 ngày. Điểm TB: trung bình điểm từng tin, từ −1 đến +1.");
 }
 
 function breadthTile(o) {
   const b = o.breadth;
   if (b.share_positive === null) return kpi("Độ rộng · 7 ngày", "–", "Chưa đủ mã có tin đã chấm.");
-  return kpi("Độ rộng · 7 ngày", [pctText(b.share_positive), h("small", { class: "dl up", text: "mã tích cực" }),
-    h("small", { class: "dl down", text: `${pctText(b.share_negative)} tiêu cực` })],
+  return kpi("Độ rộng · 7 ngày", [pctText(b.share_positive), h("small", { class: "dl up", text: "mã positive" }),
+    h("small", { class: "dl down", text: `${pctText(b.share_negative)} negative` })],
   `Trong ${fmtInt(b.n_tickers)} mã có ≥ ${b.min_scored} tin đã chấm${b.low_n ? " (mẫu nhỏ)" : ""}`, null,
-  `Mã nghiêng tích cực / tiêu cực = điểm TB trong 7 ngày từ +${fmtScore(b.lean_threshold)} / −${fmtScore(b.lean_threshold)}. Chỉ tính mã đủ ${b.min_scored} tin đã chấm.`);
+  `Mã nghiêng positive / negative = điểm TB trong 7 ngày từ +${fmtScore(b.lean_threshold)} / −${fmtScore(b.lean_threshold)}. Chỉ tính mã đủ ${b.min_scored} tin đã chấm.`);
 }
 
 function spikeTile(m) {
@@ -224,8 +224,8 @@ async function loadMarket() {
     title: d.n_scored ? `${dayTitle(d.date)}: điểm ${fmtSignedScore(d.avg_score)} (n = ${d.n_scored} tin đã chấm)` : `${dayTitle(d.date)}: chưa có tin đã chấm` })),
   "Điểm sắc thái trung bình theo ngày trong 30 ngày", { max: 0.6 });
   const breadth = divBars(s.map((d) => ({ up: d.share_positive || 0, down: d.share_negative || 0, dim: d.low_n,
-    title: d.n_tickers ? `${dayTitle(d.date)}: ${pctText(d.share_positive)} mã tích cực, ${pctText(d.share_negative)} tiêu cực (${d.n_tickers} mã)` : `${dayTitle(d.date)}: chưa có mã có tin đã chấm` })),
-  "Tỉ lệ mã nghiêng tích cực và tiêu cực theo ngày trong 30 ngày", { max: 1 });
+    title: d.n_tickers ? `${dayTitle(d.date)}: ${pctText(d.share_positive)} mã positive, ${pctText(d.share_negative)} negative (${d.n_tickers} mã)` : `${dayTitle(d.date)}: chưa có mã có tin đã chấm` })),
+  "Tỉ lệ mã nghiêng positive và negative theo ngày trong 30 ngày", { max: 1 });
   const d = o.delta.avg_score;
   clear(box,
     h("div", { class: "card-h" }, h("h2", { id: "market-title" }, "Thị trường 30 ngày"),
@@ -236,11 +236,11 @@ async function loadMarket() {
           h("small", { text: `n = ${fmtInt(c.n_scored)} tin đã chấm` }),
           d !== null && !o.delta.low_n ? h("small", { class: d > 0 ? "p" : d < 0 ? "ng" : "faint", text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)} so với 30 ngày trước` }) : null),
         tone, h("div", { class: "axis2" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) }))),
-      h("div", { class: "mpanel" }, h("div", { class: "k", text: "Độ rộng: mã nghiêng tích cực (xanh) / tiêu cực (đỏ)" }),
+      h("div", { class: "mpanel" }, h("div", { class: "k", text: "Độ rộng: mã nghiêng positive (xanh) / negative (đỏ)" }),
         h("div", { class: "mv2 num" }, b.share_positive === null ? "–" : [h("span", { class: "p", text: pctText(b.share_positive) }), h("span", { class: "ng", text: pctText(b.share_negative) })],
           h("small", { text: `${fmtInt(b.n_tickers)} mã đủ ≥ ${b.min_scored} tin đã chấm` })),
         breadth, h("div", { class: "axis2" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) })))),
-    h("div", { class: "card-f", text: "Điểm sắc thái = trung bình điểm từng tin (−1 đến +1); cột xanh là ngày điểm dương, đỏ là điểm âm. Mã nghiêng tích cực / tiêu cực = điểm TB của mã "
+    h("div", { class: "card-f", text: "Điểm sắc thái = trung bình điểm từng tin (−1 đến +1); cột xanh là ngày điểm dương, đỏ là điểm âm. Mã nghiêng positive / negative = điểm TB của mã "
       + `trong ngày từ +${fmtScore(b.lean_threshold)} / −${fmtScore(b.lean_threshold)}. Cột mờ: ngày ít tin (dưới ${LOW_N} tin đã chấm hoặc dưới ${LOW_N} mã, VD cuối tuần). Tin gắn mã chủ thể, số liệu của mô hình tự động, chỉ để tham khảo.` }));
   box.classList.remove("hidden");
 }
@@ -266,7 +266,7 @@ async function loadSignals() {
   clear(box,
     h("div", { class: "sechead" }, h("h2", { id: "signals-title", text: "Tin tín hiệu mạnh" }),
       h("span", { class: "sub", text: `3 ngày tới ${fmtDate(neg.as_of)}, xếp theo điểm của mô hình (−1 đến +1), mỗi bài 1 dòng` })),
-    h("div", { class: "toprank" }, card("Tiêu cực nhất", "var(--neg)", neg), card("Tích cực nhất", "var(--pos)", pos)));
+    h("div", { class: "toprank" }, card("Negative nhất", "var(--neg)", neg), card("Positive nhất", "var(--pos)", pos)));
   box.classList.remove("hidden");
 }
 
@@ -366,9 +366,9 @@ function boardRow(r) {
     h("div", { class: "rt", title: `Điểm ${fmtSignedScore(r.rank_score)} trên ${fmtInt(scored)} tin đã chấm` },
       distBar(r),
       levelCounts(r, "cnts lvc") || h("span", { class: "cnts num" },
-        h("b", { class: "p", title: "tích cực", text: fmtInt(r.positive) }), " · ",
-        h("b", { class: "ng", title: "tiêu cực", text: fmtInt(r.negative) }), " · ",
-        h("span", { title: "trung lập", text: fmtInt(r.neutral) }))),
+        h("b", { class: "p", title: "positive", text: fmtInt(r.positive) }), " · ",
+        h("b", { class: "ng", title: "negative", text: fmtInt(r.negative) }), " · ",
+        h("span", { title: "neutral", text: fmtInt(r.neutral) }))),
     rankChange(r.rank_change)));
 }
 
@@ -394,7 +394,7 @@ async function loadBoards() {
       $(`#board-${metric}-sub`).textContent = `${data.window} ngày tới ${fmtDate(data.as_of)}`;
       if (!data.items.length) {
         emptyState(lists[i], "Chưa đủ tin đã chấm", `Chưa có mã nào đủ ${data.min_articles} tin đã chấm trong ${data.window} ngày`
-          + ` với tin ${metric === "positive" ? "tích cực" : "tiêu cực"} trội hơn.`);
+          + ` với tin ${metric === "positive" ? "positive" : "negative"} trội hơn.`);
         return;
       }
       done(lists[i]);

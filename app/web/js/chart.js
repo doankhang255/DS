@@ -122,9 +122,9 @@ export function renderToneBars(container, { items, bucket }) {
       r.neg ? h("i", { class: "dn", style: { height: `${(r.neg / top) * 50}%` } }) : null);
     if (r.pos || r.neg || r.neu) {
       bar.addEventListener("mouseenter", () => show(bar, h("b", { text: fmtPeriodLong(r.period, bucket) }),
-        h("div", null, h("span", { class: "ldot", style: { background: "var(--pos)" } }), "Tích cực", h("em", { text: fmtInt(r.pos) })),
-        h("div", null, h("span", { class: "ldot", style: { background: "var(--neg)" } }), "Tiêu cực", h("em", { text: fmtInt(r.neg) })),
-        h("div", null, h("span", { class: "ldot", style: { background: "var(--neu)" } }), "Trung lập", h("em", { text: fmtInt(r.neu) }))));
+        h("div", null, h("span", { class: "ldot", style: { background: "var(--pos)" } }), "Positive", h("em", { text: fmtInt(r.pos) })),
+        h("div", null, h("span", { class: "ldot", style: { background: "var(--neg)" } }), "Negative", h("em", { text: fmtInt(r.neg) })),
+        h("div", null, h("span", { class: "ldot", style: { background: "var(--neu)" } }), "Neutral", h("em", { text: fmtInt(r.neu) }))));
       bar.addEventListener("mouseleave", hide);
     }
     bars.append(bar);
@@ -132,7 +132,7 @@ export function renderToneBars(container, { items, bucket }) {
   const pos = rows.reduce((a, r) => a + r.pos, 0);
   const neg = rows.reduce((a, r) => a + r.neg, 0);
   container.replaceChildren(h("div", { class: "chartbox", role: "img",
-    "aria-label": `Trong ${n} kỳ có ${fmtInt(pos)} tin tích cực và ${fmtInt(neg)} tin tiêu cực.` }, plot, xAxis(rows, bucket)));
+    "aria-label": `Trong ${n} kỳ có ${fmtInt(pos)} tin positive và ${fmtInt(neg)} tin negative.` }, plot, xAxis(rows, bucket)));
 }
 
 /**

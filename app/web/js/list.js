@@ -76,8 +76,8 @@ export function rankChange(c) {
 /** Nghiêng tích cực / tiêu cực theo số tin; null khi chưa có điểm. */
 export function toneOf(counts) {
   if (counts.positive === null || counts.positive === undefined) return null;
-  if (counts.positive > counts.negative) return { cls: "p", arrow: "up", mark: "▲", text: "Nghiêng tích cực" };
-  if (counts.negative > counts.positive) return { cls: "n", arrow: "dn", mark: "▼", text: "Nghiêng tiêu cực" };
+  if (counts.positive > counts.negative) return { cls: "p", arrow: "up", mark: "▲", text: "Nghiêng positive" };
+  if (counts.negative > counts.positive) return { cls: "n", arrow: "dn", mark: "▼", text: "Nghiêng negative" };
   return { cls: "", arrow: "eq", mark: "●", text: "Trung tính" };
 }
 

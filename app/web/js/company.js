@@ -107,7 +107,7 @@ function buildFilters() {
   $("#f-sort").addEventListener("change", (e) => update({ sort: e.target.value, page: 1 }, { listOnly: true }));
   if (sentimentOn()) {
     const seg = $("#f-group");
-    seg.replaceChildren(...[["level", "Theo mức"], ["tone", "Tích cực / tiêu cực"], ["source", "Theo nguồn"]].map(([key, text]) =>
+    seg.replaceChildren(...[["level", "Theo mức"], ["tone", "Positive / negative"], ["source", "Theo nguồn"]].map(([key, text]) =>
       h("button", { type: "button", "data-group": key, text, onclick: () => {
         if (chartView() === key) return;
         state = { ...state, group: key };
@@ -145,6 +145,15 @@ function syncFilters() {
 
 // ---------------------------------------------------------------- thẻ đầu trang
 
+/** Dòng phụ dưới tên: mã cũ (nếu có), hoặc báo chưa có tin. Không hiện số tin và khoảng ngày nữa. */
+function akaLine(company, oldSymbols) {
+  const parts = [
+    company.n_articles ? null : "Chưa có tin nào về công ty này.",
+    oldSymbols.length ? `Mã cũ: ${oldSymbols.join(", ")}` : null,
+  ].filter(Boolean);
+  return parts.length ? h("div", { class: "aka", text: parts.join(" · ") }) : null;
+}
+
 function renderHead() {
   const exchange = exchangeName(company.exchange);
   const display = company.short_name || company.organ_name;
@@ -155,11 +164,7 @@ function renderHead() {
         exchange ? h("span", { class: "tag", text: exchange }) : null,
         company.status !== "listed" ? h("span", { class: "tag warn", text: "Đã huỷ niêm yết" }) : null),
       display !== company.organ_name ? h("div", { class: "sub", text: company.organ_name }) : null,
-      h("div", { class: "aka", text: [
-        company.n_articles ? `${fmtInt(company.n_articles)} tin có công ty là chủ thể · ${fmtDate(company.first_date)} – `
-          + `${fmtDate(company.last_date)}` : "Chưa có tin nào về công ty này.",
-        oldSymbols.length ? `Mã cũ: ${oldSymbols.join(", ")}` : null,
-      ].filter(Boolean).join(" · ") }),
+      akaLine(company, oldSymbols),
       h("div", { class: "coact" }, watchButton(company.symbol, { name: display }))),
     h("div", { class: "donut-box hidden", id: "donut" }));
   done($("#cohead"));
@@ -183,7 +188,7 @@ function renderDonut() {
     clear(box, donut(LEVEL_STACK.map((k) => ({ n: k === "unscored" ? unscored : levels[k], color: LABEL_COLORS[k] }))),
     h("div", null,
       h("div", { class: `big num ${negLead ? "ng" : "p"}`,
-        text: scored ? `${pct(negLead ? negative : positive, scored)} ${negLead ? "tiêu cực" : "tích cực"}` : "Chưa chấm" }),
+        text: scored ? `${pct(negLead ? negative : positive, scored)} ${negLead ? "negative" : "positive"}` : "Chưa chấm" }),
       h("div", { class: "cap" }, `${fmtInt(scored)} tin đã chấm trong khoảng đang xem`, h("br"),
         `điểm trung bình ${fmtAvg(s.sentiment.avg_score)}`)));
     return;
@@ -366,7 +371,7 @@ async function loadNotable() {
       h("ul", { class: "xlist" }, items.map((a) => h("li", null, externalLink(a.link, a.title, "t", false),
         h("div", { class: "m" }, labelPill(null, a.level), h("b", { text: fmtSignedScore(a.score) }), sourceTag(a),
           h("span", { class: "num", text: fmtShortDate(a.publication_date) })))))] : null;
-    clear($("#notable-body"), group("Tích cực nhất", "var(--pos)", ins.top_positive), group("Tiêu cực nhất", "var(--neg)", ins.top_negative),
+    clear($("#notable-body"), group("Positive nhất", "var(--pos)", ins.top_positive), group("Negative nhất", "var(--neg)", ins.top_negative),
       h("p", { class: "note", style: { marginTop: "0.5rem" },
         text: `Xếp theo điểm của mô hình (−1 đến +1) trong ${NOTABLE_DAYS} ngày tới ${fmtDate(ins.as_of)}; tối đa 3 tin mỗi bên. Bấm tiêu đề để đọc bài gốc.` }));
     card.classList.remove("hidden");
@@ -379,11 +384,11 @@ async function loadNotable() {
 
 function renderSeries(ts) {
   const tone = chartView() === "tone" && ts.group_by === "level";
-  $("#chart-title").textContent = tone ? `Tin tích cực và tiêu cực theo ${BUCKET_NAMES[ts.bucket]}` : `Số tin theo ${BUCKET_NAMES[ts.bucket]}`;
+  $("#chart-title").textContent = tone ? `Tin positive và negative theo ${BUCKET_NAMES[ts.bucket]}` : `Số tin theo ${BUCKET_NAMES[ts.bucket]}`;
   let series;
   if (tone) {
-    series = [{ key: "pos", name: "Tích cực (gồm neutral-positive)", color: "var(--pos)" },
-      { key: "neg", name: "Tiêu cực (gồm neutral-negative)", color: "var(--neg)" }];
+    series = [{ key: "pos", name: "Positive (gồm neutral-positive)", color: "var(--pos)" },
+      { key: "neg", name: "Negative (gồm neutral-negative)", color: "var(--neg)" }];
   } else if (ts.group_by === "label" || ts.group_by === "level") {
     series = (ts.group_by === "level" ? LEVEL_STACK : LABEL_STACK).filter((k) => ts.keys.includes(k))
       .filter((k) => k !== "unscored" || ts.items.some((p) => p.values.unscored))

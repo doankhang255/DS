@@ -310,13 +310,15 @@ a.sym:hover { background: var(--accent); color: var(--on-accent); }
 .ldot { display: inline-block; width: 0.5625rem; height: 0.5625rem; border-radius: 0.1875rem; flex: none; }
 .ava { width: 2.125rem; height: 2.125rem; border-radius: 0.5625rem; display: grid; place-items: center; font-size: 0.6875rem; font-weight: 800; color: #fff;
   flex: none; letter-spacing: .2px; }
-.lab-pill { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.75rem; font-weight: 650; padding: 0.125rem 0.5625rem; border-radius: 62.4375rem; white-space: nowrap; }
-.lab-pill::before { content: ""; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: currentColor; }
+.lab-pill { display: inline-flex; align-items: center; gap: 0.375rem; box-sizing: border-box; font-size: 0.75rem; font-weight: 650; line-height: 1.25;
+  padding: 0.1875rem 0.625rem; border: 1px solid transparent; border-radius: 62.4375rem; white-space: nowrap; }
+.lab-pill::before { content: ""; flex: none; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: currentColor; }
 .lab-pill.positive { background: var(--pos-soft); color: var(--pos-text); }
 .lab-pill.negative { background: var(--neg-soft); color: var(--neg-text); }
 .lab-pill.neutral { background: var(--neu-soft); color: var(--neu-text); }
-.lab-pill.positive-neutral { background: none; color: var(--pos-text); border: 1px solid var(--pos-weak); padding: 1px 0.5rem; }
-.lab-pill.neutral-negative { background: none; color: var(--neg-text); border: 1px solid var(--neg-weak); padding: 1px 0.5rem; }
+/* 2 mức nghiêng: nền nhạt hơn mức chính, viền mảnh cùng tông, cùng cỡ với các nhãn khác */
+.lab-pill.positive-neutral { background: color-mix(in srgb, var(--pos-weak) 18%, transparent); color: var(--pos-text); border-color: color-mix(in srgb, var(--pos-weak) 55%, transparent); }
+.lab-pill.neutral-negative { background: color-mix(in srgb, var(--neg-weak) 18%, transparent); color: var(--neg-text); border-color: color-mix(in srgb, var(--neg-weak) 55%, transparent); }
 .lab-pill.positive-neutral::before { background: var(--pos-weak); }
 .lab-pill.neutral-negative::before { background: var(--neg-weak); }
 .lab-pill.unscored { background: none; color: var(--text-3); border: 1px dashed var(--border-strong); }
@@ -353,7 +355,7 @@ a.sym:hover { background: var(--accent); color: var(--on-accent); }
 
 /* danh sách tin (trang công ty, trang Tin tức) */
 .alist { list-style: none; margin: 0; padding: 0; }
-.alist > li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.3125rem 0.875rem; padding: 0.875rem 1.25rem; }
+.alist > li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0.3125rem 0.875rem; padding: 0.875rem 1.25rem; }
 .alist > li + li { border-top: 1px solid var(--border); }
 .alist > li:not(.daysep):hover { background: var(--card-2); }
 .alist .lab-pill { justify-self: start; align-self: start; margin-top: 0.125rem; }

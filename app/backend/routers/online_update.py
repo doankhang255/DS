@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import ssl
 import math
 import re
 import secrets
@@ -67,6 +68,16 @@ _memo: tuple[float, dict | None] | None = None
 
 # ---------------------------------------------------------------- GitHub
 
+def _ssl_context() -> ssl.SSLContext:
+    """Python bản python.org trên macOS không có kho chứng chỉ gốc (lỗi CERTIFICATE_VERIFY_FAILED): dùng certifi
+    (đi kèm requests) khi có, không thì kho mặc định của hệ thống."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
 def _gh(method: str, path: str, body: dict | None = None) -> tuple[int, dict | None]:
     settings = get_settings()
     request = urllib.request.Request(
@@ -76,7 +87,7 @@ def _gh(method: str, path: str, body: dict | None = None) -> tuple[int, dict | N
                  "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "finnews-tracker-backend",
                  **({"Content-Type": "application/json"} if body is not None else {})})
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with urllib.request.urlopen(request, timeout=15, context=_ssl_context()) as response:
             raw = response.read()
             return response.status, (json.loads(raw) if raw else None)
     except urllib.error.HTTPError as exc:
