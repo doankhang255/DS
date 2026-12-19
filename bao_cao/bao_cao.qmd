@@ -6,6 +6,7 @@ format:
     documentclass: report
     classoption: [a4paper, 12pt, oneside]
     pdf-engine: xelatex
+    latex-min-runs: 3
     mainfont: "Times New Roman"
     monofont: "Courier New"
     monofontoptions: "Scale=0.84"
@@ -13,7 +14,7 @@ format:
     geometry: [top=2.5cm, bottom=2.5cm, left=3cm, right=2cm]
     linestretch: 1.12
     number-sections: true
-    toc: true
+    toc: false
     toc-depth: 2
     toc-title: "MỤC LỤC"
     lof: false
@@ -106,7 +107,7 @@ crossref:
 ---
 
 \chapter*{Tóm tắt}
-\addcontentsline{toc}{chapter}{Tóm tắt}
+\pdfbookmark[0]{Tóm tắt}{tomtat}
 
 FinNews Tracker là một hệ thống dữ liệu đầu–cuối cho tin tức tài chính tiếng Việt: thu thập bài từ bốn trang báo (Vietstock, Stockbiz, Báo Đầu tư, Dân trí), làm sạch, gắn mỗi bài với công ty niêm yết mà bài nói tới, chấm sắc thái năm mức (tích cực, hơi tích cực, trung lập, hơi tiêu cực, tiêu cực) bằng mô hình PhoBERT, lưu trữ trên Neon (PostgreSQL) và Cloudflare R2, rồi hiển thị bằng một web FastAPI kèm giao diện JavaScript thuần cho người theo dõi thị trường. Nút "Cập nhật" trên web chạy lại toàn bộ chuỗi xử lý cho bài mới trên GitHub Actions.
 
@@ -117,8 +118,17 @@ Phạm vi của đề tài là phân tích sắc thái tin tức để hỗ tr�
 \vspace{0.4cm}
 \noindent\textbf{Từ khoá:} phân tích cảm xúc, tin tức tài chính, PhoBERT, nhận diện công ty, thị trường chứng khoán Việt Nam, pipeline dữ liệu.
 
+```{=latex}
+\clearpage
+\renewcommand{\contentsname}{MỤC LỤC}
+\pdfbookmark[0]{Mục lục}{mucluc}
+\setcounter{tocdepth}{1}
+\begingroup\setstretch{1.0}
+\tableofcontents
+\endgroup
 \clearpage
 \pagenumbering{arabic}
+```
 
 # Đặt vấn đề
 
