@@ -3,7 +3,7 @@
 //  - Điểm sắc thái = trung bình điểm từng tin đã chấm, từ −1 đến +1 (avg_score). "So với kỳ trước" = kỳ liền trước cùng độ dài.
 //  - Mức thường ngày = số tin trung bình mỗi ngày của 30 ngày liền TRƯỚC kỳ đang xem.
 //  - Tăng đột biến = số tin/ngày trong kỳ ≥ 2 lần mức thường ngày và có ít nhất 3 tin.
-//  - low_n = true khi dưới 5 tin đã chấm (điểm còn nhiễu); luôn hiển thị kèm số tin n.
+//  - low_n = true khi dưới 5 tin đã chấm (điểm còn nhiễu).
 // Thống kê tin tức, không phải khuyến nghị đầu tư.
 
 import { api } from "./api.js";
@@ -23,9 +23,6 @@ export const marketSignals = (direction, { window = 3, limit = 5, source = "all"
   api("/market/signals", { direction, window, limit, source }, { signal });
 export const companyInsights = (symbol, { window = 7, top = 0, signal } = {}) =>
   api(`/companies/${encodeURIComponent(symbol)}/insights`, { window, top }, { signal });
-
-/** Nhãn "mẫu nhỏ" cạnh các điểm dưới 5 tin đã chấm. */
-export const lowNBadge = () => h("span", { class: "bdg", title: `Dưới ${LOW_N} tin đã chấm: điểm còn nhiễu`, text: "mẫu nhỏ" });
 
 /** Nhãn mức đưa tin từ 1 dòng coverage của /companies/{symbol}/insights; null khi bình thường. */
 export function coverageBadge(c) {

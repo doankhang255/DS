@@ -87,8 +87,6 @@ python Crawler/crawl_dantri.py --delay 6 --workers 1
 # Chế độ "chỉ các bài này" (nút Cập nhật chạy trên mạng): đặt RECENT_DIR (<trang>_recent.parquet: bài đã sạch gần
 # đây, để lọc bài đăng lại), RAW_DIR = thư mục chỉ có file thô bài mới, OUT_DIR = thư mục riêng; ghi
 # OUT_DIR/<trang>_clean.parquet của riêng bài mới, không đụng Crawler/data/ và data_news/clean/.
-# EDA sau khi làm sạch, từng trang: notebook EDA_clean/EDA_after_clean.ipynb (đặt SITE ở ô đầu, chạy lần lượt;
-# kết quả ghi ra data_news/eda/<trang>/). Đạt ngưỡng thì giao file sạch cho bước tách công ty.
 
 # Gắn công ty vào bài và lọc equity news: mở notebook Firm_extractor/extract_firm.ipynb, chạy lần lượt các ô;
 # ô tham số (tag parameters) đặt RUN_EXTRACT (bước 1: gắn mã) / RUN_FILTER (bước 2: lọc) = True. LIMIT = N: chạy thử N bài đầu

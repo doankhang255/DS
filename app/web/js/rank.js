@@ -5,7 +5,7 @@
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, h, icon } from "./dom.js";
 import { companyName, fmtDate, fmtInt, fmtRatio, fmtScore, fmtSignedScore } from "./format.js";
-import { BASE_DAYS, LOW_N, SHIFT_MIN, SPIKE_MIN_N, SPIKE_RATIO, lowNBadge, marketMovers, pickMovers } from "./insight.js";
+import { BASE_DAYS, SHIFT_MIN, SPIKE_MIN_N, SPIKE_RATIO, marketMovers, pickMovers } from "./insight.js";
 import { done, emptyState, errorState, loading, renderChrome } from "./layout.js";
 import { avatar, distBar, levelCounts, rankChange } from "./list.js";
 import { companyUrl, readState, writeState } from "./url.js";
@@ -122,9 +122,7 @@ function renderTable(data) {
         it.unscored ? h("span", { text: `· ${fmtInt(it.unscored)} chưa chấm` }) : null)) : null,
     h("td", { class: `r num${scoreCol ? " hide-m" : ""}`, text: fmtInt(it.total) }),
     scoreCol ? h("td", { class: "r num score", title: it.avg_score !== null && it.avg_score !== undefined ? `Điểm TB của từng tin: ${fmtSignedScore(it.avg_score)}` : null },
-      fmtSignedScore(it.rank_score),
-      h("small", { text: `n = ${fmtInt(it.n_scored ?? ((it.positive || 0) + (it.neutral || 0) + (it.negative || 0)))}` }),
-      it.low_n ? lowNBadge() : null) : null,
+      fmtSignedScore(it.rank_score)) : null,
     scoreCol ? h("td", { class: "r num hide-m", title: it.prev_rank_score === null || it.prev_rank_score === undefined ? "Kỳ trước chưa có điểm" : `Kỳ trước: ${fmtSignedScore(it.prev_rank_score)}` },
       it.score_delta === null || it.score_delta === undefined ? "–"
         : h("span", { class: it.score_delta > 0 ? "p" : it.score_delta < 0 ? "ng" : "faint", text: `${it.score_delta > 0 ? "▲" : it.score_delta < 0 ? "▼" : "●"} ${fmtSignedScore(it.score_delta)}` })) : null,
@@ -152,9 +150,8 @@ function renderMovers(rows, kind, m) {
     h("td", null, h("a", { class: "co", href: companyUrl(it.symbol) }, avatar(it.symbol),
       h("div", { class: "n" }, h("b", { text: it.symbol }), h("span", { text: companyName(it) })))),
     tone ? [
-      h("td", { class: "r num score" }, fmtSignedScore(it.avg_score),
-        h("small", { text: `n = ${fmtInt(it.n_scored)}` }), it.low_n ? lowNBadge() : null),
-      h("td", { class: "r num hide-m" }, fmtSignedScore(it.prev_avg_score), h("small", { text: `n = ${fmtInt(it.prev_n_scored)}` })),
+      h("td", { class: "r num score" }, fmtSignedScore(it.avg_score)),
+      h("td", { class: "r num hide-m" }, fmtSignedScore(it.prev_avg_score)),
       h("td", { class: "r num score" }, h("span", { class: it.score_delta > 0 ? "p" : "ng", text: `${it.score_delta > 0 ? "▲" : "▼"} ${fmtSignedScore(it.score_delta)}` })),
       h("td", { class: "r num hide-m" }, fmtInt(it.n), h("small", { text: `trước ${fmtInt(it.prev_n)}` })),
     ] : [
@@ -162,7 +159,7 @@ function renderMovers(rows, kind, m) {
         h("small", { text: it.baseline_daily_avg * m.window < 1 ? "thường <1" : `thường ~${fmtInt(Math.round(it.baseline_daily_avg * m.window))}` })),
       h("td", { class: "r num ratio-cell" }, h("b", { text: fmtRatio(it.ratio) }),
         h("small", { class: "hide-m", text: it.new_coverage ? "mới xuất hiện" : `nền ${fmtInt(it.baseline_n)} tin` })),
-      h("td", { class: "r num score" }, it.avg_score === null ? "–" : fmtSignedScore(it.avg_score), it.low_n ? lowNBadge() : null),
+      h("td", { class: "r num score" }, it.avg_score === null ? "–" : fmtSignedScore(it.avg_score)),
     ]));
   return h("table", { class: "rank" },
     h("thead", null, h("tr", null,
@@ -186,11 +183,11 @@ const MOVER_TEXT = {
     note: (d) => `Tăng đột biến: số tin/ngày trong ${d} ngày từ ${SPIKE_RATIO} lần mức thường ngày (trung bình ${BASE_DAYS} ngày liền trước kỳ) trở lên, `
       + `ít nhất ${SPIKE_MIN_N} tin; "mới xuất hiện" = ${BASE_DAYS} ngày trước không có tin. Xếp theo số tin vượt mức thường (để mã chỉ vài tin không đứng đầu vì nền bằng 0). Điểm TB: trung bình điểm từng tin đã chấm trong kỳ (−1 đến +1). ` },
   up: { empty: () => `Chưa có mã nào đủ tin đã chấm và điểm tăng từ ${fmtScore(SHIFT_MIN)} so với kỳ trước.`,
-    note: (d) => `Điểm sắc thái TB của ${d} ngày tăng từ ${fmtScore(SHIFT_MIN)} trở lên so với ${d} ngày liền trước; cần ít nhất ${SPIKE_MIN_N} tin đã chấm ở cả hai kỳ; mã đủ mẫu xếp trước mã mẫu nhỏ. ` },
+    note: (d) => `Điểm sắc thái TB của ${d} ngày tăng từ ${fmtScore(SHIFT_MIN)} trở lên so với ${d} ngày liền trước; cần ít nhất ${SPIKE_MIN_N} tin đã chấm ở cả hai kỳ. ` },
   down: { empty: () => `Chưa có mã nào đủ tin đã chấm và điểm giảm từ ${fmtScore(SHIFT_MIN)} so với kỳ trước.`,
     note: (d) => `Điểm sắc thái TB của ${d} ngày giảm từ ${fmtScore(SHIFT_MIN)} trở lên so với ${d} ngày liền trước; cần ít nhất ${SPIKE_MIN_N} tin đã chấm ở cả hai kỳ. ` },
 };
-const TONE_NOTE = `"Mẫu nhỏ" = dưới ${LOW_N} tin đã chấm: điểm dao động mạnh. Nhãn do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư.`;
+const TONE_NOTE = `Nhãn do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư.`;
 
 async function loadMoversTab(body) {
   const m = await marketMovers(state.window, { source: state.source, limit: 30, signal: nextSignal() });

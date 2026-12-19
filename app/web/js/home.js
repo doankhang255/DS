@@ -10,7 +10,7 @@ import {
   sourceColor, todayKey,
 } from "./format.js";
 import {
-  BASE_DAYS, LOW_N, SHIFT_MIN, SPIKE_MIN_N, SPIKE_RATIO, companyInsights, coverageBadge, lowNBadge, marketMovers, marketOverview,
+  BASE_DAYS, LOW_N, SHIFT_MIN, SPIKE_MIN_N, SPIKE_RATIO, companyInsights, coverageBadge, marketMovers, marketOverview,
   marketSignals, pickMovers,
 } from "./insight.js";
 import { divBars } from "./chart.js";
@@ -133,7 +133,7 @@ const countArticles = (from, to) => api("/articles", { type: TYPE, from, to, pag
 
 function kpi(label, value, sub, extra = null, tip = null) {
   return h("div", { class: "kpi", title: tip }, h("div", { class: "k", text: label }), h("div", { class: "v num" }, value),
-    extra, h("div", { class: "s" }, sub));
+    extra, sub ? h("div", { class: "s" }, sub) : null);
 }
 
 function volumeDelta(cur, prev) {
@@ -146,8 +146,8 @@ function volumeDelta(cur, prev) {
 async function volumeTile(o) {
   if (o) {
     return kpi("Tin doanh nghiệp · 7 ngày", [fmtInt(o.n_articles), volumeDelta(o.n_articles, o.prev_n_articles)],
-      `${fmtInt(o.prev_n_articles)} bài ở 7 ngày trước · ${fmtInt(o.n_tickers_covered)} mã có tin`, null,
-      "Số bài loại Tin doanh nghiệp (mỗi bài đếm 1 lần) trong 7 ngày tới ngày cuối có dữ liệu, so với 7 ngày liền trước.");
+      null, null,
+      "Tổng tin tức 7 ngày qua");
   }
   try {
     const end = meta.data_through;
@@ -164,12 +164,13 @@ function toneTile(o) {
   const pos = c.positive / c.n_scored;
   const neg = c.negative / c.n_scored;
   const prev = o.previous.avg_score;
+  const stats = `Điểm TB ${fmtSignedScore(c.avg_score)}`
+    + `${prev !== null ? ` (kỳ trước ${fmtSignedScore(prev)})` : ""}. `;
   return kpi("Sắc thái · 7 ngày", [pctText(pos), h("small", { class: "dl up", text: "positive" }),
     h("small", { class: "dl down", text: `${pctText(neg)} negative` })],
-  [`n = ${fmtInt(c.n_scored)} tin đã chấm · điểm TB ${fmtSignedScore(c.avg_score)}`,
-    prev !== null ? ` (kỳ trước ${fmtSignedScore(prev)})` : null, c.low_n ? " · mẫu nhỏ" : null],
+  null,
   distBar({ levels: c.levels }),
-  "Tỉ lệ tin ở mức positive và negative (không gồm neutral-positive / neutral-negative, hai mức này nằm trong thanh 5 màu bên dưới) trong số tin đã chấm của 7 ngày. Điểm TB: trung bình điểm từng tin, từ −1 đến +1.");
+  stats + "Tỉ lệ tin ở mức positive và negative (không gồm neutral-positive / neutral-negative, hai mức này nằm trong thanh 5 màu bên dưới) trong số tin đã chấm của 7 ngày. Điểm TB: trung bình điểm từng tin, từ −1 đến +1.");
 }
 
 function breadthTile(o) {
@@ -177,14 +178,14 @@ function breadthTile(o) {
   if (b.share_positive === null) return kpi("Độ rộng · 7 ngày", "–", "Chưa đủ mã có tin đã chấm.");
   return kpi("Độ rộng · 7 ngày", [pctText(b.share_positive), h("small", { class: "dl up", text: "mã positive" }),
     h("small", { class: "dl down", text: `${pctText(b.share_negative)} negative` })],
-  `Trong ${fmtInt(b.n_tickers)} mã có ≥ ${b.min_scored} tin đã chấm${b.low_n ? " (mẫu nhỏ)" : ""}`, null,
+  null, null,
   `Mã nghiêng positive / negative = điểm TB trong 7 ngày từ +${fmtScore(b.lean_threshold)} / −${fmtScore(b.lean_threshold)}. Chỉ tính mã đủ ${b.min_scored} tin đã chấm.`);
 }
 
 function spikeTile(m) {
   const n = m.spikes.length;
   return kpi("Mã tin tăng đột biến", [n >= 30 ? "30+" : fmtInt(n), h("small", { class: "dl flat", text: "mã" })],
-    n ? m.spikes.slice(0, 4).map((it) => it.symbol).join(", ") : "Chưa có mã nào gấp 2 lần mức thường ngày", null,
+    null, null,
     "Số mã có số tin/ngày trong 7 ngày gấp từ 2 lần mức trung bình 30 ngày liền trước (tối thiểu 3 tin).");
 }
 
@@ -221,27 +222,22 @@ async function loadMarket() {
   const c = o.current;
   const b = o.breadth;
   const tone = divBars(s.map((d) => ({ up: Math.max(d.avg_score || 0, 0), down: Math.max(-(d.avg_score || 0), 0), dim: d.n_scored < LOW_N,
-    title: d.n_scored ? `${dayTitle(d.date)}: điểm ${fmtSignedScore(d.avg_score)} (n = ${d.n_scored} tin đã chấm)` : `${dayTitle(d.date)}: chưa có tin đã chấm` })),
+    title: d.n_scored ? `${dayTitle(d.date)}: điểm ${fmtSignedScore(d.avg_score)}` : `${dayTitle(d.date)}: chưa có tin đã chấm` })),
   "Điểm sắc thái trung bình theo ngày trong 30 ngày", { max: 0.6 });
   const breadth = divBars(s.map((d) => ({ up: d.share_positive || 0, down: d.share_negative || 0, dim: d.low_n,
     title: d.n_tickers ? `${dayTitle(d.date)}: ${pctText(d.share_positive)} mã positive, ${pctText(d.share_negative)} negative (${d.n_tickers} mã)` : `${dayTitle(d.date)}: chưa có mã có tin đã chấm` })),
   "Tỉ lệ mã nghiêng positive và negative theo ngày trong 30 ngày", { max: 1 });
   const d = o.delta.avg_score;
   clear(box,
-    h("div", { class: "card-h" }, h("h2", { id: "market-title" }, "Thị trường 30 ngày"),
-      h("span", { class: "sub", text: `tới ${fmtDate(o.as_of)} · ${fmtInt(o.n_articles)} bài tin doanh nghiệp, ${fmtInt(o.n_tickers_covered)} mã` })),
+    h("div", { class: "card-h" }, h("h2", { id: "market-title" }, "Thị trường 30 ngày")),
     h("div", { class: "marketgrid" },
       h("div", { class: "mpanel" }, h("div", { class: "k", text: "Điểm sắc thái trung bình mỗi ngày" }),
         h("div", { class: "mv2 num" }, c.avg_score === null ? "–" : h("span", { class: c.avg_score > 0 ? "p" : c.avg_score < 0 ? "ng" : "", text: fmtSignedScore(c.avg_score) }),
-          h("small", { text: `n = ${fmtInt(c.n_scored)} tin đã chấm` }),
           d !== null && !o.delta.low_n ? h("small", { class: d > 0 ? "p" : d < 0 ? "ng" : "faint", text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)} so với 30 ngày trước` }) : null),
         tone, h("div", { class: "axis2" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) }))),
       h("div", { class: "mpanel" }, h("div", { class: "k", text: "Độ rộng: mã nghiêng positive (xanh) / negative (đỏ)" }),
-        h("div", { class: "mv2 num" }, b.share_positive === null ? "–" : [h("span", { class: "p", text: pctText(b.share_positive) }), h("span", { class: "ng", text: pctText(b.share_negative) })],
-          h("small", { text: `${fmtInt(b.n_tickers)} mã đủ ≥ ${b.min_scored} tin đã chấm` })),
-        breadth, h("div", { class: "axis2" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) })))),
-    h("div", { class: "card-f", text: "Điểm sắc thái = trung bình điểm từng tin (−1 đến +1); cột xanh là ngày điểm dương, đỏ là điểm âm. Mã nghiêng positive / negative = điểm TB của mã "
-      + `trong ngày từ +${fmtScore(b.lean_threshold)} / −${fmtScore(b.lean_threshold)}. Cột mờ: ngày ít tin (dưới ${LOW_N} tin đã chấm hoặc dưới ${LOW_N} mã, VD cuối tuần). Tin gắn mã chủ thể, số liệu của mô hình tự động, chỉ để tham khảo.` }));
+        h("div", { class: "mv2 num" }, b.share_positive === null ? "–" : [h("span", { class: "p", text: pctText(b.share_positive) }), h("span", { class: "ng", text: pctText(b.share_negative) })]),
+        breadth, h("div", { class: "axis2" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) })))));
   box.classList.remove("hidden");
 }
 
@@ -258,7 +254,7 @@ async function loadSignals() {
   }
   if (!neg.items.length && !pos.items.length) return;
   const card = (title, color, data) => h("section", { class: "card", "aria-labelledby": `sig-${data.direction}` },
-    h("div", { class: "card-h" }, h("h2", { id: `sig-${data.direction}` }, h("span", { class: "ldot", style: { background: color } }), title)),
+    h("div", { class: "card-h" }, h("h2", { id: `sig-${data.direction}` }, title)),
     h("ul", { class: "xlist sig" }, data.items.length ? data.items.map((a) => h("li", null, externalLink(a.link, a.title, "t", false),
       h("div", { class: "m" }, labelPill(null, a.level), h("b", { class: "num", text: fmtSignedScore(a.score) }),
         symChips([a.symbol], null, { [a.symbol]: a.level }), sourceTag(a), h("span", { class: "num", text: fmtDayTime(a.publication_date) }))))
@@ -278,8 +274,7 @@ function spikeRow(it, days) {
   const exp = it.baseline_daily_avg * days;
   const expText = exp < 1 ? "<1" : `~${fmtInt(Math.round(exp))}`;
   return h("li", null, h("a", { class: "mv", href: companyUrl(it.symbol) }, avatar(it.symbol),
-    nameBlock(it, [it.new_coverage ? h("span", { class: "bdg hot", title: "30 ngày trước không có tin nào", text: "mới" }) : null,
-      it.low_n ? lowNBadge() : null]),
+    nameBlock(it, it.new_coverage ? h("span", { class: "bdg hot", title: "30 ngày trước không có tin nào", text: "mới" }) : null),
     h("div", { class: "val" }, h("b", { text: `${fmtInt(it.n_recent)} tin` }),
       h("span", { text: `thường ${expText} · ${fmtRatio(it.ratio)}` }),
       it.avg_score !== null ? h("span", { class: `tone ${it.avg_score > 0 ? "p" : it.avg_score < 0 ? "ng" : ""}`, text: `điểm ${fmtSignedScore(it.avg_score)}` }) : null)));
@@ -288,10 +283,9 @@ function spikeRow(it, days) {
 function toneRow(it) {
   const up = it.score_delta > 0;
   return h("li", null, h("a", { class: "mv", href: companyUrl(it.symbol) }, avatar(it.symbol),
-    nameBlock(it, it.low_n ? lowNBadge() : null),
+    nameBlock(it),
     h("div", { class: "val" },
-      h("b", { class: up ? "p" : "ng", text: `${fmtSignedScore(it.prev_avg_score)} → ${fmtSignedScore(it.avg_score)}` }),
-      h("span", { text: `n = ${fmtInt(it.n_scored)} (trước ${fmtInt(it.prev_n_scored)})` }))));
+      h("b", { class: up ? "p" : "ng", text: `${fmtSignedScore(it.prev_avg_score)} → ${fmtSignedScore(it.avg_score)}` }))));
 }
 
 const HOT_CARDS = [
@@ -312,16 +306,15 @@ function buildHot() {
       onclick: () => { hotDays = w.days; syncHotSeg(); loadHot(); } })));
   box.replaceChildren(
     h("div", { class: "sechead" }, h("h2", { id: "hot-title", text: "Điểm nóng" }),
-      h("span", { class: "sub", id: "hot-sub" }), h("div", { class: "r" }, seg)),
+      h("div", { class: "r" }, seg)),
     h("div", { class: "hotgrid c3" }, HOT_CARDS.map((c) => h("section", { class: "card hotcard", "aria-labelledby": `hot-${c.id}-t` },
-      h("div", { class: "card-h" }, h("h2", { id: `hot-${c.id}-t` }, h("span", { class: "ldot", style: { background: c.color } }), c.title)),
+      h("div", { class: "card-h" }, h("h2", { id: `hot-${c.id}-t` }, c.title)),
       h("ol", { class: "mv-list", id: `hot-${c.id}`, "aria-live": "polite" })))),
     h("details", { class: "how" }, h("summary", { text: "Cách tính" }),
       h("ul", null,
         h("li", { text: `Mức thường ngày của một mã = số tin có mã đó là chủ thể trong ${BASE_DAYS} ngày liền trước kỳ đang chọn, chia ${BASE_DAYS}.` }),
         h("li", { text: `Tăng đột biến: số tin/ngày trong kỳ từ ${SPIKE_RATIO} lần mức thường ngày trở lên, có ít nhất ${SPIKE_MIN_N} tin. Nếu ${BASE_DAYS} ngày trước không có tin nào, mã được gắn "mới". Xếp theo số tin vượt mức thường.` }),
-        h("li", { text: `Điểm sắc thái = trung bình điểm của từng tin đã chấm, từ −1 đến +1. Cải thiện / suy yếu: điểm của kỳ chênh từ ${fmtScore(SHIFT_MIN)} so với kỳ liền trước cùng độ dài (VD 7 ngày so với 7 ngày trước đó); cần ít nhất ${SPIKE_MIN_N} tin đã chấm ở cả hai kỳ; mã đủ mẫu xếp trước mã mẫu nhỏ.` }),
-        h("li", { text: `"Mẫu nhỏ" = dưới ${LOW_N} tin đã chấm (hoặc nền ít tin): điểm dao động mạnh, đừng đọc quá nhiều vào một mã chỉ có vài tin. Số tin n luôn hiển thị kèm.` }))));
+        h("li", { text: `Điểm sắc thái = trung bình điểm của từng tin đã chấm, từ −1 đến +1. Cải thiện / suy yếu: điểm của kỳ chênh từ ${fmtScore(SHIFT_MIN)} so với kỳ liền trước cùng độ dài (VD 7 ngày so với 7 ngày trước đó); cần ít nhất ${SPIKE_MIN_N} tin đã chấm ở cả hai kỳ.` }))));
   box.classList.remove("hidden");
 }
 
@@ -336,7 +329,6 @@ async function loadHot() {
   try {
     const m = await movers(days);
     if (days !== hotDays) return;
-    $("#hot-sub").textContent = `${days === 1 ? "ngày" : `${days} ngày tới`} ${fmtDate(m.as_of)}, so với ${days === 1 ? "ngày liền trước" : `${days} ngày liền trước`} (tin đột biến: so với ${BASE_DAYS} ngày)`;
     HOT_CARDS.forEach((c, i) => {
       const rows = c.pick(m).slice(0, HOT_LIMIT);
       if (!rows.length) { emptyState(lists[i], "Không có mã nào", c.empty()); return; }
@@ -376,7 +368,7 @@ function buildBoards() {
   const box = $("#toprank");
   box.replaceChildren(...BOARDS.map((b) => h("section", { class: "card board", "aria-labelledby": `board-${b.metric}` },
     h("div", { class: "card-h" },
-      h("h2", { id: `board-${b.metric}` }, h("span", { class: "ldot", style: { background: b.color } }), b.title),
+      h("h2", { id: `board-${b.metric}` }, b.title),
       h("span", { class: "sub", id: `board-${b.metric}-sub` }),
       h("div", { class: "r" }, h("a", { class: "more", href: `xep-hang.html?metric=${b.metric}&window=${RANK_WINDOW}` },
         "Bảng đầy đủ", icon("arrow")))),
@@ -426,12 +418,11 @@ function volumeNote(ins) {
 
 function toneLine(ins) {
   const cur = ins.current;
-  if (cur.avg_score === null) return h("div", { class: "wsc" }, `Điểm sắc thái: chưa có tin đã chấm (n = ${fmtInt(cur.n_scored)})`);
+  if (cur.avg_score === null) return h("div", { class: "wsc" }, "Điểm sắc thái: chưa có tin đã chấm");
   const d = ins.delta.avg_score;
   return h("div", { class: "wsc" }, "Điểm ", h("b", { class: cur.avg_score > 0 ? "p" : cur.avg_score < 0 ? "ng" : "", text: fmtSignedScore(cur.avg_score) }),
-    ` (n = ${fmtInt(cur.n_scored)}${cur.low_n ? ", mẫu nhỏ" : ""})`,
     d !== null ? [" · ", h("span", { class: d >= SHIFT_MIN ? "p" : d <= -SHIFT_MIN ? "ng" : "faint",
-      title: `7 ngày trước: ${fmtSignedScore(ins.previous.avg_score)} (n = ${fmtInt(ins.previous.n_scored)})`,
+      title: `7 ngày trước: ${fmtSignedScore(ins.previous.avg_score)}`,
       text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)} so với 7 ngày trước` })] : null);
 }
 
@@ -469,7 +460,7 @@ async function renderWatch() {
   const addBox = h("div", { class: "wadd" });
   const addMsg = h("span", { class: "wmsg", role: "status" });
   box.replaceChildren(
-    h("div", { class: "card-h" }, h("h2", { id: "watch-title" }, h("span", { class: "ldot", style: { background: "var(--warn-text)" } }), "Mã theo dõi",
+    h("div", { class: "card-h" }, h("h2", { id: "watch-title" }, "Mã theo dõi",
       list.length ? h("span", { class: "c num", text: `${list.length}/${WATCH_MAX}` }) : null),
     h("span", { class: "sub", text: list.length ? "7 ngày so với 7 ngày trước; mức đưa tin so với 30 ngày" : "" }),
     h("div", { class: "r" }, addMsg, addBox)));
@@ -516,8 +507,8 @@ function feedRow(a) {
     h("span", { class: "tm num", text: fmtTime(a.publication_date) }),
     externalLink(a.link, a.title, "t", false),
     h("div", { class: "m" }, fresh ? h("span", { class: "newtag", text: "Mới" }) : null,
-      symChips(a.subjects.slice(0, 3), null, a.subject_levels), sourceTag(a),
-      a.category_label ? h("span", { text: a.category_label }) : null));
+      a.subjects.slice(0, 3).map((s) => h("span", { class: "symlab" }, symChips([s]),
+        a.subject_levels?.[s] ? labelPill(null, a.subject_levels[s]) : null)), sourceTag(a)));
 }
 
 /** Dòng ngăn "từ lần xem trước" chèn trước tin cũ đầu tiên (chỉ khi xem tất cả báo và có tin mới). */
@@ -610,7 +601,7 @@ function buildFeedChips() {
         icon("star", "icon fill"), "Mã theo dõi") : null,
       meta.sources.map((s, i) => h("button", { class: "fchip", type: "button", "data-source": s.short_key,
         "aria-pressed": String(feed.source === s.short_key) },
-      h("span", { class: "sdot", style: { background: sourceColor(s.short_key, i) } }), s.name)));
+      s.name)));
   };
   draw();
   chipsBox.addEventListener("click", (e) => {

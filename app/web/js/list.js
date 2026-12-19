@@ -1,7 +1,6 @@
-// Mảnh giao diện dùng chung: ô màu của mã, chip mã, nguồn, thanh 3 màu, dòng tin (mở chi tiết tại chỗ), phân trang.
+// Mảnh giao diện dùng chung: ô màu của mã, chip mã, nguồn, thanh 3 màu, dòng tin, phân trang.
 
-import { api } from "./api.js";
-import { clear, h, icon } from "./dom.js";
+import { h, icon } from "./dom.js";
 import {
   LABEL_COLORS, LABEL_NAMES, LEVELS, avatarColor, dayKey, fmtDay, fmtDayTime, fmtTime, fmtWeekday, shortSource, sourceColor,
 } from "./format.js";
@@ -19,7 +18,7 @@ export function labelPill(label, level = null) {
   return h("span", { class: `lab-pill ${key}`, text: LABEL_NAMES[key] });
 }
 
-/** Chip mã; levels = {mã: mức} (subject_levels của API) thì thêm chấm màu theo 5 mức. */
+/** Chip mã; levels = {mã: mức} (subject_levels của API) thì thêm chấm màu theo 5 mức */
 export function symChips(symbols, prefix = null, levels = null) {
   if (!symbols || !symbols.length) return null;
   return h("span", { class: "syms" }, prefix, symbols.map((s) => {
@@ -32,8 +31,7 @@ export function symChips(symbols, prefix = null, levels = null) {
 
 /** item có source (domain) và source_name. */
 export function sourceTag(item, cls = "src") {
-  return h("span", { class: cls }, h("span", { class: "sdot", style: { background: sourceColor(shortSource(item.source)) } }),
-    item.source_name);
+  return h("span", { class: cls }, item.source_name);
 }
 
 export function externalLink(href, text, cls = "t", withIcon = true) {
@@ -87,9 +85,6 @@ export function toneOf(counts) {
  */
 export function articleRow(item, { withLabel = false, currentSymbol = null, timeOnly = false } = {}) {
   const others = (item.subjects || []).filter((s) => s !== currentSymbol);
-  const detail = h("div", { class: "detail hidden" });
-  const toggle = h("button", { class: "lnk", type: "button", "aria-expanded": "false", text: "Chi tiết" });
-  toggle.addEventListener("click", () => toggleDetail(item, detail, toggle));
   return h("li", null,
     withLabel ? labelPill(item.label, item.level) : null,
     externalLink(item.link, item.title),
@@ -98,38 +93,7 @@ export function articleRow(item, { withLabel = false, currentSymbol = null, time
       item.is_subject === false ? h("span", { class: "tag", text: "nhắc qua" }) : null,
       sourceTag(item),
       h("span", { class: "num", title: fmtDayTime(item.publication_date),
-        text: timeOnly ? fmtTime(item.publication_date) : fmtDay(item.publication_date) }),
-      item.category_label ? h("span", { text: item.category_label }) : null,
-      toggle),
-    detail);
-}
-
-const SNIPPET_TEXT = {
-  empty: "Bài không có tóm tắt.",
-  disabled: "Chưa đọc được tóm tắt của bài.",
-  unavailable: "Chưa đọc được tóm tắt lúc này, thử lại sau.",
-};
-
-async function toggleDetail(item, detail, toggle) {
-  const open = detail.classList.toggle("hidden") === false;
-  toggle.setAttribute("aria-expanded", String(open));
-  toggle.textContent = open ? "Thu gọn" : "Chi tiết";
-  if (!open || detail.dataset.loaded) return;
-  detail.replaceChildren(h("p", { class: "sapo muted", text: "Đang tải…" }));
-  try {
-    const d = await api(`/articles/${item.article_id}`);
-    detail.dataset.loaded = "1";
-    const ok = d.snippet_status === "ok" && d.snippet;
-    clear(detail,
-      h("p", { class: ok ? "sapo" : "sapo muted", text: ok ? d.snippet : SNIPPET_TEXT[d.snippet_status] || SNIPPET_TEXT.empty }),
-      d.companies.length ? h("table", null, h("tbody", null, d.companies.map((c) => h("tr", null,
-        h("td", null, h("a", { class: "sym", href: companyUrl(c.symbol), text: c.symbol })),
-        h("td", { class: "nm", text: c.organ_name }),
-        h("td", { class: "faint", text: c.is_subject ? "chủ thể" : "nhắc qua" }),
-        h("td", null, c.label ? labelPill(c.label, c.level) : null))))) : null);
-  } catch (err) {
-    detail.replaceChildren(h("p", { class: "sapo muted", text: err.message }));
-  }
+        text: timeOnly ? fmtTime(item.publication_date) : fmtDay(item.publication_date) })));
 }
 
 /**

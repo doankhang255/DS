@@ -188,9 +188,7 @@ function renderDonut() {
     clear(box, donut(LEVEL_STACK.map((k) => ({ n: k === "unscored" ? unscored : levels[k], color: LABEL_COLORS[k] }))),
     h("div", null,
       h("div", { class: `big num ${negLead ? "ng" : "p"}`,
-        text: scored ? `${pct(negLead ? negative : positive, scored)} ${negLead ? "negative" : "positive"}` : "Chưa chấm" }),
-      h("div", { class: "cap" }, `${fmtInt(scored)} tin đã chấm trong khoảng đang xem`, h("br"),
-        `điểm trung bình ${fmtAvg(s.sentiment.avg_score)}`)));
+        text: scored ? `${pct(negLead ? negative : positive, scored)} ${negLead ? "negative" : "positive"}` : "Chưa chấm" })));
     return;
   }
   const parts = meta.sources.map((src, i) => ({ n: s.by_source[src.key] || 0, color: sourceColor(src.short_key, i) }));
@@ -222,7 +220,7 @@ function statCard({ cls = "", k, v, small, color, share, pressed, onclick }) {
     class: `card stat ${cls}`, type: onclick ? "button" : null,
     "aria-pressed": onclick ? String(Boolean(pressed)) : null, onclick,
     title: onclick ? (pressed ? "Bấm để bỏ lọc" : "Bấm để chỉ xem các tin này") : null,
-  }, h("div", { class: "k" }, h("span", { class: "sdot", style: { background: color } }), k),
+  }, h("div", { class: "k" }, k),
   h("div", { class: "v num" }, fmtInt(v), small ? h("small", { text: small }) : null),
   h("div", { class: "tr" }, h("i", { style: { width: `${Math.min(100, share * 100)}%`, background: color } })));
 }
@@ -271,7 +269,7 @@ function renderBySource() {
     return;
   }
   $("#by-source").replaceChildren(...rows.map(({ src, i, n }) => h("div", { class: "srcrow" },
-    h("span", { class: "nm" }, h("span", { class: "sdot", style: { background: sourceColor(src.short_key, i) } }), src.name),
+    h("span", { class: "nm" }, src.name),
     h("span", { class: "ct num", text: fmtInt(n) }),
     h("span", { class: "tr" }, h("i", { style: { width: `${(n / max) * 100}%`, background: sourceColor(src.short_key, i) } })))));
 }
@@ -309,14 +307,13 @@ function renderPulse(ins, series) {
   ];
   const d = ins.delta.avg_score;
   cells.push(pulseCell(`Sắc thái · ${PULSE_DAYS} ngày`,
-    cur.avg_score === null ? ["–", h("small", { text: `n = ${fmtInt(cur.n_scored)}, chưa có tin đã chấm` })]
+    cur.avg_score === null ? ["–", h("small", { text: "chưa có tin đã chấm" })]
       : [h("span", { class: toneCls(cur.avg_score), text: fmtSignedScore(cur.avg_score) }),
-        h("small", { text: `n = ${fmtInt(cur.n_scored)} tin đã chấm${cur.low_n ? " (mẫu nhỏ)" : ""}` }),
         d !== null ? h("small", { class: d >= SHIFT_MIN ? "p" : d <= -SHIFT_MIN ? "ng" : "faint",
           title: ins.delta.low_n ? "Một trong hai kỳ dưới 5 tin đã chấm: chênh lệch chưa đáng tin" : null,
-          text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)}${ins.delta.low_n ? " (mẫu nhỏ)" : ""}` }) : null],
-    prev.avg_score === null ? `${PULSE_DAYS} ngày trước: n = ${fmtInt(prev.n_scored)}, chưa có tin đã chấm`
-      : `${PULSE_DAYS} ngày trước: ${fmtSignedScore(prev.avg_score)} (n = ${fmtInt(prev.n_scored)})`,
+          text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)}` }) : null],
+    prev.avg_score === null ? `${PULSE_DAYS} ngày trước: chưa có tin đã chấm`
+      : `${PULSE_DAYS} ngày trước: ${fmtSignedScore(prev.avg_score)}`,
     cur.n_scored ? distBar({ levels: cur.levels }) : null));
   if (series) {
     cells.push(pulseCell(`Nhịp tin · ${SPARK_DAYS} ngày`, [fmtInt(series.reduce((a, p) => a + p.total, 0)), h("small", { text: "tin" })],
@@ -325,11 +322,10 @@ function renderPulse(ins, series) {
         `Số tin mỗi ngày trong ${series.length} ngày, ${PULSE_DAYS} ngày cuối tô đậm`)));
   }
   clear(box,
-    h("div", { class: "card-h" }, h("h2", { id: "pulse-title" }, "Nhịp tin gần đây"),
-      h("span", { class: "sub", text: `${PULSE_DAYS} ngày tới ${fmtDate(ins.as_of)}, so với ${PULSE_DAYS} ngày liền trước` })),
+    h("div", { class: "card-h" }, h("h2", { id: "pulse-title" }, "Nhịp tin gần đây")),
     h("div", { class: `pulse-grid c${cells.length}` }, cells),
     h("div", { class: "card-f", text: "Mọi nguồn, chỉ tin có công ty là chủ thể; không phụ thuộc bộ lọc bên dưới. "
-      + "Điểm sắc thái = trung bình điểm từng tin đã chấm, từ −1 đến +1; dưới 5 tin đã chấm thì điểm còn nhiễu (mẫu nhỏ). "
+      + "Điểm sắc thái = trung bình điểm từng tin đã chấm, từ −1 đến +1; dưới 5 tin đã chấm thì điểm còn nhiễu. "
       + `Mức đưa tin = số tin/ngày so với trung bình của ${BASE_DAYS} ngày liền trước kỳ đó; dồn dập khi từ ${SPIKE_RATIO} lần trở lên và có ít nhất ${SPIKE_MIN_N} tin. ` +
       "Ngày cuối có thể chưa đủ ngày nên dễ bị đánh giá thấp." }));
   box.classList.remove("hidden");
@@ -367,7 +363,7 @@ async function loadNotable() {
     const ins = await companyInsights(symbol, { window: NOTABLE_DAYS, top: 3, signal: signals.notable() });
     if (!company || company.symbol !== symbol || !(ins.top_positive.length || ins.top_negative.length)) return;
     const group = (title, color, items) => items.length ? [
-      h("div", { class: "xsub" }, h("span", { class: "ldot", style: { background: color } }), title),
+      h("div", { class: "xsub" }, title),
       h("ul", { class: "xlist" }, items.map((a) => h("li", null, externalLink(a.link, a.title, "t", false),
         h("div", { class: "m" }, labelPill(null, a.level), h("b", { text: fmtSignedScore(a.score) }), sourceTag(a),
           h("span", { class: "num", text: fmtShortDate(a.publication_date) })))))] : null;

@@ -1,5 +1,5 @@
 // Trang Tin tức: cột lọc trái (loại tin kèm số tin, nguồn, khoảng ngày, công ty), ô tìm trong tiêu đề, danh sách có
-// phân trang và chia theo ngày. "Quảng cáo", "Nội dung rỗng" và "Tất cả" chỉ hiện khi mở web trên máy chạy backend.
+// phân trang và chia theo ngày. "Quảng cáo" và "Tất cả" chỉ hiện khi mở web trên máy chạy backend.
 
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, debounce, h, icon } from "./dom.js";
@@ -60,7 +60,7 @@ const order = (key) => (TYPE_ORDER.includes(key) ? TYPE_ORDER.indexOf(key) : TYP
 
 function buildFilters() {
   const canSeeTech = Boolean(meta.local_view);
-  types = meta.article_types.filter((t) => canSeeTech || !TECH_TYPES.has(t.key))
+  types = meta.article_types.filter((t) => t.key !== "noi_dung_rong" && (canSeeTech || !TECH_TYPES.has(t.key)))
     .map((t) => ({ key: t.key, name: TYPE_NAMES[t.key] || t.name, tech: TECH_TYPES.has(t.key) }))
     .sort((x, y) => order(x.key) - order(y.key));
   if (canSeeTech) types.push({ key: "all", name: "Tất cả loại", tech: true });
@@ -163,12 +163,10 @@ async function load({ scroll = false } = {}) {
   syncFilters();
   const box = $("#list");
   loading(box, 6, 54);
-  $("#list-count").textContent = "";
   try {
     const data = await api("/articles", {
       ...filterParams(), type: state.type, sort: state.sort, page: state.page, page_size: PAGE_SIZE,
     }, { signal: signals.list() });
-    $("#list-count").replaceChildren(h("b", { text: fmtInt(data.total) }), " tin");
     if (!data.items.length) {
       emptyState(box, "Không có tin nào", "Thử bỏ bớt bộ lọc hoặc chọn loại tin khác.");
       return;
