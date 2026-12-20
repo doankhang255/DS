@@ -301,7 +301,7 @@ Danh mục công ty có 1.945 mã, gồm tên chính thức, tên cũ trước k
 
 ## Kiến trúc bộ gắn mã
 
-Bộ gắn mã (khoảng 1.080 dòng mã nguồn) đọc mỗi bài một lần (tiêu đề + sapo + nội dung, đã chuẩn hoá NFC) qua hai kênh độc lập trả về vị trí ký tự, rồi ghép kết quả theo vị trí. Sau đó bước phân loại chọn loại bài và công ty chủ thể (@fig-luongganma).
+Bộ gắn mã đọc mỗi bài một lần (tiêu đề + sapo + nội dung, đã chuẩn hoá NFC) qua hai kênh độc lập trả về vị trí ký tự, rồi ghép kết quả theo vị trí. Sau đó bước phân loại chọn loại bài và công ty chủ thể (@fig-luongganma).
 
 ![Các phần của bộ gắn mã và bước phân loại](hinh/luong_gan_ma.png){#fig-luongganma width=62%}
 
@@ -341,37 +341,28 @@ Một bài là tin doanh nghiệp (thuộc diện equity) khi thuộc loại *ti
 | Tham số | Giá trị | Ý nghĩa và căn cứ |
 |:------------------|:-----|:---------------------------------------------------------|
 | Vị trí phần đầu | tiêu đề, sapo | Mã ở phần đầu bài là chủ thể (nới tiêu chí Tetlock: tin Vietstock thường chép lại sapo) |
-| Số lần nhắc trong thân | 5 | Bài không có mã ở phần đầu: nhắc 2–4 lần phần lớn là điểm tin (2/20 bài đúng), từ 5 lần thì 6/10 bài đúng |
+| Số lần nhắc trong thân | 5 | Bài không có mã ở phần đầu: nhắc 2–4 lần phần lớn là điểm tin; từ 5 lần mới coi là chủ thể |
 | Số mã liệt kê | 5 | Từ 5 mã trở lên mà không mã nào ở phần đầu là bài liệt kê |
 | Số chủ thể tối đa | 2 | Bài có nhiều hơn 2 chủ thể gần như luôn là bài liệt kê hoặc bài ngành |
 | Nhắc trong thân khi nhiều mã ở đầu | 2 | Bài có hơn 2 mã ở phần đầu: hơn 2 mã được nội dung nhắc từ 2 lần thì là bài liệt kê |
-| Nhắc để làm chủ thể khi nhiều mã ở đầu | 3 | Khi đó chủ thể là mã được nội dung nhắc từ 3 lần (đọc tay 14 bài: từ 2 lần đúng 4 bài, từ 3 lần đúng 11 bài) |
+| Nhắc để làm chủ thể khi nhiều mã ở đầu | 3 | Khi đó chủ thể là mã được nội dung nhắc từ 3 lần |
 
 : Tham số của bước phân loại và căn cứ chọn (ghi trong chú thích của bước phân loại) {#tbl-thamso}
 
 ### Quy tắc một công ty chủ thể {#sec-motchuthe}
 
-Phiên bản đầu của bước này cho phép tối đa hai công ty chủ thể mỗi bài. Đọc mẫu cho thấy bài "hai chủ thể" thực ra gồm nhiều loại: giao dịch giữa hai công ty, thông báo chung cho hai mã (chốt cổ tức, niêm yết bổ sung), báo cáo phân tích của công ty chứng khoán, bài thị trường, và bài chỉ có một công ty nhưng bị gắn thêm mã nhầm do tên viết tắt trùng mã khác (VNG và VNZ, MIC và MIG, "FPT Online" khớp cả FPT lẫn FOC). Gán cùng một nhãn cho cả hai mã khiến ít nhất một bên có thể sai. Vì vậy từ 16/12/2026, mỗi bài chỉ gắn cho một công ty chủ thể; bài đúng hai chủ thể đi qua một hàm chọn chủ thể theo thứ tự, dừng ở bước đầu khớp:
+Mỗi bài chỉ được gắn cho một công ty chủ thể. Bước phân loại có thể tìm ra hai mã cùng đủ điều kiện làm chủ thể, và đọc mẫu cho thấy những bài như vậy gồm nhiều loại: giao dịch giữa hai công ty, thông báo chung cho hai mã (chốt cổ tức, niêm yết bổ sung), báo cáo phân tích của công ty chứng khoán, bài thị trường, và bài chỉ có một công ty nhưng bị gắn thêm mã nhầm do tên viết tắt trùng mã khác (VNG và VNZ, MIC và MIG, "FPT Online" khớp cả FPT lẫn FOC). Gán cùng một nhãn cho cả hai mã khiến ít nhất một bên có thể sai, nên bài có hai mã đủ điều kiện đi qua một hàm chọn chủ thể theo thứ tự, dừng ở bước đầu khớp:
 
 1. Tiêu đề dạng "MÃ: ..." và MÃ là một trong hai mã, không phải công ty chứng khoán: giữ MÃ. Với công ty chứng khoán, tiền tố có khi chỉ là nguồn nhận định ("SSI: HSG có thể bị loại khỏi VNM ETF") nên bị bỏ qua.
 2. Cả hai mã cùng nằm ở tiêu đề: bài nói về cả hai ("SHS và FLC gia nhập HNX 30"), bỏ cả hai.
 3. Một mã được nhắc nhiều hơn rõ rệt (chênh từ 2 lần và gấp từ 1,5 lần): giữ mã đó.
 4. Còn lại bỏ cả hai: bài chuyển thành *tin tổng hợp và thị trường*, không có công ty chủ thể.
 
-Hai mã thuộc cùng một công ty (SIC và ANI) không phải hai chủ thể và được giữ nguyên. Theo tác giả luật, khi thử trên 210 bài đọc tay (hai mẫu 110 và 100 bài), luật giữ đúng công ty ở khoảng 70% bài, chọn nhầm công ty ở 1–3% và bỏ sót khoảng 10% (bài có một chủ thể mà luật bỏ cả hai). Đây là kết quả trên mẫu nhỏ, chưa phải một tập đánh giá chuẩn. Tác động lên kho được ghi ở @tbl-chuthe.
-
-| Trạng thái | Bài "tin công ty" | Có 1 chủ thể | Có 2 chủ thể | Số cặp (bài, công ty) |
-|:----------------------|---------:|---------:|--------:|---------:|
-| Quy tắc cũ (tối đa 2 chủ thể) | 204.430 | 185.641 | 18.789 | 223.219 |
-| Quy tắc mới (tối đa 1 chủ thể) | 194.409 | 194.345 | 64 | 194.473 |
-
-: Tác động của quy tắc một công ty chủ thể (suy ra từ bảng bài ở hai thời điểm; 64 bài còn hai chủ thể là hai mã cùng một công ty) {#tbl-chuthe}
-
-Trong 18.789 bài từng có hai chủ thể, 8.704 bài còn một chủ thể, 10.021 bài chuyển sang tin tổng hợp và thị trường, 64 bài giữ nguyên. Số bài equity không đổi (257.619).
+Hai mã thuộc cùng một công ty (SIC và ANI) được coi là một chủ thể và giữ nguyên. Theo tác giả luật, khi thử trên 210 bài đọc tay (hai mẫu 110 và 100 bài), luật giữ đúng công ty ở khoảng 70% bài, chọn nhầm công ty ở 1–3% và bỏ sót khoảng 10% (bài có một chủ thể mà luật bỏ cả hai). Đây là kết quả trên mẫu nhỏ, chưa phải một tập đánh giá chuẩn.
 
 ## Chạy song song và chạy tăng dần
 
-- Kho được chia thành các chunk 5.000 bài, mỗi chunk chạy trong một tiến trình (4 worker), ghi file tạm rồi đổi tên; bị ngắt thì chạy lại bỏ qua chunk đã có. Theo ghi chú của nhóm, chạy cả kho mất khoảng 43 phút.
+- Kho được chia thành các chunk 5.000 bài, mỗi chunk chạy trong một tiến trình (4 worker), ghi file tạm rồi đổi tên; bị ngắt thì chạy lại bỏ qua chunk đã có.
 - **Chạy tăng dần:** một file ghi lại cặp (khoá bài, mã băm nội dung) đã xử lý; chỉ gắn mã và phân loại bài mới hoặc bài đổi nội dung. Kết quả y hệt chạy đầy đủ, kể cả thứ tự dòng.
 - **Vân tay luật:** SHA1 của file luật, ba bảng tra cứu, các hằng số và hàm phân loại. Khi luật đổi thì chế độ tăng dần từ chối chạy, tránh kho lẫn kết quả của hai bộ luật.
 
@@ -379,7 +370,7 @@ Trong 18.789 bài từng có hai chủ thể, 8.704 bài còn một chủ thể,
 
 ### Phân bố loại bài
 
-@tbl-loaibai và @fig-loaibai là số bài theo loại trong kho (412.114 bài). 62,5% số bài thuộc hai loại equity: 194.409 bài tin công ty (47,2%) và 63.210 bài tin tổng hợp và thị trường (15,3%). Hơn 27% số bài (112.269) không có công ty niêm yết nào và bị loại khỏi bước sentiment. Tỉ lệ này khác nhau rất nhiều giữa các trang: gần như toàn bộ bài Vietstock (95%) là tin doanh nghiệp vì chỉ crawl các kênh doanh nghiệp, trong khi ở Dân trí chỉ 26%, vì crawl cả mục Kinh doanh.
+@tbl-loaibai và @fig-loaibai là số bài theo loại trong kho (412.114 bài). Hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 62,5% kho; bài không có công ty niêm yết bị loại khỏi bước sentiment. Tỉ lệ tin doanh nghiệp khác nhau rất nhiều giữa các trang (hai dòng cuối của @tbl-loaibai).
 
 | Loại bài | Vietstock | Stockbiz | Báo Đầu tư | Dân trí | Tổng |
 |:-----------------------------|-------:|-------:|-------:|-------:|-------:|
@@ -390,6 +381,8 @@ Trong 18.789 bài từng có hai chủ thể, 8.704 bài còn một chủ thể,
 | Quảng cáo | 259 | 28 | 11 | 30 | 328 |
 | Nội dung rỗng | 1 | 0 | 0 | 0 | 1 |
 | **Tổng** | **162.698** | **100.277** | **44.242** | **104.897** | **412.114** |
+| Tin doanh nghiệp (equity) | 154.186 | 48.734 | 27.166 | 27.533 | 257.619 |
+| Tỉ lệ tin doanh nghiệp | 94,8% | 48,6% | 61,4% | 26,2% | 62,5% |
 
 : Số bài theo loại và theo trang (bảng bài đã gắn mã, bài đăng tới hết 2025). Tin công ty ghi theo quy tắc một chủ thể. {#tbl-loaibai}
 
@@ -606,7 +599,7 @@ Một lần cập nhật chạy trong một workflow của GitHub Actions (@fig-
 ## Các cơ chế bảo đảm
 
 - **Thứ tự ghi:** R2 trước Neon; Neon ghi trong một giao dịch; manifest R2 ghi sau cùng. Lần chạy lỗi không để lại dữ liệu dở trên web; lần sau crawl lại (bài chưa lên Neon vẫn nằm trong khoảng lùi 3 ngày) nên không mất bài.
-- **Vân tay:** các bước extract và score chỉ chạy nếu luật và mô hình khớp vân tay lưu trên R2; khác thì dừng. Chạy tăng dần chỉ an toàn khi điều kiện "kết quả bằng chạy đầy đủ" còn đúng; vân tay là cách phát hiện khi nó bị vi phạm. Đây cũng là lý do phải nạp lại và chấm lại cả kho khi đổi mô hình ba nhãn sang năm mức hay đổi quy tắc chủ thể.
+- **Vân tay:** các bước extract và score chỉ chạy nếu luật và mô hình khớp vân tay lưu trên R2; khác thì dừng. Chạy tăng dần chỉ an toàn khi điều kiện "kết quả bằng chạy đầy đủ" còn đúng; vân tay là cách phát hiện khi nó bị vi phạm. Đây cũng là lý do phải nạp lại và chấm lại cả kho khi đổi mô hình ba nhãn sang năm mức hay đổi luật gắn mã.
 - **Theo dõi:** mỗi lần chạy ghi một dòng vào bảng lần chạy với trạng thái từng bước, 40 dòng log cuối, link lần chạy trên GitHub và nhịp tim ít nhất 30 giây một lần; mất nhịp tim quá 5 phút thì coi là đã chết. Mỗi lúc chỉ một lần chạy (chặn bằng workflow và kiểm tra trong Neon).
 - **Giới hạn thời gian:** crawl tự dừng sau 2 giờ và gộp bài đã tải; workflow giới hạn 180 phút.
 - **Cấu hình riêng từng trang khi chạy trên mạng:** Stockbiz chạy 2 luồng cách 1 giây, mỗi bài thử 2 lần, bỏ mục sau 8 bài liền nhau không tải được (có bài không bao giờ trả lời); Báo Đầu tư nhận danh sách mọi link đã có trên Neon để dừng đúng lúc.
@@ -753,19 +746,18 @@ Mục này liệt kê những điều hệ thống chưa làm được hoặc ch
 
 8. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC (@sec-sjc, @fig-topma). Có thể còn các mã tương tự; chưa có rà soát có hệ thống.
 9. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có cũ (bộ thử 126.576 bài, 11/2026) hoặc nhỏ (210 bài cho luật chủ thể). Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
-10. **Neon chưa được đo lại sau khi đổi quy tắc chủ thể.** Theo ghi nhận của nhóm, Neon và trạng thái R2 đã được cập nhật ngày 16/12 bằng một script riêng không nằm trong repo. Vì bộ luật đổi nên vân tay luật trên R2 chỉ khớp với repo khi mã mới (luật chọn chủ thể, notebook gắn mã) đã được commit và đẩy lên GitHub; nếu không, nút Cập nhật dừng ở bước kiểm vân tay.
 
 ## Về dữ liệu và hệ thống
 
-11. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
-12. **Xếp hạng dùng nhãn ba lớp.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
-13. **Chưa có kiểm thử tự động** cho API, các luật làm sạch và gắn mã; mọi kiểm tra hiện là đo thủ công trên kho và đọc mẫu. Trang web chưa có trang giải thích phương pháp và giới hạn (chỉ có dòng miễn trừ ở chân trang). Tài liệu hướng dẫn của repo còn nhắc tên file nhãn và con số bộ thử cũ.
-14. **Phụ thuộc dịch vụ miễn phí** (Neon, R2, GitHub Actions): dung lượng Neon khoảng 569 MB trên 1 GB; Neon tự ngủ và thức mất vài giây; mô hình chấm trên CPU của GitHub chỉ đủ cho lượng bài mới nhỏ.
+10. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
+11. **Xếp hạng dùng nhãn ba lớp.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
+12. **Chưa có kiểm thử tự động** cho API, các luật làm sạch và gắn mã; mọi kiểm tra hiện là đo thủ công trên kho và đọc mẫu. Trang web chưa có trang giải thích phương pháp và giới hạn (chỉ có dòng miễn trừ ở chân trang). Tài liệu hướng dẫn của repo còn nhắc tên file nhãn và con số bộ thử cũ.
+13. **Phụ thuộc dịch vụ miễn phí** (Neon, R2, GitHub Actions): dung lượng Neon khoảng 569 MB trên 1 GB; Neon tự ngủ và thức mất vài giây; mô hình chấm trên CPU của GitHub chỉ đủ cho lượng bài mới nhỏ.
 
 ## Về đạo đức và pháp lý
 
-15. **Stockbiz khai báo cấm dùng nội dung để huấn luyện AI trong robots.txt, nhưng bài Stockbiz nằm trong kho học tiếp E1.** Kho huấn luyện (257.619 bài equity tới 31/12/2025) có 48.734 bài Stockbiz (18,9%), bên cạnh 154.186 bài Vietstock, 27.533 bài Dân trí và 27.166 bài Báo Đầu tư. README và crawler của nhóm ghi rõ nội dung Stockbiz không được dùng để huấn luyện mô hình, nên đây là một mâu thuẫn giữa quy tắc đã đặt ra và thực tế. Cách xử lý đề xuất: loại bài Stockbiz khỏi kho E1, huấn luyện lại E1 và E3, hoặc xin phép trang; việc này cần nhóm xác nhận và quyết định trước khi công bố mô hình.
-16. **Bản quyền và miễn trừ.** Web không hiển thị toàn văn, chỉ tiêu đề, sapo và liên kết; mọi nhãn do máy chấm chỉ để tham khảo, không phải khuyến nghị đầu tư.
+14. **Stockbiz khai báo cấm dùng nội dung để huấn luyện AI trong robots.txt, nhưng bài Stockbiz nằm trong kho học tiếp E1.** Kho huấn luyện (257.619 bài equity tới 31/12/2025) có 48.734 bài Stockbiz (18,9%), bên cạnh 154.186 bài Vietstock, 27.533 bài Dân trí và 27.166 bài Báo Đầu tư. README và crawler của nhóm ghi rõ nội dung Stockbiz không được dùng để huấn luyện mô hình, nên đây là một mâu thuẫn giữa quy tắc đã đặt ra và thực tế. Cách xử lý đề xuất: loại bài Stockbiz khỏi kho E1, huấn luyện lại E1 và E3, hoặc xin phép trang; việc này cần nhóm xác nhận và quyết định trước khi công bố mô hình.
+15. **Bản quyền và miễn trừ.** Web không hiển thị toàn văn, chỉ tiêu đề, sapo và liên kết; mọi nhãn do máy chấm chỉ để tham khảo, không phải khuyến nghị đầu tư.
 
 # Khó khăn gặp phải và bài học kinh nghiệm {#sec-khokhan}
 
@@ -785,7 +777,7 @@ Tên tác giả cuối bài trùng tên công ty làm bộ gắn mã khớp nh�
 
 ## Chọn công ty chủ thể
 
-Cho phép hai chủ thể mỗi bài khiến ít nhất một bên có thể bị gán sai. Quy tắc một chủ thể (@sec-motchuthe) thà bỏ cả hai còn hơn chọn nhầm; cái giá là khoảng 10% bài bị bỏ sót chủ thể trên mẫu 210 bài. *Bài học:* một quy tắc giảm sai ở chỗ này thường chuyển thành thiếu ở chỗ khác; cần đo cả hai trên mẫu đọc tay.
+Một bài có thể có hai mã cùng đủ điều kiện làm chủ thể, và gán cùng một nhãn cho cả hai khiến ít nhất một bên có thể bị gán sai. Quy tắc một chủ thể (@sec-motchuthe) thà bỏ cả hai còn hơn chọn nhầm; cái giá là khoảng 10% bài bị bỏ sót chủ thể trên mẫu 210 bài. *Bài học:* một quy tắc giảm sai ở chỗ này thường chuyển thành thiếu ở chỗ khác; cần đo cả hai trên mẫu đọc tay.
 
 ## Mô hình và đánh giá
 
@@ -805,7 +797,7 @@ Chạy thử ngày 08/12/2026, Báo Đầu tư (dừng theo link đã có, khôn
 
 Đề tài đã xây dựng một pipeline dữ liệu đầu–cuối chạy thật cho tin tức tài chính tiếng Việt: bốn crawler chạy tiếp được, bộ luật làm sạch riêng từng trang, bộ gắn mã chứng khoán bằng luật xử lý được phần lớn các trường hợp khó (mã trùng từ viết tắt, tên viết tắt, tên cũ, thương hiệu, công ty con, mã cấp lại theo thời gian), mô hình PhoBERT năm mức được học tiếp theo miền và đánh giá có kỷ luật (kiểm chứng chéo, phương sai theo seed, Holdout cố định), và một hệ thống web có thể tự cập nhật bằng một nút bấm.
 
-Với 412.114 bài, gần một triệu cặp bài–mã và 257.619 bài equity đã chấm điểm, hệ thống trả lời được câu hỏi "báo chí đang nói gì về một công ty" cho gần hai nghìn mã, kèm chỉ số so với kỳ trước và mức đưa tin bất thường. Hạ tầng (khoá ổn định, lưu nhiều mô hình song song, chạy tăng dần có vân tay) cho phép thay mô hình hay luật mà không làm lại hệ thống; điều này đã được dùng thật khi chuyển từ ba nhãn sang năm mức và từ hai chủ thể sang một chủ thể.
+Với 412.114 bài, gần một triệu cặp bài–mã và 257.619 bài equity đã chấm điểm, hệ thống trả lời được câu hỏi "báo chí đang nói gì về một công ty" cho gần hai nghìn mã, kèm chỉ số so với kỳ trước và mức đưa tin bất thường. Hạ tầng (khoá ổn định, lưu nhiều mô hình song song, chạy tăng dần có vân tay) cho phép thay mô hình hay luật mà không làm lại hệ thống; điều này đã được dùng thật khi chuyển từ ba nhãn sang năm mức.
 
 Về chất lượng, mô hình đạt macro-F1 0,671 ở năm mức và 0,776 ở ba lớp trên kiểm chứng chéo của bộ nhãn 2.031 bài; con số này chỉ có giá trị với văn phong của bộ nhãn (chủ yếu Vietstock, 2010–2023). Độ đúng trên các trang khác và với bài sau 2023 cần bước kiểm chứng tiếp theo.
 
@@ -859,7 +851,7 @@ Bảng dưới liệt kê nguồn của các con số quan trọng để ngườ
 | Con số | Giá trị | Nguồn | Cách có được |
 |:-------------------------|:-------------|:---------------------------|:-----|
 | Số bài, loại bài, bài equity | 412.114; 257.619 | bảng bài đã gắn mã và phân loại (bài đăng tới hết 2025) | đọc lại |
-| Số bài tin công ty, số chủ thể mỗi bài | 194.409; 194.345 một, 64 hai | cùng bảng; trạng thái trước từ bản sao lưu trước khi đổi quy tắc | đọc lại |
+| Số bài tin công ty, số chủ thể mỗi bài | 194.409; 194.345 một, 64 hai | cùng bảng | đọc lại |
 | Cặp bài–mã, kiểu khớp, vị trí | 971.432 | bảng cặp bài–mã (bài đăng tới hết 2025) | đọc lại |
 | Mức hiển thị, điểm, cửa sổ, nguồn văn bản | 257.619 bài | bảng điểm sentiment (bài đăng tới hết 2025) | đọc lại |
 | Tác động quy tắc lùi mức cực | 12.945 bài (5,02%) | hai bản bảng điểm, trước và sau quy tắc lùi mức cực | đọc lại |
