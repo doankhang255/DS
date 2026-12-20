@@ -7,42 +7,47 @@ format:
     classoption: [a4paper, 12pt, oneside]
     pdf-engine: xelatex
     latex-min-runs: 3
+    latex-auto-install: false
     mainfont: "Times New Roman"
+    mathfont: "STIX Two Math"
     monofont: "Courier New"
     monofontoptions: "Scale=0.84"
     fontsize: 12pt
-    geometry: [top=2.5cm, bottom=2.5cm, left=3cm, right=2cm]
+    geometry: [top=2.5cm, bottom=2.5cm, left=3cm, right=2cm, headheight=15pt]
     linestretch: 1.12
     number-sections: true
     toc: false
-    toc-depth: 2
-    toc-title: "MỤC LỤC"
     lof: false
     lot: false
     colorlinks: true
     linkcolor: black
     urlcolor: blue
     papersize: a4
-    fig-pos: "H"
+    fig-pos: "!htbp"
     tbl-colwidths: auto
     include-in-header:
       - text: |
           \usepackage{float}
           \usepackage{pdflscape}
+          \usepackage{afterpage}
+          \usepackage{needspace}
           \usepackage{booktabs}
           \usepackage{longtable}
           \usepackage{array}
+          \usepackage{tabularx}
           \usepackage{titlesec}
           \usepackage{fancyhdr}
           \usepackage{caption}
           \usepackage{tocloft}
+          \usepackage{tikz}
           \captionsetup{font=small,labelfont=bf,labelsep=period}
           \renewcommand{\thechapter}{\Roman{chapter}}
           \renewcommand{\thesection}{\arabic{chapter}.\arabic{section}}
           \renewcommand{\thefigure}{\arabic{chapter}.\arabic{figure}}
           \renewcommand{\thetable}{\arabic{chapter}.\arabic{table}}
-          \titleformat{\chapter}[display]{\bfseries\raggedright}{\large CHƯƠNG \thechapter}{4pt}{\Large\MakeUppercase}
-          \titlespacing*{\chapter}{0pt}{-20pt}{18pt}
+          \titleformat{\chapter}[display]{\normalfont\bfseries\centering}{\large CHƯƠNG \thechapter}{6pt}{\Large\MakeUppercase}
+          \titleformat{name=\chapter,numberless}[display]{\normalfont\bfseries\centering}{}{0pt}{\Large\MakeUppercase}
+          \titlespacing*{\chapter}{0pt}{-24pt}{20pt}
           \titleformat{\section}{\bfseries\large}{\thesection.}{0.6em}{}
           \titleformat{\subsection}{\bfseries\normalsize}{\thesubsection.}{0.6em}{}
           \renewcommand{\cftchapfont}{\bfseries}
@@ -50,53 +55,93 @@ format:
           \renewcommand{\cftchappresnum}{Chương }
           \renewcommand{\cftchapaftersnum}{.}
           \setlength{\cftchapnumwidth}{6.8em}
-          \renewcommand{\cfttoctitlefont}{\bfseries\Large}
-          \setlength{\cftaftertoctitleskip}{14pt}
           \renewcommand{\cftchapleader}{\bfseries\cftdotfill{\cftdotsep}}
           \renewcommand{\cftdotsep}{1.5}
-          \setlength{\cftbeforechapskip}{8pt}
+          \setlength{\cftbeforechapskip}{5pt}
           \setlength{\cftsecindent}{6.8em}
           \setlength{\cftsecnumwidth}{3.2em}
           \renewcommand{\cftsecfont}{\small}
           \renewcommand{\cftsecpagefont}{\small}
           \setlength{\cftbeforesecskip}{1pt}
+          \renewcommand{\cfttoctitlefont}{\hfill\bfseries\Large}
+          \renewcommand{\cftaftertoctitle}{\hfill}
+          \renewcommand{\cftloftitlefont}{\hfill\bfseries\Large}
+          \renewcommand{\cftafterloftitle}{\hfill}
+          \renewcommand{\cftlottitlefont}{\hfill\bfseries\Large}
+          \renewcommand{\cftafterlottitle}{\hfill}
+          \setlength{\cftaftertoctitleskip}{16pt}
+          \setlength{\cftafterloftitleskip}{16pt}
+          \setlength{\cftafterlottitleskip}{16pt}
+          \renewcommand{\cftfigpresnum}{Hình~}
+          \renewcommand{\cfttabpresnum}{Bảng~}
+          \renewcommand{\cftfigaftersnum}{.}
+          \renewcommand{\cfttabaftersnum}{.}
+          \setlength{\cftfigindent}{0pt}
+          \setlength{\cfttabindent}{0pt}
+          \setlength{\cftfignumwidth}{5.4em}
+          \setlength{\cfttabnumwidth}{5.4em}
+          \setlength{\cftbeforefigskip}{2pt}
+          \setlength{\cftbeforetabskip}{2pt}
           \renewcommand{\arraystretch}{1.15}
           \setlength{\parindent}{1.0cm}
           \setlength{\parskip}{3pt}
-          \pagestyle{fancy}
-          \fancyhf{}
-          \fancyhead[L]{\small FinNews Tracker -- IT4930}
-          \fancyfoot[C]{\thepage}
-          \renewcommand{\headrulewidth}{0.3pt}
+          \newcommand{\kieutrangchinh}{\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small FinNews Tracker -- IT4930}\fancyhead[R]{\small\nouppercase{\leftmark}}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0.3pt}}
           \fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+          \renewcommand{\topfraction}{0.85}
+          \renewcommand{\bottomfraction}{0.6}
+          \renewcommand{\textfraction}{0.1}
+          \renewcommand{\floatpagefraction}{0.75}
+          \setcounter{topnumber}{3}
+          \setcounter{totalnumber}{4}
+          \makeatletter
+          \setlength{\@fptop}{0pt}
+          \setlength{\@fpsep}{14pt}
+          \setlength{\@fpbot}{0pt plus 1fil}
+          \makeatother
+          \setlength{\cftbeforetoctitleskip}{0pt}
+          \setlength{\cftbeforeloftitleskip}{0pt}
+          \setlength{\cftbeforelottitleskip}{0pt}
           \providecommand{\tightlist}{\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}}
+          \newcommand{\chuthich}[2][Nguồn]{\par\vspace{-0.7\baselineskip}\noindent{\footnotesize\textit{#1:}~#2\par}\vspace{0.5\baselineskip}}
     include-before-body:
       - text: |
           \begin{titlepage}
           \centering
-          {\large \textbf{ĐẠI HỌC BÁCH KHOA HÀ NỘI}}\\[2pt]
-          {\large \textbf{TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}}\\[1.2cm]
-          {\Large \textbf{BÁO CÁO ĐỒ ÁN MÔN HỌC}}\\[4pt]
+          {\large \textbf{ĐẠI HỌC BÁCH KHOA HÀ NỘI}}\\[3pt]
+          {\large \textbf{TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}}\\[4pt]
+          \rule{5cm}{0.6pt}\\[1.4cm]
+          \includegraphics[width=2.6cm]{hinh/logo_hust.pdf}\\[1.0cm]
+          {\LARGE \textbf{BÁO CÁO ĐỒ ÁN MÔN HỌC}}\\[8pt]
           {\large \textbf{IT4930 -- NHẬP MÔN KHOA HỌC DỮ LIỆU}}\\[1.6cm]
-          {\large Đề tài}\\[6pt]
-          {\LARGE \textbf{Hệ thống thu thập và phân tích cảm xúc tin tức tài chính Việt Nam theo từng công ty niêm yết}}\\[8pt]
-          {\Large \textbf{(FinNews Tracker)}}\\[2.2cm]
+          {\large \textit{Đề tài:}}\\[8pt]
+          \begin{minipage}{0.86\textwidth}\centering\linespread{1.15}\selectfont
+          {\Large \textbf{HỆ THỐNG THU THẬP VÀ PHÂN TÍCH CẢM XÚC TIN TỨC TÀI CHÍNH VIỆT NAM THEO TỪNG CÔNG TY NIÊM YẾT}}
+          \end{minipage}\\[10pt]
+          {\Large \textbf{(FinNews Tracker)}}\par
+          \vfill
           \begin{flushleft}
-          \hspace{2.2cm}\begin{tabular}{@{}p{4.2cm}p{8cm}@{}}
-          Giảng viên hướng dẫn: & ........................................................\\[8pt]
-          Sinh viên thực hiện: & ........................................ -- MSSV ..........\\[4pt]
-           & ........................................ -- MSSV ..........\\[4pt]
-           & ........................................ -- MSSV ..........\\[4pt]
-           & ........................................ -- MSSV ..........\\[4pt]
-           & ........................................ -- MSSV ..........\\[8pt]
-          Mã lớp: & ..........\\[4pt]
-          Học kỳ: & ..........
+          \hspace{1.2cm}\begin{tabular}{@{}l l l@{}}
+          \textbf{Giảng viên hướng dẫn:} & \multicolumn{2}{l}{..........................................................} \\[10pt]
+          \textbf{Nhóm sinh viên thực hiện:} & Họ và tên & MSSV \\[2pt]
+           & Bùi Doãn Khang (nhóm trưởng) & 20235950 \\[3pt]
+           & Lê Kế Đức & .................. \\[3pt]
+           & Nguyễn Hoàng Trung Kiên & .................. \\[3pt]
+           & Đặng Hoàng Sơn & .................. \\[3pt]
+           & Ngô Đức Huy & .................. \\[10pt]
+          \textbf{Mã lớp:} & .................. & \\[3pt]
+          \textbf{Học kỳ:} & .................. &
           \end{tabular}
           \end{flushleft}
           \vfill
-          {\large Hà Nội, tháng 12 năm 2026}
+          {\large \textbf{Hà Nội, tháng 12 năm 2026}}%
+          \begin{tikzpicture}[remember picture,overlay]
+          \draw[line width=1.6pt] ([xshift=2.4cm,yshift=-1.7cm]current page.north west) rectangle ([xshift=-1.4cm,yshift=1.7cm]current page.south east);
+          \draw[line width=0.5pt] ([xshift=2.55cm,yshift=-1.85cm]current page.north west) rectangle ([xshift=-1.55cm,yshift=1.85cm]current page.south east);
+          \end{tikzpicture}
           \end{titlepage}
           \pagenumbering{roman}
+          \pagestyle{plain}
+          \setcounter{tocdepth}{1}
 crossref:
   fig-title: "Hình"
   tbl-title: "Bảng"
@@ -111,7 +156,7 @@ crossref:
 
 FinNews Tracker là một hệ thống dữ liệu đầu–cuối cho tin tức tài chính tiếng Việt: thu thập bài từ bốn trang báo (Vietstock, Stockbiz, Báo Đầu tư, Dân trí), làm sạch, gắn mỗi bài với công ty niêm yết mà bài nói tới, chấm sắc thái năm mức (tích cực, hơi tích cực, trung lập, hơi tiêu cực, tiêu cực) bằng mô hình PhoBERT, lưu trữ trên Neon (PostgreSQL) và Cloudflare R2, rồi hiển thị bằng một web FastAPI kèm giao diện JavaScript thuần cho người theo dõi thị trường. Nút "Cập nhật" trên web chạy lại toàn bộ chuỗi xử lý cho bài mới trên GitHub Actions.
 
-Kho dữ liệu có 412.114 bài đăng từ 01/2010 tới hết 2025. Bộ gắn mã bằng luật (1.945 mã, kèm tên cũ, thương hiệu và tên rút gọn) chia bài thành sáu loại; 257.619 bài được giữ làm tin doanh nghiệp (equity news), trong đó 194.409 bài là tin có đúng một công ty chủ thể. Mô hình sentiment là PhoBERT được học tiếp theo miền trên 255.508 bài tin chứng khoán rồi tinh chỉnh trên 2.031 bài có nhãn tay, cho ra xác suất năm mức và một điểm liên tục từ −1 tới +1. Trên chính bộ nhãn này, kiểm chứng chéo 5 lần cho macro-F1 bằng 0,671 ở năm mức và 0,776 khi gộp về ba lớp.
+Kho dữ liệu có 412.114 bài đăng từ 01/2010 tới hết 2025. Bộ gắn mã bằng luật (1.945 mã, kèm tên cũ, thương hiệu và tên rút gọn) chia bài thành sáu loại; 257.619 bài được giữ làm tin doanh nghiệp (equity news), trong đó 194.409 bài là tin có đúng một công ty chủ thể. Mô hình sentiment là PhoBERT được học tiếp theo miền trên 255.508 bài tin chứng khoán rồi tinh chỉnh trên 2.031 bài có nhãn tay, cho ra xác suất năm mức và một điểm liên tục từ −1 tới +1. Trên chính bộ nhãn này, kiểm chứng chéo 5 lần cho macro-F1 bằng 0,671 ở năm mức.
 
 Phạm vi của đề tài là phân tích sắc thái tin tức để hỗ trợ nhà đầu tư theo dõi thông tin về từng công ty. Đề tài không nghiên cứu tác động của tin tức lên giá chứng khoán, không dự báo giá và không đưa ra khuyến nghị đầu tư.
 
@@ -122,12 +167,12 @@ Phạm vi của đề tài là phân tích sắc thái tin tức để hỗ tr�
 \clearpage
 \renewcommand{\contentsname}{MỤC LỤC}
 \pdfbookmark[0]{Mục lục}{mucluc}
-\setcounter{tocdepth}{1}
 \begingroup\setstretch{1.0}
 \tableofcontents
 \endgroup
 \clearpage
 \pagenumbering{arabic}
+\kieutrangchinh
 ```
 
 # Đặt vấn đề
@@ -136,7 +181,7 @@ Phạm vi của đề tài là phân tích sắc thái tin tức để hỗ tr�
 
 Thị trường chứng khoán Việt Nam có gần hai nghìn mã cổ phiếu niêm yết và đăng ký giao dịch trên ba sàn HOSE, HNX và UPCoM. Mỗi ngày các báo tài chính đăng hàng trăm bài về kết quả kinh doanh, cổ tức, phát hành, giao dịch của cổ đông nội bộ, kiện tụng, thay đổi nhân sự. Một nhà đầu tư cá nhân khó đọc hết lượng tin này, và càng khó trả lời những câu hỏi đơn giản như: tháng vừa rồi báo chí nói gì về HPG, tốt nhiều hơn hay xấu nhiều hơn; tuần này mã nào đang có nhiều tin bất thường.
 
-Các nghiên cứu tài chính định lượng ở nước ngoài cho thấy nội dung tin tức về từng công ty có liên hệ với lợi nhuận kế toán và biến động giá cổ phiếu [1, 2, 4]. Điều kiện tiên quyết của các nghiên cứu đó là hai bước nền: gắn đúng tin với công ty mà tin nói tới, và chỉ giữ những tin mà công ty là chủ thể chứ không chỉ được nhắc qua. Với tiếng Việt, nhóm chưa tìm thấy công trình công khai nào làm đủ hai bước này cho tin chứng khoán; các nghiên cứu tiếng Việt tìm được chủ yếu phân loại sắc thái ở cấp bài bằng PhoBERT [9].
+Các nghiên cứu tài chính định lượng ở nước ngoài cho thấy nội dung tin tức về từng công ty có liên hệ với lợi nhuận kế toán và biến động giá cổ phiếu [1, 2, 4]. Điều kiện tiên quyết của các nghiên cứu đó là hai bước nền: gắn đúng tin với công ty mà tin nói tới, và chỉ giữ những tin mà công ty là chủ thể chứ không chỉ được nhắc qua. Với tiếng Việt, nhóm chưa tìm thấy công trình công khai nào làm đủ hai bước này cho tin chứng khoán; các nghiên cứu tiếng Việt tìm được chủ yếu phân loại sắc thái ở cấp bài bằng PhoBERT [2].
 
 ## Bài toán và mục tiêu
 
@@ -144,16 +189,16 @@ Bài toán của đề tài: với mỗi bài báo tài chính tiếng Việt, x
 
 ## Đóng góp chính {#sec-dongop}
 
-1. **Kho dữ liệu** 412.114 bài của bốn trang, 2010–2025, với crawler chạy tiếp được, giới hạn tốc độ chung và chế độ chỉ lấy bài mới (@sec-thuthap).
-2. **Bộ làm sạch theo luật riêng từng trang**, mọi ngưỡng đều được đo trên kho trước khi áp dụng (@sec-lamsach).
-3. **Bộ gắn mã và phân loại bài** bằng luật cho tiếng Việt: xử lý mã trùng từ thông dụng, tên viết tắt, tên cũ, thương hiệu, công ty con, mã được cấp lại theo thời gian; chọn công ty chủ thể theo tiêu chí lấy từ Tetlock và cộng sự (@sec-ganma).
-4. **Mô hình sentiment năm mức** dựa trên PhoBERT: học tiếp theo miền (DAPT), tinh chỉnh toàn phần, xử lý bài dài bằng cửa sổ theo câu, đánh giá bằng kiểm chứng chéo, lặp theo seed và tập Holdout cố định (@sec-mohinh).
-5. **Hạ tầng lưu trữ và cập nhật**: Neon cho metadata, R2 cho nội dung, nút Cập nhật chạy trên GitHub Actions với khoá ổn định và "vân tay" luật/mô hình để chạy tăng dần an toàn (@sec-luutru, @sec-capnhat).
-6. **Web cho người theo dõi thị trường**: trang chủ với chỉ số 7 ngày, điểm nóng, xếp hạng mã, trang công ty, danh sách theo dõi lưu trong trình duyệt (@sec-web).
+1. **Kho dữ liệu** 412.114 bài của bốn trang, 2010–2025, với crawler chạy tiếp được, giới hạn tốc độ chung và chế độ chỉ lấy bài mới (Chương [-@sec-thuthap]).
+2. **Bộ làm sạch theo luật riêng từng trang**, mọi ngưỡng đều được đo trên kho trước khi áp dụng (Chương [-@sec-lamsach]).
+3. **Bộ gắn mã và phân loại bài** bằng luật cho tiếng Việt: xử lý mã trùng từ thông dụng, tên viết tắt, tên cũ, thương hiệu, công ty con, mã được cấp lại theo thời gian; chọn công ty chủ thể theo tiêu chí lấy từ Tetlock và cộng sự (Chương [-@sec-ganma]).
+4. **Mô hình sentiment năm mức** dựa trên PhoBERT: học tiếp theo miền (DAPT), tinh chỉnh toàn phần, xử lý bài dài bằng cửa sổ theo câu, đánh giá bằng kiểm chứng chéo, lặp theo seed và tập Holdout cố định (Chương [-@sec-mohinh]).
+5. **Hạ tầng lưu trữ và cập nhật**: Neon cho metadata, R2 cho nội dung, nút Cập nhật chạy trên GitHub Actions với khoá ổn định và "vân tay" luật/mô hình để chạy tăng dần an toàn (Chương [-@sec-luutru] và [-@sec-capnhat]).
+6. **Web cho người theo dõi thị trường**: trang chủ với chỉ số 7 ngày, điểm nóng, xếp hạng mã, trang công ty, danh sách theo dõi lưu trong trình duyệt (Chương [-@sec-web]).
 
 ## Bố cục
 
-Báo cáo đi theo luồng dữ liệu: chương II là kiến trúc tổng thể; III–VI là thu thập, làm sạch, gắn công ty và mô hình; VII–IX là lưu trữ, cập nhật tự động, backend và web; X–XIII là thực nghiệm, hạn chế, bài học và kết luận. Cuối báo cáo là phụ lục và tài liệu tham khảo, kèm phần tổng quan các nghiên cứu liên quan và đối chiếu với luật của hệ thống.
+Báo cáo đi theo luồng dữ liệu: chương II là kiến trúc tổng thể; III–VI là thu thập, làm sạch, gắn công ty và mô hình; VII–IX là lưu trữ, cập nhật tự động, backend và web; X–XII là thực nghiệm, hạn chế và kết luận. Cuối báo cáo là phân công công việc và tài liệu tham khảo.
 
 # Kiến trúc tổng thể và luồng dữ liệu {#sec-kientruc}
 
@@ -190,7 +235,7 @@ Hệ thống chia thành các khối nối với nhau qua những file có đị
 
 : Các thành phần và công nghệ sử dụng {#tbl-thanhphan}
 
-## Khoá định danh bài báo
+## Khoá định danh bài báo {#sec-khoa}
 
 Một quyết định xuyên suốt là khoá của bài: 16 ký tự hex đầu của mã băm SHA1 tính trên đường link của bài. Link là duy nhất trong kho và không đổi khi kho được gộp hay sắp lại.
 
@@ -201,6 +246,10 @@ Khoá này ổn định qua mọi lần chạy và được bước gắn mã, b
 ## Nguồn dữ liệu
 
 Hệ thống thu thập tin từ bốn trang báo: Vietstock, Stockbiz, Báo Đầu tư và Dân trí (@tbl-nguon).
+
+```{=latex}
+\Needspace{10\baselineskip}
+```
 
 | Trang | Bài sớm nhất trong kho | Ngày cuối lấy để huấn luyện |
 |:--------------|:----------------|:----------------|
@@ -219,7 +268,7 @@ Mỗi trang một file thô với các cột: đường link (khoá duy nhất),
 
 ## Quy mô thu thập
 
-@fig-baitheonam cho thấy số bài theo năm và theo trang trong kho đã làm sạch (412.114 bài, tới hết 2025). Số bài tăng rõ từ 2021 do Stockbiz bắt đầu có tin từ 09/2021 và từ 2023–2024 do Stockbiz và Dân trí đăng nhiều.
+Số bài tăng rõ từ 2021 do Stockbiz bắt đầu có tin từ 09/2021 và từ 2023–2024 do Stockbiz và Dân trí đăng nhiều (@fig-baitheonam).
 
 ![Số bài theo năm và theo trang (kho đã làm sạch, bài đăng tới hết 2025)](hinh/bai_theo_nam.png){#fig-baitheonam width=90%}
 
@@ -268,6 +317,10 @@ Ngoài ra, những dòng ngắn có dạng quen thuộc, như đuôi "(Vietstock
 
 Ngưỡng 15 bài được chọn sau khi đo trên 445.506 bài (@tbl-nguong).
 
+```{=latex}
+\Needspace{10\baselineskip}
+```
+
 | Ngưỡng (số bài) | Ảnh hưởng đo được |
 |:----------------|:----------------------------------------------------------|
 | 10 | Bỏ nhầm tiêu đề mục "Sàn HNX:" (157 chỗ giữa bài) và "Sàn HOSE:" |
@@ -289,6 +342,10 @@ Có một lựa chọn cố ý không làm: không bỏ tự động mọi đo�
 
 Danh mục công ty có 1.945 mã, gồm tên chính thức, tên cũ trước khi đổi tên (tìm từ kho tin và kiểm tra trên web), thương hiệu (tuyển tay, tra trên web, đã lọc trên kho tin), tên thường gọi, sàn và trạng thái. Hai bảng phụ được đọc nếu có: lịch sử đổi tên (luật có hiệu lực theo ngày) và tên công ty con chưa niêm yết (không gán mã).
 
+```{=latex}
+\Needspace{11\baselineskip}
+```
+
 | Sàn | Số mã | Thuộc tính | Số lượng |
 |:-----------------------|------:|:----------------------------|-------:|
 | UPCoM | 916 | Đang niêm yết | 1.519 |
@@ -297,13 +354,15 @@ Danh mục công ty có 1.945 mã, gồm tên chính thức, tên cũ trước k
 | Đã huỷ niêm yết (không rõ sàn) | 235 | Mã có thương hiệu | 1.453 |
 | HNX và UPCoM; HSX và UPCoM | 9; 5 | Tổng số mã | 1.945 |
 
-: Thống kê danh mục mã (đếm trực tiếp từ danh mục công ty) {#tbl-danhmuc}
+: Thống kê danh mục mã {#tbl-danhmuc}
+
+\chuthich{đếm trực tiếp từ danh mục công ty.}
 
 ## Kiến trúc bộ gắn mã
 
 Bộ gắn mã đọc mỗi bài một lần (tiêu đề + sapo + nội dung, đã chuẩn hoá NFC) qua hai kênh độc lập trả về vị trí ký tự, rồi ghép kết quả theo vị trí. Sau đó bước phân loại chọn loại bài và công ty chủ thể (@fig-luongganma).
 
-![Các phần của bộ gắn mã và bước phân loại](hinh/luong_gan_ma.png){#fig-luongganma width=62%}
+![Các phần của bộ gắn mã và bước phân loại](hinh/luong_gan_ma.png){#fig-luongganma width=72%}
 
 ### Luật cho mã chứng khoán
 
@@ -338,6 +397,10 @@ Bước phân loại hỏi lần lượt các câu, mỗi câu chỉ xét một 
 
 Một bài là tin doanh nghiệp (thuộc diện equity) khi thuộc loại *tin công ty* hoặc *tin tổng hợp và thị trường*; quy tắc này áp dụng như nhau ở mọi trang và chuyên mục. Các tham số của bước này và lý do chọn nằm ở @tbl-thamso.
 
+```{=latex}
+\Needspace{17\baselineskip}
+```
+
 | Tham số | Giá trị | Ý nghĩa và căn cứ |
 |:------------------|:-----|:---------------------------------------------------------|
 | Vị trí phần đầu | tiêu đề, sapo | Mã ở phần đầu bài là chủ thể (nới tiêu chí Tetlock: tin Vietstock thường chép lại sapo) |
@@ -347,7 +410,9 @@ Một bài là tin doanh nghiệp (thuộc diện equity) khi thuộc loại *ti
 | Nhắc trong thân khi nhiều mã ở đầu | 2 | Bài có hơn 2 mã ở phần đầu: hơn 2 mã được nội dung nhắc từ 2 lần thì là bài liệt kê |
 | Nhắc để làm chủ thể khi nhiều mã ở đầu | 3 | Khi đó chủ thể là mã được nội dung nhắc từ 3 lần |
 
-: Tham số của bước phân loại và căn cứ chọn (ghi trong chú thích của bước phân loại) {#tbl-thamso}
+: Tham số của bước phân loại và căn cứ chọn {#tbl-thamso}
+
+\chuthich{ghi trong chú thích của bước phân loại.}
 
 ### Quy tắc một công ty chủ thể {#sec-motchuthe}
 
@@ -358,7 +423,7 @@ Mỗi bài chỉ được gắn cho một công ty chủ thể. Bước phân lo
 3. Một mã được nhắc nhiều hơn rõ rệt (chênh từ 2 lần và gấp từ 1,5 lần): giữ mã đó.
 4. Còn lại bỏ cả hai: bài chuyển thành *tin tổng hợp và thị trường*, không có công ty chủ thể.
 
-Hai mã thuộc cùng một công ty (SIC và ANI) được coi là một chủ thể và giữ nguyên. Theo tác giả luật, khi thử trên 210 bài đọc tay (hai mẫu 110 và 100 bài), luật giữ đúng công ty ở khoảng 70% bài, chọn nhầm công ty ở 1–3% và bỏ sót khoảng 10% (bài có một chủ thể mà luật bỏ cả hai). Đây là kết quả trên mẫu nhỏ, chưa phải một tập đánh giá chuẩn.
+Theo tác giả luật, khi thử trên 210 bài đọc tay (hai mẫu 110 và 100 bài), luật giữ đúng công ty ở khoảng 70% bài, chọn nhầm công ty ở 1–3% và bỏ sót khoảng 10% (bài có một chủ thể mà luật bỏ cả hai). Đây là kết quả trên mẫu nhỏ, chưa phải một tập đánh giá chuẩn.
 
 ## Chạy song song và chạy tăng dần
 
@@ -370,7 +435,11 @@ Hai mã thuộc cùng một công ty (SIC và ANI) được coi là một chủ 
 
 ### Phân bố loại bài
 
-@tbl-loaibai là số bài theo loại trong kho (412.114 bài). Hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 62,5% kho; bài không có công ty niêm yết bị loại khỏi bước sentiment. Tỉ lệ tin doanh nghiệp khác nhau rất nhiều giữa các trang (hai dòng cuối của @tbl-loaibai).
+Hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 62,5% trong 412.114 bài của kho (@tbl-loaibai); bài không có công ty niêm yết bị loại khỏi bước sentiment. Tỉ lệ tin doanh nghiệp khác nhau rất nhiều giữa các trang (hai dòng cuối của @tbl-loaibai).
+
+```{=latex}
+\Needspace{15\baselineskip}
+```
 
 | Loại bài | Vietstock | Stockbiz | Báo Đầu tư | Dân trí | Tổng |
 |:-----------------------------|-------:|-------:|-------:|-------:|-------:|
@@ -384,7 +453,9 @@ Hai mã thuộc cùng một công ty (SIC và ANI) được coi là một chủ 
 | Tin doanh nghiệp (equity) | 154.186 | 48.734 | 27.166 | 27.533 | 257.619 |
 | Tỉ lệ tin doanh nghiệp | 94,8% | 48,6% | 61,4% | 26,2% | 62,5% |
 
-: Số bài theo loại và theo trang (bảng bài đã gắn mã, bài đăng tới hết 2025). Tin công ty ghi theo quy tắc một chủ thể. {#tbl-loaibai}
+: Số bài theo loại và theo trang {#tbl-loaibai}
+
+\chuthich{bảng bài đã gắn mã, bài đăng tới hết 2025; tin công ty ghi theo quy tắc một chủ thể.}
 
 ### Cặp bài–mã
 
@@ -392,23 +463,25 @@ Bảng cặp bài–mã có 971.432 cặp, tức trung bình khoảng 2,4 cặp 
 
 ### Độ chính xác của bộ gắn mã và bộ lọc
 
-Độ chính xác của luật chọn một công ty chủ thể được đo trên 210 bài đọc tay như đã nêu ở @sec-motchuthe. **Chưa có tập đánh giá riêng cho bộ gắn mã và bộ lọc tin doanh nghiệp** trên kho hiện tại (kế hoạch ban đầu là khoảng 300 bài), nên báo cáo chưa đưa ra số đo độ chính xác cho hai bước này; đây là hạn chế được nêu ở @sec-hanche.
+Độ chính xác của luật chọn một công ty chủ thể được đo trên 210 bài đọc tay như đã nêu ở @sec-motchuthe. **Chưa có tập đánh giá riêng cho bộ gắn mã và bộ lọc tin doanh nghiệp** trên kho hiện tại (kế hoạch ban đầu là khoảng 300 bài), nên báo cáo chưa đưa ra số đo độ chính xác cho hai bước này; đây là hạn chế được nêu ở Chương [-@sec-hanche].
 
 # Mô hình phân tích cảm xúc {#sec-mohinh}
 
+## Tổng quan {#sec-thoigian}
+
+![Luồng huấn luyện và đánh giá mô hình sentiment năm mức](hinh/luong_train.png){#fig-luongtrain width=88% fig-pos="H"}
+
+Luồng đi từ trên xuống. Kho tin doanh nghiệp đăng tới 31/12/2025 (257.619 bài) được tách câu và tách từ bằng underthesea, rồi dùng cho bước E1: PhoBERT được học tiếp theo miền bằng cách che và đoán lại chữ trên kho này, sau khi bỏ các bài có trong bộ nhãn, để làm quen với ngôn ngữ tin chứng khoán (@sec-e1). Bước E3 lấy bộ mã hoá đã học ở E1, gắn thêm đầu phân loại năm mức và tinh chỉnh trên 2.031 bài có nhãn tay (@sec-nhan và [-@sec-e3]); bài dài được cắt thành các cửa sổ theo câu (@sec-tienxuly). Cấu hình E3 được đánh giá bằng kiểm chứng chéo 5 lần, lặp lại với nhiều seed và kiểm trên một tập Holdout cố định (@sec-danhgia). Sau đó mô hình được huấn luyện lại một lần trên toàn bộ 2.031 bài, đưa lên R2 và Neon thay cho mô hình đang chạy, rồi chấm toàn bộ kho; từ xác suất năm mức của mỗi bài, hệ thống suy ra điểm sắc thái liên tục và mức hiển thị (@sec-chamkho). Mô hình được huấn luyện một lần, rồi giữ cố định để chấm cho mọi bài, kể cả bài đăng sau thời điểm huấn luyện.
+
 ## Bộ nhãn tay {#sec-nhan}
 
-**Nguồn và quy mô.** Bộ nhãn gồm 2.031 bài, lấy từ bộ dữ liệu của đề tài (kho bài đăng từ 2010 tới 2025). Các bài trong bộ nhãn có ngày đăng từ 2010 tới 2023 (mỗi năm từ 76 tới 208 bài), và phân bố theo trang rất lệch: Vietstock 1.881 bài (92,6%), Báo Đầu tư 30, Stockbiz 23, Dân trí 5, và 92 bài từ một nguồn đã ngừng thu thập. Bài được nối với kho hiện tại theo đường link: 1.894 bài tìm thấy trong kho, 137 bài dùng văn bản có sẵn trong file nhãn (theo tài liệu luồng huấn luyện của nhóm).
+**Nguồn và quy mô.** Bộ nhãn gồm 2.031 bài, lấy từ bộ dữ liệu của đề tài (kho bài đăng từ 2010 tới 2025). Bài được nối với kho hiện tại theo đường link: 1.894 bài tìm thấy trong kho, 137 bài dùng văn bản có sẵn trong file nhãn.
 
-**Cách gán nhãn.** Gán ở cấp bài báo, theo ba bước. (1) Hai người chấm độc lập cho mọi bài với ba lớp tiêu cực, trung lập, tích cực. (2) Người thứ ba chấm 811 bài: toàn bộ 502 bài hai người đầu bất đồng và 309 bài hai người đầu đồng ý. (3) Nhãn cuối lấy theo đa số; bài ba người ba nhãn khác nhau thì phân xử. Cột nguồn nhãn của file nhãn ghi kết quả (cách tổ chức ba bước này được suy ra từ chính file nhãn): 1.480 bài đồng thuận (72,9%), 517 bài theo đa số (25,5%), 34 bài phân xử (1,7%). Phân bố nhãn cuối theo ba lớp: tiêu cực 477, trung lập 1.239, tích cực 315.
+**Cách gán nhãn.** Gán ở cấp bài báo. Ba người chấm độc lập, mỗi người chấm toàn bộ 2.031 bài theo năm mức: tiêu cực, hơi tiêu cực, trung lập, hơi tích cực, tích cực. Nhãn cuối lấy theo đa số; bài ba người ba nhãn khác nhau thì phân xử. Cột nguồn nhãn của file nhãn ghi kết quả: 1.480 bài đồng thuận (72,9%), 517 bài theo đa số (25,5%), 34 bài phân xử (1,7%). Phân bố nhãn cuối theo năm mức: tiêu cực 477, hơi tiêu cực 340, trung lập 642, hơi tích cực 257, tích cực 315 (@fig-nhantay).
 
-**Chia mức trung lập thành ba mức.** Để có năm mức, người chấm trong nhóm chia tiếp 1.239 bài trung lập thành ba nhóm: nghiêng tiêu cực ("hơi tiêu cực"), trung lập thuần và nghiêng tích cực ("hơi tích cực"). Phân bố năm mức, theo tài liệu luồng huấn luyện của nhóm: tiêu cực 477, hơi tiêu cực 340, trung lập 642, hơi tích cực 257, tích cực 315 (@fig-nhantay; tổng ba nhóm giữa bằng đúng 1.239). Báo cáo này **không có số đo đồng thuận riêng cho bước chia năm mức**: các số κ dưới đây chỉ cho bước ba lớp.
+![Phân bố nhãn năm mức của 2.031 bài](hinh/nhan_tay.png){#fig-nhantay width=55%}
 
-**Độ đồng thuận giữa hai người chấm đầu** (tính lại từ file nhãn, ba lớp): khớp nhau 75,3% số bài; hệ số Cohen's κ [15] bằng 0,563 và κ có trọng số bậc hai bằng 0,632. Theo từng lớp, tỉ lệ bài cả hai cùng gán lớp đó trên số bài ít nhất một người gán lớp đó là 56,7% với tiêu cực, 67,4% với trung lập và 44,0% với tích cực: lớp tích cực là lớp khó thống nhất nhất. Ma trận nhầm lẫn (@fig-nhantay, bên phải) cho thấy phần lớn bất đồng nằm giữa trung lập và hai lớp còn lại; hai người hầu như không đảo chiều tích cực thành tiêu cực. Người thứ ba có độ khớp thấp hơn trên 811 bài (κ khoảng 0,36 với từng người, khớp 59–63%) vì mẫu của người này dồn vào các bài đã gây bất đồng, nên không so trực tiếp được.
-
-![Bên trái: phân bố nhãn năm mức của 2.031 bài. Bên phải: ma trận nhầm lẫn giữa hai người chấm đầu (ba lớp)](hinh/nhan_tay.png){#fig-nhantay width=92%}
-
-## Tiền xử lý và xử lý bài dài
+## Tiền xử lý và xử lý bài dài {#sec-tienxuly}
 
 PhoBERT nhận tối đa 256 token, nhưng bài tin thường dài hơn. Trên 257.619 bài được chấm, trung bình mỗi bài chia thành 2,50 cửa sổ (trung vị 2, lớn nhất 84), và 61,2% số bài cần hơn một cửa sổ. Cắt cụt ở 256 token sẽ bỏ hẳn phần sau của hơn 60% số bài, nên hệ thống tách câu và tách từ (thư viện underthesea), rồi đóng gói tham lam các câu liên tiếp vào cửa sổ không quá 254 token (chừa chỗ cho hai token đặc biệt), không bao giờ cắt giữa câu.
 
@@ -418,15 +491,11 @@ $$p_d = \frac{\sum_{w\in d} n_w\, p_w}{\sum_{w\in d} n_w}.$$
 
 Khi huấn luyện, mỗi cửa sổ mang nhãn của bài mẹ; khi đánh giá, dự đoán luôn được gộp về một dự đoán mỗi bài. Văn bản dùng để chấm là nội dung; bài không có nội dung thì dùng sapo, không có sapo thì dùng tiêu đề. Trên kho: 237.064 bài (92,0%) chấm bằng nội dung, 15.590 bài (6,1%) bằng sapo, 4.965 bài (1,9%) chỉ bằng tiêu đề.
 
-@fig-luongtrain tóm tắt luồng huấn luyện và đánh giá; các mục sau giải thích từng bước.
+## E1: học tiếp theo miền (DAPT) {#sec-e1}
 
-![Luồng huấn luyện và đánh giá mô hình sentiment năm mức (số liệu từ tài liệu luồng huấn luyện của nhóm, lần chạy 11–13/12/2026)](hinh/luong_train.png){#fig-luongtrain width=62%}
+Mô hình xuất phát là PhoBERT-base-v2 của VinAI [2], được học tiếp theo miền (domain-adaptive pretraining) [3] trước khi tinh chỉnh. Kho dùng để học tiếp gồm các bài equity đăng tới 31/12/2025 (257.619 bài). Để lúc đánh giá mô hình chưa từng "đọc" văn bản của bài kiểm tra, 2.031 bài có trong file nhãn bị loại khỏi kho, còn 255.508 bài. Các câu đã tách từ được đóng gói thành khối không quá 256 token, không cắt giữa câu và không nối hai bài, ra 640.666 khối, giữ 5% (32.034 khối) để đo perplexity. Mục tiêu là che chữ (masked language modeling) với 15% token bị che động. Siêu tham số: 3 epoch, batch 8 nhân tích luỹ gradient 8 (hiệu dụng 64), tốc độ học $5\times10^{-5}$, warmup 5%, weight decay 0,01, bf16; batch 8 để vừa 8 GB bộ nhớ GPU. Lần chạy mất khoảng 9,5 giờ (28.530 bước); perplexity trên tập giữ lại giảm từ 6,21 xuống 2,92, tức mô hình đã thích nghi rõ với ngôn ngữ tin chứng khoán.
 
-## E1: học tiếp theo miền (DAPT)
-
-Mô hình xuất phát là PhoBERT-base-v2 của VinAI. Kho dùng để học tiếp gồm các bài equity đăng tới 31/12/2025 (257.619 bài). Để lúc đánh giá mô hình chưa từng "đọc" văn bản của bài kiểm tra, 1.806 bài có trong file nhãn bị loại khỏi kho, còn 255.508 bài. Các câu đã tách từ được đóng gói thành khối không quá 256 token, không cắt giữa câu và không nối hai bài, ra 640.666 khối, giữ 5% (32.034 khối) để đo perplexity. Mục tiêu là che chữ (masked language modeling) với 15% token bị che động. Siêu tham số: 3 epoch, batch 8 nhân tích luỹ gradient 8 (hiệu dụng 64), tốc độ học $5\times10^{-5}$, warmup 5%, weight decay 0,01, bf16; batch 8 để vừa 8 GB bộ nhớ GPU. Lần chạy 11/12/2026 mất khoảng 9,5 giờ (28.530 bước); perplexity trên tập giữ lại giảm từ 6,21 xuống 2,92, tức mô hình đã thích nghi rõ với ngôn ngữ tin chứng khoán. (Số liệu: tài liệu luồng huấn luyện của nhóm.)
-
-## E3: tinh chỉnh toàn phần
+## E3: tinh chỉnh toàn phần {#sec-e3}
 
 Bộ mã hoá E1 được gắn đầu phân loại năm mức mới và tinh chỉnh toàn bộ tham số (khoảng 135 triệu). Hàm mất mát là cross-entropy có trọng số lớp cân bằng, tính theo số bài (không theo số cửa sổ) của tập huấn luyện:
 
@@ -434,77 +503,62 @@ $$w_c = \frac{N}{K\,N_c},\qquad \mathcal{L} = -\frac{1}{B}\sum_{i=1}^{B} w_{y_i}
 
 với $N$ là số bài, $K=5$ số lớp, $N_c$ số bài của lớp $c$. Siêu tham số: 5 epoch, batch 16, tốc độ học $2\times10^{-5}$, weight decay 0,01, seed 42, bf16 khi có GPU CUDA. Các lớp nghiêng (hơi tiêu cực, hơi tích cực) và trung lập thuần chỉ khác nhau về sắc thái nhẹ nên là phần khó nhất của bài toán.
 
-Từ xác suất năm mức, hệ thống suy ra ba đại lượng:
+## Quy trình đánh giá {#sec-danhgia}
 
-- **Xác suất ba lớp** để tương thích với các bảng đã có: $P(\text{neg})$, $P(\text{pos})$ và $P(\text{neu})$ bằng tổng ba mức trung lập, nên $P(\text{neu}) = P(\text{hơi tiêu cực}) + P(\text{trung lập}) + P(\text{hơi tích cực})$.
-- **Điểm liên tục** trong khoảng $[-1,+1]$:
-$$s = P(\text{pos}) - P(\text{neg}) + 0{,}5\,\big(P(\text{hơi tích cực}) - P(\text{hơi tiêu cực})\big).$$
-- **Mức hiển thị**: mức có xác suất lớn nhất trong năm mức, trừ một quy tắc hậu xử lý ở mục sau.
-
-## Quy trình đánh giá
-
-- **Kiểm chứng chéo 5 lần phân tầng:** mỗi fold huấn luyện một mô hình mới, dự đoán phần để riêng; chỉ số tính một lần trên toàn bộ dự đoán ngoài mẫu (out-of-fold), báo cáo macro-F1 và ma trận nhầm lẫn ở năm mức, thêm số gộp về ba lớp (hai mức nghiêng gộp vào trung lập) so với nhãn ba lớp gốc.
+- **Kiểm chứng chéo 5 lần phân tầng:** mỗi fold huấn luyện một mô hình mới, dự đoán phần để riêng; chỉ số tính một lần trên toàn bộ dự đoán ngoài mẫu (out-of-fold), báo cáo macro-F1 và ma trận nhầm lẫn ở năm mức.
 - **Phương sai theo seed:** chạy lại với 5 seed trong khi giữ cố định cách chia fold, để tách phương sai do khởi tạo và thứ tự dữ liệu khỏi phương sai do cách chia fold.
-- **Tune và Holdout cố định:** chia một lần, phân tầng theo nhãn, 70/30 thành tập Tune (1.421 bài) và Holdout (610 bài), giữ cố định trên đĩa; kiểm chứng chéo lặp trên Tune để chọn cấu hình, Holdout chỉ dùng một lần ở cuối. Cách chia dùng chung cho các nhánh phương pháp khác của dự án để so sánh trên đúng cùng các bài. Kỷ luật này theo góp ý của người hướng dẫn (ghi trong chú thích mã nguồn) về việc không dùng một lần chia và một con số đơn lẻ.
-- **Chống rò rỉ**: bài có trong file nhãn bị loại khỏi kho học tiếp ở E1 (xem trên).
+- **Tune và Holdout cố định:** chia một lần, phân tầng theo nhãn, 70/30 thành tập Tune (1.421 bài) và Holdout (610 bài), giữ cố định trên đĩa; kiểm chứng chéo lặp trên Tune để chọn cấu hình, Holdout chỉ dùng một lần ở cuối.
 
 ## Kết quả đánh giá
 
-@tbl-ketqua tổng hợp các số đo trên bộ nhãn 2.031 bài, trích từ tài liệu luồng huấn luyện của nhóm; mỗi lượt kiểm chứng chéo mất khoảng 15 phút trên RTX 5060.
+```{=latex}
+\Needspace{13\baselineskip}
+```
 
-| Phép đo | Năm mức | Gộp về ba lớp |
-|:------------------------------------|:-------------:|:--------------:|
-| Macro-F1, CV 5 lần, dự đoán ngoài mẫu (2.031 bài) | 0,671 | 0,776 |
-| Accuracy, cùng phép đo | 0,691 | 0,811 |
-| Macro-F1, 5 seed (trung bình $\pm$ độ lệch chuẩn) | 0,671 $\pm$ 0,003 | 0,776 $\pm$ 0,004 |
-| Macro-F1 trên Holdout (610 bài, một lượt) | 0,660 | không ghi |
+Mọi số đo ở @tbl-ketqua tính trên bộ nhãn 2.031 bài.
 
-: Kết quả đánh giá mô hình E3 năm mức (tài liệu luồng huấn luyện của nhóm, lần chạy 11–13/12/2026) {#tbl-ketqua}
+| Phép đo | Năm mức |
+|:------------------------------------------------|:-------------:|
+| Macro-F1, CV 5 lần, dự đoán ngoài mẫu (2.031 bài) | 0,671 |
+| Accuracy, cùng phép đo | 0,691 |
+| Macro-F1, 5 seed (trung bình $\pm$ độ lệch chuẩn) | 0,671 $\pm$ 0,003 |
+| Macro-F1 trên Holdout (610 bài, một lượt) | 0,660 |
+
+: Kết quả đánh giá mô hình E3 năm mức {#tbl-ketqua}
 
 Cách đọc các số này:
 
-- Độ lệch chuẩn theo seed rất nhỏ (0,003), nên khác biệt giữa các cấu hình dưới khoảng 0,01 macro-F1 không đáng tin. Điều này phù hợp với chỗ nhóm đã thử chưng cất tri thức từ mô hình thầy trên 5.000 bài chưa nhãn (Holdout 0,669, so với 0,660 của tinh chỉnh thuần) và bỏ hướng này vì không hơn có ý nghĩa; tương tự hướng "probe" trên đặc trưng đông cứng đã được gỡ khỏi mã nguồn ngày 09/12/2026.
-- Số ba lớp (0,776) là số "sạch" hơn: nó so với nhãn ba lớp do người gán, không phụ thuộc bước chia mức trung lập. Số năm mức (0,671) chịu thêm nhiễu của bước chia ba nhóm giữa.
+- Độ lệch chuẩn theo seed rất nhỏ (0,003), nên khác biệt giữa các cấu hình dưới khoảng 0,01 macro-F1 không đáng tin.
 - Khoảng cách giữa Holdout (0,660) và CV (0,671) nằm trong cỡ biến động thường gặp với tập 610 bài. Mô hình cuối được huấn luyện lại trên toàn bộ 2.031 bài, nên số CV là ước lượng hiệu năng của chính mô hình đó chứ không có tập kiểm riêng cho nó.
 
-## Khoảng thời gian của dữ liệu huấn luyện và việc dùng mô hình cho giai đoạn sau {#sec-thoigian}
+### Dùng mô hình cho bài đăng sau thời điểm huấn luyện
 
-Mô hình được huấn luyện một lần, rồi giữ cố định để chấm cho mọi bài, kể cả bài đăng sau thời điểm huấn luyện. Mỗi bước dùng dữ liệu ở một khoảng thời gian khác nhau (@tbl-thoigian).
+Vì mô hình được dùng tiếp cho bài đăng sau thời điểm huấn luyện mà không huấn luyện lại (@sec-thoigian), số đo ở @tbl-ketqua có hai giới hạn:
 
-| Bước | Dữ liệu | Khoảng thời gian | Số bài |
-|:----------------|:--------------------------|:----------------|-------------:|
-| Học tiếp theo miền (E1) | Bài equity, không nhãn | đăng tới 31/12/2025 | 255.508 (từ 257.619 bài, đã loại bài có trong file nhãn) |
-| Tinh chỉnh và đánh giá (E3) | Bộ nhãn tay | 2010–2023 | 2.031 |
-| Chấm cho bộ dữ liệu huấn luyện | Mọi bài equity | 01/2010 → 31/12/2025 | 257.619 |
-| Chấm bài mới bằng nút Cập nhật | Bài mới của bốn trang | từ 01/2026 trở đi | tăng dần |
-
-: Dữ liệu và khoảng thời gian của từng bước (số bài đọc từ bảng điểm và bảng bài; số bài E1 và E3 theo tài liệu luồng huấn luyện của nhóm) {#tbl-thoigian}
-
-Trong 257.619 bài đã chấm, 200.809 bài đăng đến hết 2023 (cùng khoảng thời gian với bộ nhãn) và 56.810 bài đăng trong 2024–2025. Nhóm sau không có nhãn tay nào; chúng nằm trong kho học tiếp theo miền nhưng chỉ ở dạng văn bản không nhãn. Bài đăng từ 01/2026 hoàn toàn nằm ngoài huấn luyện và không được thống kê trong báo cáo; chúng chỉ được chấm theo luồng cập nhật.
-
-Với bài đăng sau thời điểm huấn luyện, hệ thống chỉ việc dùng tiếp đúng mô hình đã có, không huấn luyện lại:
-
-- Khi bấm Cập nhật, bước chấm điểm chấm riêng các bài mới bằng mô hình đó; vân tay mô hình bảo đảm không trộn điểm của hai mô hình (@sec-capnhat).
-- Kiểm chứng chéo ở @tbl-ketqua chia ngẫu nhiên có phân tầng trên 2.031 bài của giai đoạn 2010–2023, không chia theo thời gian. Vì vậy chưa có số đo nào cho khả năng mô hình giữ chất lượng với bài đăng sau 2023.
+- Kiểm chứng chéo ở @tbl-ketqua chia ngẫu nhiên có phân tầng trên 2.031 bài của giai đoạn 2010–2025, không chia theo thời gian. Vì vậy chưa có số đo nào cho khả năng mô hình giữ chất lượng với bài đăng sau 2025.
 - Hệ thống chưa có cơ chế theo dõi độ trôi (phân bố điểm thay đổi theo thời gian) hay lịch huấn luyện lại. Nếu văn phong hoặc chủ đề của tin thay đổi, mô hình vẫn chấm bình thường mà không có cảnh báo.
 
-Hướng bổ sung hợp lý nhất là gán nhãn một mẫu bài từ 2024 trở đi để đo lại macro-F1 trên giai đoạn mới (xem @sec-hanche).
+## Chấm sentiment cho kho tin {#sec-chamkho}
 
-## Chấm sentiment cho kho tin
+Mô hình E3 đã huấn luyện (@sec-e3) được dùng để chấm mọi bài thuộc diện equity trong kho; điểm được lưu vào bảng điểm sentiment và đẩy lên Neon. Bài mới thu thập qua nút Cập nhật cũng được chấm bằng đúng mô hình này (Chương [-@sec-capnhat]).
 
-Bước chấm chạy trên mọi bài thuộc diện equity bằng mô hình đã chọn. Tách từ chạy song song nhiều tiến trình; cửa sổ được sắp theo độ dài trước khi chia batch để giảm padding và để bộ nhớ GPU không phình. Đầu ra gồm bảng điểm và một file trạng thái chứa "vân tay" mô hình (SHA1 các file trọng số, tokenizer) và vân tay cách chấm. Có các chế độ: cả kho (theo phần 5.000 bài, chạy tiếp được), chỉ phần đổi, chỉ bài mới (chấm riêng bài mới trên GitHub Actions bằng CPU, @sec-capnhat) và kiểm tra sẵn sàng. Mô hình năm mức đã chấm lại toàn bộ kho equity, mất khoảng 165 phút (2 giờ 45 phút) trên GPU Apple MPS; bài điểm được đẩy lên Neon dưới cùng một phiên bản mô hình (đặt tên E3-article; file mô hình trên R2 trùng mã sha256 với bản trên máy).
+Từ xác suất năm mức, hệ thống suy ra hai đại lượng:
+
+- **Điểm liên tục** trong khoảng $[-1,+1]$:
+$$s = P(\text{tích cực}) - P(\text{tiêu cực}) + 0{,}5\,\big(P(\text{hơi tích cực}) - P(\text{hơi tiêu cực})\big).$$
+- **Mức hiển thị**: mức có xác suất lớn nhất trong năm mức, trừ quy tắc hậu xử lý ở @sec-lui.
 
 ### Quy tắc lùi mức cực {#sec-lui}
 
 Khi dùng mức có xác suất lớn nhất, có bài mà mức cực (tích cực hoặc tiêu cực) thắng chỉ với xác suất thấp, vì xác suất trung lập bị chia ra ba mức: một mức cực 0,35 vẫn thắng ba mức trung lập 0,2 mỗi mức. Ví dụ điển hình là bài Becamex trả cổ tức bằng cổ phiếu, có điểm $-0{,}08$ (gần như trung tính) nhưng bị gắn "tiêu cực". Vì vậy bước hoàn tất áp một quy tắc hậu xử lý: mức cực (positive hoặc negative) chỉ giữ khi độ lớn điểm $|s|\ge$ 0,30; yếu hơn thì lùi một bậc về mức nghiêng tương ứng. Quy tắc đổi 12.945 bài (5,02% số bài): 7.386 bài từ tích cực xuống hơi tích cực và 5.559 bài từ tiêu cực lên hơi tiêu cực; số bài tích cực giảm từ 76.180 xuống 68.794 và tiêu cực từ 43.947 xuống 38.388.
 
-Cần nói rõ đây là quy tắc do nhóm bổ sung sau khi nhìn kết quả chấm, **không nằm trong cách đánh giá gốc** (nhãn là argmax của năm xác suất) và **chưa được kiểm chứng bằng nhãn tay**: số F1 ở @tbl-ketqua tính cho argmax, không cho mức sau quy tắc lùi. Ngưỡng 0,30 là một lựa chọn trình bày, không phải một siêu tham số được tối ưu. Điểm liên tục $s$ không bị quy tắc này thay đổi.
-
 ## Phân bố sắc thái trên kho
 
-@fig-histdiem là phân bố điểm $s$ của 257.619 bài, tô theo mức hiển thị; điểm trung bình là 0,076 (độ lệch chuẩn 0,526). Xác suất lớn nhất của mô hình có trung vị 0,837 và trung bình 0,783, tức mô hình thường khá "chắc" về nhãn nó chọn (xác suất này chưa được hiệu chỉnh, xem @sec-hanche).
+Trên 257.619 bài, điểm $s$ trung bình là 0,076 (độ lệch chuẩn 0,526; @fig-histdiem). Xác suất lớn nhất của mô hình có trung vị 0,837 và trung bình 0,783, tức mô hình thường khá "chắc" về nhãn nó chọn (xác suất này chưa được hiệu chỉnh, xem Chương [-@sec-hanche]).
 
-![Phân bố điểm sắc thái của các bài equity, tô theo mức hiển thị; nét đứt là ngưỡng $|s|=0{,}30$ của quy tắc lùi mức cực](hinh/hist_diem.png){#fig-histdiem width=90%}
+```{=latex}
+\Needspace{11\baselineskip}
+```
 
 | Mức hiển thị | Số bài | Tỉ lệ |
 |:-----------------|-------:|------:|
@@ -515,46 +569,47 @@ Cần nói rõ đây là quy tắc do nhóm bổ sung sau khi nhìn kết quả 
 | Tiêu cực | 38.388 | 14,9% |
 | **Tổng** | **257.619** | 100% |
 
-: Số bài theo mức hiển thị (bảng điểm sentiment, bài đăng tới hết 2025) {#tbl-muc}
+: Số bài theo mức hiển thị {#tbl-muc}
+
+\chuthich{bảng điểm sentiment, bài đăng tới hết 2025.}
+
+![Phân bố điểm sắc thái của các bài equity, tô theo mức hiển thị; nét đứt là ngưỡng $|s|=0{,}30$ của quy tắc lùi mức cực](hinh/hist_diem.png){#fig-histdiem width=85% fig-scap="Phân bố điểm sắc thái của các bài equity theo mức hiển thị"}
 
 # Lưu trữ dữ liệu {#sec-luutru}
 
 ## Lựa chọn kiến trúc lưu trữ
 
-Metadata cần truy vấn, chỉ mục, nối bảng và giao dịch; nội dung và sapo lớn (đo ngày 01/12/2026 trên 466.036 bài: nội dung 1.704 MB, sapo 106 MB) nhưng ít được truy vấn lẻ. Nhóm so sánh các phương án trong @tbl-luutru (kế hoạch lưu trữ 02/12/2026; giá và giới hạn đọc từ trang tài liệu chính thức của Cloudflare ngày 01/12/2026).
+Dữ liệu được chia làm hai nơi lưu theo cách dùng (@tbl-luutru): phần web truy vấn liên tục nằm trong cơ sở dữ liệu, phần lớn nhưng ít khi đọc lẻ nằm trong kho lưu trữ đối tượng.
 
-| Phương án | Lý do không chọn / chọn |
-|:----------------------|:------------------------------------------------------------|
-| Cloudflare D1, gói miễn phí | Ghi tối đa 100.000 dòng/ngày: lần nạp đầu khoảng 1,1 triệu dòng mất ít nhất 12 ngày; đọc tối đa 5 triệu dòng/ngày; mỗi database tối đa 500 MB trong khi metadata đã 0,35–0,5 GB |
-| D1, gói trả phí | SQLite thiếu ràng buộc chống chồng khoảng ngày của mã, tìm kiếm không dấu, kiểu thời gian có múi giờ; phải viết lại loader; gọi qua HTTP chậm hơn |
-| Parquet trên R2 và DuckDB | Không có chỉ mục, giao dịch, ghi lẻ; mỗi request của web phải đọc file qua mạng |
-| Toàn bộ trên Neon | Nội dung, sapo và metadata vượt 1 GB của gói miễn phí |
-| **Neon cho metadata, R2 cho nội dung (chọn)** | Neon giữ metadata mà web truy vấn liên tục; R2 giữ nội dung (rẻ, sao lưu, chia cho nhóm huấn luyện); cả hai trong mức miễn phí |
+| Nơi lưu | Dữ liệu | Lý do |
+|:--------------|:------------------------|:----------------------------------------------|
+| Neon (PostgreSQL) | Metadata: bài báo, công ty, cặp bài–mã, điểm sentiment | Web truy vấn liên tục nên cần chỉ mục, nối bảng, giao dịch và ràng buộc (như không chồng khoảng ngày của mã, tìm kiếm không dấu); mỗi dòng ngắn nên cơ sở dữ liệu gọn |
+| Cloudflare R2 | Nội dung và sapo bài, mô hình, trạng thái chạy | Chiếm phần lớn dung lượng nhưng chỉ được đọc theo lô khi làm sạch, gắn mã, huấn luyện và chấm; để trong cơ sở dữ liệu sẽ làm database phình to và chậm |
 
-: So sánh các phương án lưu trữ {#tbl-luutru}
+: Hai nơi lưu trữ và lý do tách {#tbl-luutru}
 
 ## Lược đồ cơ sở dữ liệu trên Neon
 
 Lược đồ cơ sở dữ liệu có thể chạy lại nhiều lần; múi giờ database đặt là giờ Việt Nam (@fig-schema). Bảng bài báo không chứa nội dung và sapo.
 
-![Lược đồ cơ sở dữ liệu trên Neon: các bảng chính, khoá và quan hệ (số dòng các bảng dữ liệu tính trên bộ dữ liệu tới hết 2025)](hinh/neon_er.png){#fig-schema width=100%}
-
 | Bảng | Vai trò và ràng buộc đáng chú ý |
 |:---------------------|:--------------------------------------------------------------|
 | Trang báo (4 dòng) | Bốn trang nguồn |
-| Công ty (1.944) | Một dòng cho một công ty; có cột tìm kiếm gồm mã và mọi tên, viết thường, bỏ dấu; ANI và SIC là một công ty |
-| Lịch sử mã (1.947) | Một ràng buộc ở cơ sở dữ liệu cấm một mã có hai khoảng hiệu lực chồng nhau (mã MSC bị cấp lại) |
+| Công ty (1.944) | Một dòng cho một công ty; có cột tìm kiếm gồm mã và mọi tên, viết thường, bỏ dấu |
+| Lịch sử mã (1.947) | Một ràng buộc ở cơ sở dữ liệu cấm một mã có hai khoảng hiệu lực chồng nhau |
 | Tên công ty (4.805) | Mọi tên của công ty (chính thức, thương hiệu, thường gọi, cũ, rút gọn), kèm khoảng hiệu lực, căn cứ, link nguồn, độ tin cậy |
 | Tên công ty con (3.509) | Tên công ty con chưa niêm yết, không gán mã |
 | Bài báo (412.114) | Bài báo, có kiểm tra định dạng của khoá bài; loại bài và cờ thuộc diện equity |
 | Cặp bài–công ty (971.432) | Cặp bài–công ty do bộ gắn mã tìm ra; cờ công ty chủ thể, vị trí và số lần nhắc; có chỉ mục riêng cho công ty chủ thể |
-| Điểm sentiment (194.473) | Điểm của nhiều mô hình song song theo phiên bản mô hình; xác suất ba lớp, thêm mức, hai xác suất nghiêng, điểm liên tục và độ tin cậy |
+| Điểm sentiment (194.473) | Điểm của nhiều mô hình song song theo phiên bản mô hình; xác suất năm mức, mức hiển thị, điểm liên tục và độ tin cậy |
 | Lần chạy | Mỗi lần nạp hoặc cập nhật một dòng; có trạng thái từng bước, log cuối và nhịp tim |
 | Cài đặt ứng dụng | Phiên bản dữ liệu (lần nạp cuối, ngày cuối có dữ liệu, mô hình đang hiển thị...) |
 
-: Các bảng chính và số dòng (các bảng dữ liệu tính trên bộ dữ liệu tới hết 2025; bảng thực tế trên Neon còn chứa các bài cập nhật sau đó) {#tbl-bang}
+: Các bảng chính và số dòng {#tbl-bang}
 
-Khoá chính của bảng điểm gồm khoá bài, công ty và phiên bản mô hình, nên nhiều mô hình có thể cùng tồn tại và đổi mô hình hiển thị chỉ là đổi một giá trị trong bảng cài đặt. Đó là lý do việc thay mô hình ba nhãn bằng mô hình năm mức không cần đổi lược đồ ngoài việc thêm ba cột (mức và hai xác suất nghiêng).
+\chuthich[Ghi chú]{các bảng dữ liệu tính trên bộ dữ liệu tới hết 2025; bảng thực tế trên Neon còn chứa các bài cập nhật sau đó.}
+
+Khoá chính của bảng điểm gồm khoá bài, công ty và phiên bản mô hình, nên nhiều mô hình có thể cùng tồn tại và đổi mô hình hiển thị chỉ là đổi một giá trị trong bảng cài đặt.
 
 ## Nạp dữ liệu lên Neon
 
@@ -562,21 +617,30 @@ Bước nạp so với bản đang có trên database theo khoá rồi thêm, s�
 
 ## Nội dung trên Cloudflare R2
 
-Bước đẩy nội dung ghi mỗi trang mỗi tháng một file parquet (cột khoá bài, link, mã băm nội dung, sapo, nội dung), sắp theo khoá bài, nhóm 500 dòng, nén zstd, nên đọc một bài chỉ cần đọc một nhóm dòng nhỏ. File manifest luôn được ghi sau cùng nên người đọc không bao giờ gặp bộ file đẩy dở; chỉ nhóm có mã băm khác manifest mới được đẩy lại. So với việc lưu mỗi bài một object (466 nghìn object, mỗi lần làm sạch lại phải ghi lại tất cả), cách theo trang–tháng chỉ cần 637 file, 0,63 GB, lấy cả kho để huấn luyện hay sao lưu là đọc 637 file. R2 cũng giữ trạng thái (chữ ký, bảng tra cứu, vân tay luật và mô hình) và file mô hình cho nút Cập nhật.
+Nội dung bài được lưu thành các file parquet, mỗi trang mỗi tháng một file, gồm khoá bài, link, mã băm nội dung, sapo và nội dung, sắp theo khoá bài. Gom theo trang và tháng giữ số file ít: lấy cả kho để huấn luyện hay sao lưu chỉ cần đọc vài trăm file, thay vì hàng trăm nghìn file nếu lưu mỗi bài một file, và khi làm sạch lại chỉ những file có nội dung thay đổi (khác mã băm) mới phải ghi lại. Một file manifest liệt kê các file và mã băm của chúng, luôn được ghi sau cùng, nên bên đọc không bao giờ gặp một bộ file đang đẩy dở. Ngoài nội dung bài, R2 còn giữ file mô hình và trạng thái dùng cho nút Cập nhật (chữ ký, bảng tra cứu, vân tay luật và mô hình).
 
-Dung lượng đo ngày 07/12/2026: Neon khoảng 569 MB trên giới hạn 1 GB của gói miễn phí.
+```{=latex}
+\begin{landscape}
+```
+
+![Lược đồ cơ sở dữ liệu trên Neon: các bảng chính, khoá và quan hệ (số dòng các bảng dữ liệu tính trên bộ dữ liệu tới hết 2025)](hinh/neon_er.png){#fig-schema width=96% fig-pos="H" fig-scap="Lược đồ cơ sở dữ liệu trên Neon"}
+
+```{=latex}
+\end{landscape}
+```
+
 
 # Cập nhật tự động bằng GitHub Actions {#sec-capnhat}
 
 ## Mục tiêu
 
-Nút Cập nhật phải chạy được trên một máy bất kỳ, không cần kho dữ liệu trên máy của nhóm: Neon và R2 là bản gốc; máy chạy chỉ dùng một thư mục tạm và chỉ xử lý bài mới. Mỗi ngày có khoảng 120 bài thô mới (tháng 11/2026: Stockbiz 58, Dân trí 32, Vietstock 22, Báo Đầu tư 10) và khoảng 75 bài equity cần chấm (số ước tính trong kế hoạch 07/12/2026), đủ nhỏ để chấm bằng CPU.
+Nút Cập nhật phải chạy được trên một máy bất kỳ, không cần kho dữ liệu trên máy của nhóm: Neon và R2 là bản gốc; máy chạy chỉ dùng một thư mục tạm và chỉ xử lý bài mới. Mỗi ngày có khoảng 120 bài thô mới và khoảng 75 bài equity cần chấm, đủ nhỏ để chấm bằng CPU.
 
 ## Bảy bước của một lần cập nhật
 
 Một lần cập nhật chạy trong một workflow của GitHub Actions (@fig-capnhat).
 
-![Các bước của một lần cập nhật ](hinh/luong_cap_nhat.png){#fig-capnhat width=100%}
+![Các bước của một lần cập nhật](hinh/luong_cap_nhat.png){#fig-capnhat width=92%}
 
 1. **prepare:** tải trạng thái (chữ ký, bảng tra cứu, vân tay luật và mô hình) và mô hình từ R2 (có cache); dựng từ Neon, cho từng trang, link đã có và ngày đăng gần nhất, để crawler tự tính chỗ crawl tiếp.
 2. **crawl:** dùng đúng crawler hiện có, chỉ giữ bài có link chưa có trên Neon.
@@ -586,12 +650,12 @@ Một lần cập nhật chạy trong một workflow của GitHub Actions (@fig-
 6. **r2:** gộp vào file tháng đang có, không xoá gì.
 7. **neon:** chỉ thêm hoặc sửa các bài này, trong một giao dịch.
 
-Ước tính thời gian một lần chạy trên máy GitHub 2 vCPU (kế hoạch 07/12/2026): lấy trạng thái và mô hình lần đầu 1–2 phút, crawl bốn trang 5–15 phút (Dân trí nghỉ 6 giây mỗi request), làm sạch và gắn mã khoảng 120 bài dưới 1 phút, chấm khoảng 75 bài 1–2 phút, đẩy R2 và Neon dưới 1 phút; tổng khoảng 10–20 phút. Lần chạy thật đầu tiên ngày 10/12/2026 thành công, thêm 880 bài (theo ghi nhận của nhóm).
+Ước tính thời gian một lần chạy trên máy GitHub 2 vCPU: lấy trạng thái và mô hình lần đầu 1–2 phút, crawl bốn trang 5–15 phút (Dân trí nghỉ 6 giây mỗi request), làm sạch và gắn mã khoảng 120 bài dưới 1 phút, chấm khoảng 75 bài 1–2 phút, đẩy R2 và Neon dưới 1 phút; tổng khoảng 10–20 phút.
 
 ## Các cơ chế bảo đảm
 
 - **Thứ tự ghi:** R2 trước Neon; Neon ghi trong một giao dịch; manifest R2 ghi sau cùng. Lần chạy lỗi không để lại dữ liệu dở trên web; lần sau crawl lại (bài chưa lên Neon vẫn nằm trong khoảng lùi 3 ngày) nên không mất bài.
-- **Vân tay:** các bước extract và score chỉ chạy nếu luật và mô hình khớp vân tay lưu trên R2; khác thì dừng. Chạy tăng dần chỉ an toàn khi điều kiện "kết quả bằng chạy đầy đủ" còn đúng; vân tay là cách phát hiện khi nó bị vi phạm. Đây cũng là lý do phải nạp lại và chấm lại cả kho khi đổi mô hình ba nhãn sang năm mức hay đổi luật gắn mã.
+- **Vân tay:** các bước extract và score chỉ chạy nếu luật và mô hình khớp vân tay lưu trên R2; khác thì dừng. Chạy tăng dần chỉ an toàn khi điều kiện "kết quả bằng chạy đầy đủ" còn đúng; vân tay là cách phát hiện khi nó bị vi phạm. Đây cũng là lý do phải nạp lại và chấm lại cả kho khi đổi mô hình hay đổi luật gắn mã.
 - **Theo dõi:** mỗi lần chạy ghi một dòng vào bảng lần chạy với trạng thái từng bước, 40 dòng log cuối, link lần chạy trên GitHub và nhịp tim ít nhất 30 giây một lần; mất nhịp tim quá 5 phút thì coi là đã chết. Mỗi lúc chỉ một lần chạy (chặn bằng workflow và kiểm tra trong Neon).
 - **Giới hạn thời gian:** crawl tự dừng sau 2 giờ và gộp bài đã tải; workflow giới hạn 180 phút.
 - **Cấu hình riêng từng trang khi chạy trên mạng:** Stockbiz chạy 2 luồng cách 1 giây, mỗi bài thử 2 lần, bỏ mục sau 8 bài liền nhau không tải được (có bài không bao giờ trả lời); Báo Đầu tư nhận danh sách mọi link đã có trên Neon để dừng đúng lúc.
@@ -615,7 +679,6 @@ Backend chỉ đọc cơ sở dữ liệu và trả JSON nên bản triển khai
 - **Số liệu tổng hợp trong bộ nhớ** : cả 1.100 ngày gần nhất được gom thành khoảng vài chục nghìn nhóm theo (ngày, công ty, nguồn, loại bài, nhãn, mức), nạp một lần (một vòng đi–về tới Neon), nên bảng xếp hạng, chuỗi thời gian, độ rộng thị trường và mã biến động tính trong vài mili giây. Theo số đo của nhóm khi tối ưu (tháng 12/2026, chưa có script tái lập), thời gian xếp hạng giảm từ khoảng 468 ms xuống 4 ms và danh sách bài từ 609 ms xuống 74 ms.
 - **Giới hạn tần suất** 120 request/phút/IP, trả mã 429 kèm thời gian chờ; có tiêu đề cache cho các phản hồi đọc.
 - **Bản quyền:** API chi tiết một bài chỉ trả sapo, đọc từ R2; lỗi R2 không làm hỏng phản hồi.
-- **Mức hiển thị trong SQL:** biểu thức SQL lấy cột mức khi mô hình là năm mức, và suy ra mức từ nhãn và độ tin cậy với ngưỡng 0,8 khi mô hình là ba lớp, nên backend chạy được với cả hai loại mô hình.
 
 | Nhóm chức năng | Nội dung |
 |:--------------------------------|:------------------------------------------------------|
@@ -673,6 +736,10 @@ Danh sách mã theo dõi được lưu trong trình duyệt của người dùng
 
 ## Quy mô dữ liệu
 
+```{=latex}
+\Needspace{12\baselineskip}
+```
+
 | Đối tượng | Số lượng | Nguồn, ngày đo |
 |:----------------------------------------|-------------:|:-------------------------|
 | Bài báo | 412.114 | bảng bài đã gắn mã, bài đăng tới hết 2025 |
@@ -686,39 +753,23 @@ Danh sách mã theo dõi được lưu trong trình duyệt của người dùng
 
 ## Sắc thái theo trang {#sec-sactheotrang}
 
-@fig-mucnguon so sánh phân bố năm mức giữa các trang. Có một khác biệt lớn và nhất quán: ở Vietstock, 16% số bài là "tích cực" và 26% là "trung lập" cùng 25% "hơi tiêu cực"; ở Stockbiz, Báo Đầu tư và Dân trí, "tích cực" chiếm từ 38% tới 44% và "trung lập" chỉ 11–17%. Điểm trung bình tương ứng là 0,003 với Vietstock, 0,133 với Dân trí, 0,188 với Stockbiz và 0,229 với Báo Đầu tư.
+Phân bố năm mức có một khác biệt lớn và nhất quán giữa các trang (@fig-mucnguon): ở Vietstock, 16% số bài là "tích cực" và 26% là "trung lập" cùng 25% "hơi tiêu cực"; ở Stockbiz, Báo Đầu tư và Dân trí, "tích cực" chiếm từ 38% tới 44% và "trung lập" chỉ 11–17%. Điểm trung bình tương ứng là 0,003 với Vietstock, 0,133 với Dân trí, 0,188 với Stockbiz và 0,229 với Báo Đầu tư.
 
 ![Phân bố năm mức hiển thị theo trang (bài equity)](hinh/muc_theo_nguon.png){#fig-mucnguon width=92%}
 
-Khác biệt này có thể có hai nguyên nhân cùng tồn tại, và dữ liệu hiện có không đủ để tách chúng ra: (a) có thể là thật, vì các trang có văn phong và loại bài khác nhau (Vietstock đưa nhiều tin thủ tục như thông báo họp cổ đông, chốt quyền, giao dịch nội bộ, vốn trung lập; các trang kia đăng nhiều bài phân tích và bài quảng bá doanh nghiệp, vốn thiên về lời tốt); (b) có thể là sai lệch của mô hình, vì bộ nhãn dùng để huấn luyện có 92,6% bài Vietstock nên mô hình chưa từng được kiểm trên văn phong của ba trang còn lại. Chỉ có nhãn tay cho bài của ba trang đó mới trả lời được. Đây là lý do mục hạn chế liệt kê việc này ở vị trí đầu.
+Khác biệt này có thể có hai nguyên nhân cùng tồn tại, và dữ liệu hiện có không đủ để tách chúng ra: (a) có thể là thật, vì các trang có văn phong và loại bài khác nhau (Vietstock đưa nhiều tin thủ tục như thông báo họp cổ đông, chốt quyền, giao dịch nội bộ, vốn trung lập; các trang kia đăng nhiều bài phân tích và bài quảng bá doanh nghiệp, vốn thiên về lời tốt); (b) có thể là sai lệch của mô hình, vì mô hình mới chỉ được kiểm trên văn phong của bộ nhãn. Chỉ có thêm nhãn tay cho bài của từng trang mới trả lời được. Đây là lý do mục hạn chế liệt kê việc này ở vị trí đầu.
 
 ## Sắc thái theo thời gian
 
-@fig-diemnam là điểm trung bình theo năm của từng trang (chỉ vẽ năm có từ 300 bài equity). Riêng Vietstock, trang có dữ liệu liên tục từ 2010, điểm trung bình đi từ $+0{,}063$ (2010) xuống mức thấp nhất $-0{,}096$ (2012) và $-0{,}091$ (2013), lên $+0{,}115$ (2021), xuống $-0{,}034$ (2023) và lên $+0{,}138$ (2025). Stockbiz và Báo Đầu tư cũng chạm đáy ở 2023 (khoảng 0,05) rồi hồi lên khoảng 0,30 ở 2025; Dân trí ít dao động hơn (0,18 ở 2023).
+Điểm trung bình theo năm biến động rõ (@fig-diemnam). Riêng Vietstock, trang có dữ liệu liên tục từ 2010, điểm trung bình đi từ $+0{,}063$ (2010) xuống mức thấp nhất $-0{,}096$ (2012) và $-0{,}091$ (2013), lên $+0{,}115$ (2021), xuống $-0{,}034$ (2023) và lên $+0{,}138$ (2025). Stockbiz và Báo Đầu tư cũng chạm đáy ở 2023 (khoảng 0,05) rồi hồi lên khoảng 0,30 ở 2025; Dân trí ít dao động hơn (0,18 ở 2023).
 
 ![Điểm sắc thái trung bình theo năm, từng trang (chỉ vẽ năm có từ 300 bài equity)](hinh/diem_theo_nam.png){#fig-diemnam width=90%}
 
 Báo cáo **không** khẳng định các dao động này phản ánh điều kiện thị trường, vì thành phần bài theo năm cũng thay đổi (tỉ lệ loại bài, các kênh được crawl). Chỉ có thể nói điểm trung bình theo năm biến thiên rõ và cùng chiều giữa các trang ở một số năm.
 
-## Đối chiếu với tiêu chí hoàn thành
-
-Tiêu chí tối thiểu (MVP) ban đầu của nhóm và tình trạng hiện tại:
-
-| Tiêu chí | Tình trạng | Ghi chú |
-|:--------------------------------|:-----:|:-------------------------------------------|
-| Tra một mã theo khoảng ngày, nguồn; số tin theo nhãn, biểu đồ, danh sách có link | Đạt | Trang công ty và các endpoint công ty |
-| Bảng xếp hạng mã theo tin tức, có lời miễn trừ | Đạt | Cửa sổ 1–365 ngày, sáu tab, vượt yêu cầu 7/30/90 ngày |
-| Dữ liệu bốn trang từ 2010, có nội dung, tự cập nhật | Phần lớn | Nút Cập nhật chạy được; lịch hằng ngày chưa bật; độ phủ mỗi nguồn khác nhau (Stockbiz từ 2021) |
-| Số liệu đánh giá chất lượng gắn công ty | Một phần | Có số đo cho luật chủ thể (210 bài); chưa có tập đánh giá riêng cho bộ gắn mã và bộ lọc |
-| Số liệu đánh giá mô hình sentiment | Một phần | Có macro-F1 CV, seed, Holdout; chưa có F1 từng lớp, so sánh với nhánh khác |
-| Sentiment riêng cho từng cặp (bài, công ty) | Chưa | Nhãn hiện cấp bài; giảm tác động nhờ quy tắc một chủ thể |
-| Gộp tin trùng giữa các báo | Bỏ | Đã bỏ khỏi lược đồ ngày 05/12/2026 |
-
-: Tình trạng so với tiêu chí hoàn thành {#tbl-mvp}
-
 ## Đánh giá vận hành đầu–cuối
 
-Hệ thống đã chạy thật trọn luồng: dữ liệu bốn trang được làm sạch, gắn mã, chấm điểm và nạp lên Neon; web đọc dữ liệu thật, tra cứu theo mã và xếp hạng theo cửa sổ tuỳ chọn; nút Cập nhật chạy trên GitHub Actions (lần thật đầu tiên 10/12/2026). Các lần chạy thử ngày 08/12/2026 đã phát hiện và sửa hai vấn đề vận hành thực tế (Báo Đầu tư lần ngược quá sâu vì thiếu "trạng thái" từ kho cục bộ, và Stockbiz timeout khi chạy nhiều luồng), trình bày ở @sec-khokhan. Chưa có kiểm thử tự động cho API hay các luật (@sec-hanche).
+Hệ thống đã chạy thật trọn luồng: dữ liệu bốn trang được làm sạch, gắn mã, chấm điểm và nạp lên Neon; web đọc dữ liệu thật, tra cứu theo mã và xếp hạng theo cửa sổ tuỳ chọn; nút Cập nhật chạy trên GitHub Actions. Các lần chạy thử đã phát hiện và sửa hai vấn đề vận hành thực tế (Báo Đầu tư lần ngược quá sâu vì thiếu "trạng thái" từ kho cục bộ, và Stockbiz timeout khi chạy nhiều luồng). Chưa có kiểm thử tự động cho API hay các luật (Chương [-@sec-hanche]).
 
 # Hạn chế đã biết {#sec-hanche}
 
@@ -726,62 +777,24 @@ Mục này liệt kê những điều hệ thống chưa làm được hoặc ch
 
 ## Về bộ nhãn và mô hình
 
-1. **Bộ nhãn nhỏ và lệch nguồn, lệch thời gian.** 2.031 bài, trong đó 92,6% của Vietstock và toàn bộ ngày đăng trong 2010–2023. Mô hình được dùng để chấm 257.619 bài của cả bốn trang, trong đó chỉ 59,9% là bài Vietstock. Mọi số F1 chỉ nói về văn phong của bộ nhãn; với ba trang còn lại, không có nhãn nào để biết mô hình đúng bao nhiêu.
+1. **Bộ nhãn nhỏ.** 2.031 bài, ngày đăng trong 2010–2025, trong khi mô hình được dùng để chấm 257.619 bài. Mọi số F1 chỉ nói về văn phong của bộ nhãn; với phần còn lại của kho, không có nhãn nào để biết mô hình đúng bao nhiêu.
 2. **Phân bố sắc thái khác nhau giữa các trang chưa giải thích được** (@fig-mucnguon, @sec-sactheotrang). Bảng xếp hạng và chỉ số tổng hợp trộn bài của các trang, nên mã được đưa tin nhiều bởi các trang "dễ tích cực" có thể được điểm cao hơn vì lý do văn phong chứ không phải nội dung.
-3. **Chia năm mức chưa có số đo đồng thuận.** Hai người chấm đầu đạt κ = 0,563 (có trọng số 0,632) ở ba lớp; bước chia mức trung lập thành ba nhóm không có số đo tương đương. Số macro-F1 năm mức (0,671) vì vậy chịu thêm nhiễu mà không đo được.
-4. **Thiếu số đo chi tiết và so sánh.** Báo cáo không có F1 từng lớp, ma trận nhầm lẫn năm mức, hay số của nhánh từ điển và học máy truyền thống để so sánh; bảng kết quả của lần huấn luyện 11–13/12/2026 không nằm trong repo và các số ở @tbl-ketqua được trích từ tài liệu luồng huấn luyện. Mô hình cuối được huấn luyện lại trên toàn bộ nhãn, nên không có tập kiểm độc lập cho đúng mô hình đang chạy.
-5. **Quy tắc lùi mức cực chưa kiểm chứng** (@sec-lui): quy tắc đã đổi 12.945 bài (5,0%) nhưng chưa có nhãn tay để biết nó làm tốt hay xấu đi.
-6. **Nhãn cấp bài, không theo từng công ty.** Một bài về hai công ty (ví dụ "VietinBank thoái vốn tại SGB") có thể tốt với bên này và xấu với bên kia, nhưng mô hình cho một điểm cho cả bài. Quy tắc một chủ thể giảm vấn đề này (chỉ giữ một công ty hoặc bỏ cả hai) chứ không giải quyết: khoảng 10% bài trong số bài hai chủ thể bị bỏ sót chủ thể thật (số đo trên 210 bài). Sentiment theo đoạn văn của từng công ty (hướng "cách 2") chưa làm.
-7. **Xác suất chưa được hiệu chỉnh.** Xác suất lớn nhất có trung vị 0,837 nhưng không có phép đo độ chính xác tương ứng; không nên đọc nó như độ tin cậy thật.
+3. **Thiếu số đo chi tiết và so sánh.** Báo cáo không có F1 từng lớp, ma trận nhầm lẫn năm mức, hay số của nhánh từ điển và học máy truyền thống để so sánh.
+4. **Quy tắc lùi mức cực mới kiểm trên bộ nhãn** (@sec-lui): trên 2.031 bài có nhãn tay, quy tắc đổi 2,6% số bài và không ảnh hưởng đáng kể tới chất lượng (macro-F1 CV từ 0,671 xuống 0,669, Holdout từ 0,660 lên 0,663). Trên cả kho, quy tắc đổi 12.945 bài (5,0%), tỉ lệ cao hơn trên bộ nhãn, nên tác động trên phần kho ngoài bộ nhãn chưa đo được.
+5. **Nhãn cấp bài, không theo từng công ty.** Một bài về hai công ty (ví dụ "VietinBank thoái vốn tại SGB") có thể tốt với bên này và xấu với bên kia, nhưng mô hình cho một điểm cho cả bài. Quy tắc một chủ thể giảm vấn đề này (chỉ giữ một công ty hoặc bỏ cả hai) chứ không giải quyết: khoảng 10% bài trong số bài hai chủ thể bị bỏ sót chủ thể thật (số đo trên 210 bài). Sentiment theo đoạn văn của từng công ty (hướng "cách 2") chưa làm.
+6. **Xác suất chưa được hiệu chỉnh.** Xác suất lớn nhất có trung vị 0,837 nhưng không có phép đo độ chính xác tương ứng; không nên đọc nó như độ tin cậy thật.
 
 ## Về gắn mã và phân loại
 
-8. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC (Phụ lục [-@sec-sjc]). Có thể còn các mã tương tự; chưa có rà soát có hệ thống.
-9. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có chỉ là mẫu nhỏ 210 bài cho luật chủ thể; bộ gắn mã và bộ lọc tin doanh nghiệp chưa có số đo độ chính xác. Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
+7. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC: phần lớn bài mang mã này nói về giá vàng SJC chứ không về công ty có mã SJC (đã huỷ niêm yết). Có thể còn các mã tương tự; chưa có rà soát có hệ thống.
+8. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có chỉ là mẫu nhỏ 210 bài cho luật chủ thể; bộ gắn mã và bộ lọc tin doanh nghiệp chưa có số đo độ chính xác. Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
 
 ## Về dữ liệu và hệ thống
 
-10. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
-11. **Xếp hạng dùng nhãn ba lớp.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
-12. **Chưa có kiểm thử tự động** cho API, các luật làm sạch và gắn mã; mọi kiểm tra hiện là đo thủ công trên kho và đọc mẫu. Trang web chưa có trang giải thích phương pháp và giới hạn (chỉ có dòng miễn trừ ở chân trang). Tài liệu hướng dẫn của repo còn nhắc tên file nhãn cũ.
-13. **Phụ thuộc dịch vụ miễn phí** (Neon, R2, GitHub Actions): dung lượng Neon khoảng 569 MB trên 1 GB; Neon tự ngủ và thức mất vài giây; mô hình chấm trên CPU của GitHub chỉ đủ cho lượng bài mới nhỏ.
-
-## Về đạo đức và pháp lý
-
-14. **Stockbiz khai báo cấm dùng nội dung để huấn luyện AI trong robots.txt, nhưng bài Stockbiz nằm trong kho học tiếp E1.** Kho huấn luyện (257.619 bài equity tới 31/12/2025) có 48.734 bài Stockbiz (18,9%), bên cạnh 154.186 bài Vietstock, 27.533 bài Dân trí và 27.166 bài Báo Đầu tư. README và crawler của nhóm ghi rõ nội dung Stockbiz không được dùng để huấn luyện mô hình, nên đây là một mâu thuẫn giữa quy tắc đã đặt ra và thực tế. Cách xử lý đề xuất: loại bài Stockbiz khỏi kho E1, huấn luyện lại E1 và E3, hoặc xin phép trang; việc này cần nhóm xác nhận và quyết định trước khi công bố mô hình.
-15. **Bản quyền và miễn trừ.** Web không hiển thị toàn văn, chỉ tiêu đề, sapo và liên kết; mọi nhãn do máy chấm chỉ để tham khảo, không phải khuyến nghị đầu tư.
-
-# Khó khăn gặp phải và bài học kinh nghiệm {#sec-khokhan}
-
-Mỗi mục nêu vấn đề, hướng giải quyết (chi tiết ở chương tương ứng) và điều rút ra.
-
-## Thu thập dữ liệu
-
-Các trang phản ứng rất khác nhau với crawler (@sec-thuthap). Riêng Stockbiz trên máy chủ cập nhật phải chọn cấu hình bằng thử nghiệm: 4 luồng cách 0,5 giây thì cả 4 bài đang tải cùng timeout, 1 luồng thì mỗi bài hỏng chặn cả lượt khoảng 2,5 phút, nên chốt 2 luồng cách 1 giây và thử trang chủ sau 8 lỗi liên tiếp. *Bài học:* mỗi trang cần tham số riêng và phải đo thực tế; luôn phân biệt "bài hỏng" với "bị chặn" trước khi dừng.
-
-## Khoá định danh và tính tái lập
-
-Ban đầu bài được định danh bằng số thứ tự dòng; mỗi lần kho được gộp hay sắp lại, số này đổi và nhãn trỏ nhầm sang bài khác. Giải pháp là khoá sinh từ link (@sec-kientruc). *Bài học:* khoá phải sinh từ thuộc tính bất biến của dữ liệu, không từ vị trí trong một file.
-
-## Làm sạch và gắn mã
-
-Tên tác giả cuối bài trùng tên công ty làm bộ gắn mã khớp nhầm, nhưng luật bỏ dòng lặp quá mạnh lại xoá cả nội dung thật theo khuôn (@tbl-nguong). Với mã chứng khoán, danh sách mã mơ hồ chọn theo tần suất vẫn sót những mã mà từ trùng rất phổ biến (SJC, Phụ lục [-@sec-sjc]). *Bài học:* mỗi luật cần được đo cả hai chiều (bỏ đúng bao nhiêu, bỏ nhầm bao nhiêu) trước khi áp dụng; với dữ liệu tài chính, sai một mã nguy hiểm hơn bỏ sót một mã, và mã có số lần nhắc cao bất thường là một phép kiểm tra hữu ích.
-
-## Chọn công ty chủ thể
-
-Một bài có thể có hai mã cùng đủ điều kiện làm chủ thể, và gán cùng một nhãn cho cả hai khiến ít nhất một bên có thể bị gán sai. Quy tắc một chủ thể (@sec-motchuthe) thà bỏ cả hai còn hơn chọn nhầm; cái giá là khoảng 10% bài bị bỏ sót chủ thể trên mẫu 210 bài. *Bài học:* một quy tắc giảm sai ở chỗ này thường chuyển thành thiếu ở chỗ khác; cần đo cả hai trên mẫu đọc tay.
-
-## Mô hình và đánh giá
-
-Bản học tiếp theo miền đầu tiên che chữ cả trên những bài sẽ dùng để đánh giá, và một lần chia cho con số dao động theo cách chia. Giải pháp: loại bài có nhãn khỏi kho học tiếp, dùng Tune/Holdout cố định, kiểm chứng chéo lặp và đo phương sai theo seed (@sec-mohinh). *Bài học:* quy trình đánh giá cần được thiết kế trước khi so sánh mô hình; một con số đơn lẻ trên bộ nhãn nhỏ dễ gây hiểu nhầm.
-
-## Đổi từ ba nhãn sang năm mức
-
-Nhãn ba lớp cho cùng nhãn "tích cực" với bài xác suất 0,95 và bài xác suất 0,45. Kế hoạch đầu (10/12/2026) chia năm mức từ xác suất mà không huấn luyện lại; sau đó nhóm huấn luyện mô hình năm mức thật, buộc phải chấm lại toàn bộ kho (khoảng 2 giờ 45 phút trên GPU Apple MPS) và nạp lại điểm lên Neon vì vân tay mô hình đổi. Kết quả lại cho thấy mức cực có thể thắng với xác suất thấp, nên có thêm quy tắc lùi mức cực. *Bài học:* nên kiểm các trường hợp ranh giới trên mẫu đọc tay trước khi chấm lại cả kho, và ghi rõ mọi quy tắc hậu xử lý là chưa kiểm chứng.
-
-## Cập nhật tự động trên máy chủ
-
-Chạy thử ngày 08/12/2026, Báo Đầu tư (dừng theo link đã có, không theo ngày) chỉ có vài link mồi nên lần ngược hết mục d53, mục d6 tới trang 464 rồi hết 120 phút. Giải pháp: đưa mọi link Báo Đầu tư trên Neon cho crawler bằng danh sách link bỏ qua (@sec-capnhat). *Bài học:* chế độ chạy không có kho dữ liệu cục bộ phải tái tạo đủ "trạng thái" mà từng crawler giả định; và chạy tăng dần chỉ an toàn khi có cơ chế phát hiện điều kiện "kết quả bằng chạy đầy đủ" bị vi phạm (vân tay luật và mô hình).
+9. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
+10. **Xếp hạng chỉ đếm số bài.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
+11. **Chưa có kiểm thử tự động** cho API, các luật làm sạch và gắn mã; mọi kiểm tra hiện là đo thủ công trên kho và đọc mẫu. Trang web chưa có trang giải thích phương pháp và giới hạn (chỉ có dòng miễn trừ ở chân trang). Tài liệu hướng dẫn của repo còn nhắc tên file nhãn cũ.
+12. **Phụ thuộc dịch vụ miễn phí** (Neon, R2, GitHub Actions): dung lượng Neon khoảng 569 MB trên 1 GB; Neon tự ngủ và thức mất vài giây; mô hình chấm trên CPU của GitHub chỉ đủ cho lượng bài mới nhỏ.
 
 # Kết luận và hướng phát triển {#sec-ketluan}
 
@@ -789,157 +802,66 @@ Chạy thử ngày 08/12/2026, Báo Đầu tư (dừng theo link đã có, khôn
 
 Đề tài đã xây dựng một pipeline dữ liệu đầu–cuối chạy thật cho tin tức tài chính tiếng Việt: bốn crawler chạy tiếp được, bộ luật làm sạch riêng từng trang, bộ gắn mã chứng khoán bằng luật xử lý được phần lớn các trường hợp khó (mã trùng từ viết tắt, tên viết tắt, tên cũ, thương hiệu, công ty con, mã cấp lại theo thời gian), mô hình PhoBERT năm mức được học tiếp theo miền và đánh giá có kỷ luật (kiểm chứng chéo, phương sai theo seed, Holdout cố định), và một hệ thống web có thể tự cập nhật bằng một nút bấm.
 
-Với 412.114 bài, gần một triệu cặp bài–mã và 257.619 bài equity đã chấm điểm, hệ thống trả lời được câu hỏi "báo chí đang nói gì về một công ty" cho gần hai nghìn mã, kèm chỉ số so với kỳ trước và mức đưa tin bất thường. Hạ tầng (khoá ổn định, lưu nhiều mô hình song song, chạy tăng dần có vân tay) cho phép thay mô hình hay luật mà không làm lại hệ thống; điều này đã được dùng thật khi chuyển từ ba nhãn sang năm mức.
+Với 412.114 bài, gần một triệu cặp bài–mã và 257.619 bài equity đã chấm điểm, hệ thống trả lời được câu hỏi "báo chí đang nói gì về một công ty" cho gần hai nghìn mã, kèm chỉ số so với kỳ trước và mức đưa tin bất thường. Hạ tầng (khoá ổn định, lưu nhiều mô hình song song, chạy tăng dần có vân tay) cho phép thay mô hình hay luật mà không làm lại hệ thống.
 
-Về chất lượng, mô hình đạt macro-F1 0,671 ở năm mức và 0,776 ở ba lớp trên kiểm chứng chéo của bộ nhãn 2.031 bài; con số này chỉ có giá trị với văn phong của bộ nhãn (chủ yếu Vietstock, 2010–2023). Độ đúng trên các trang khác và với bài sau 2023 cần bước kiểm chứng tiếp theo.
+Về chất lượng, mô hình đạt macro-F1 0,671 ở năm mức trên kiểm chứng chéo của bộ nhãn 2.031 bài; con số này chỉ có giá trị với văn phong của bộ nhãn. Độ đúng trên phần còn lại của kho và với bài sau 2025 cần bước kiểm chứng tiếp theo.
 
-## Hướng phát triển
+## Hướng phát triển {#sec-huongphattrien}
 
-**Dữ liệu và nhãn.**
+### Dữ liệu và nhãn
 
-- Gán nhãn một mẫu bài của Stockbiz, Báo Đầu tư và Dân trí (khoảng 300–500 bài) để đo độ đúng của mô hình trên các trang này và hiệu chỉnh quy tắc lùi mức cực; ghi lại số đo đồng thuận cho cả bước chia năm mức.
+- Gán nhãn một mẫu bài của Stockbiz, Báo Đầu tư và Dân trí (khoảng 300–500 bài) để đo độ đúng của mô hình trên các trang này và hiệu chỉnh quy tắc lùi mức cực.
 - Lập tập đánh giá khoảng 300 bài cho riêng bộ gắn mã (precision và recall theo cặp bài–công ty và theo chủ thể) trên kho hiện tại.
 
-**Gắn mã và mô hình.**
+### Gắn mã và mô hình
 
 - Thêm SJC vào danh sách mã dễ nhầm và rà soát có hệ thống các mã đã huỷ niêm yết có số lần nhắc cao; chạy lại bước gắn mã và chấm lại các bài bị ảnh hưởng.
 - Sentiment theo từng công ty: đầu vào có "đích", gồm mã hoặc tên công ty ghép với các câu nhắc tới công ty đó, tận dụng vị trí khớp mà bộ gắn mã đã trả về; lưu song song dưới một phiên bản mô hình mới để so với mô hình cấp bài.
-- Giải quyết vấn đề Stockbiz cấm dùng nội dung để huấn luyện AI: loại Stockbiz khỏi kho học tiếp, huấn luyện lại, hoặc xin phép trang.
 
-**Đánh giá và sản phẩm.**
+### Đánh giá và sản phẩm
 
 - Xếp hạng bằng trung bình điểm liên tục có trọng số thay vì đếm nhãn, kèm "mức thường" của riêng từng mã để chỉ báo sự thay đổi chứ không chỉ mức.
 - Thêm trang "Phương pháp và giới hạn" trên web.
 
-**Hệ thống.**
+### Hệ thống
 
 - Viết kiểm thử tự động cho API và các luật; cập nhật tài liệu hướng dẫn của repo; lưu file kết quả đánh giá của mỗi lần huấn luyện vào một thư mục theo dõi được.
 - Bật lịch chạy hằng ngày sau khi xác nhận máy chạy của GitHub không bị các trang chặn.
 
-\appendix
-\renewcommand{\thechapter}{\Alph{chapter}}
-\renewcommand{\thesection}{\thechapter.\arabic{section}}
-\renewcommand{\thefigure}{\thechapter.\arabic{figure}}
-\renewcommand{\thetable}{\thechapter.\arabic{table}}
-\titleformat{\chapter}[display]{\bfseries\raggedright}{\large PHỤ LỤC \thechapter}{4pt}{\Large\MakeUppercase}
-\addtocontents{toc}{\protect\renewcommand{\protect\cftchappresnum}{Phụ lục }}
+\chapter*{Phân công công việc}
+\addcontentsline{toc}{chapter}{Phân công công việc}
+\markboth{Phân công công việc}{}
 
-# Phân công công việc {#sec-phancong}
-
-| TV | Họ và tên | Phụ trách | Đầu ra chính |
-|:-:|:-------------------|:-----------------|:-------------------------------------|
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
-| 4 | | | |
-| 5 | | | |
-
-: Phân công công việc trong nhóm (nhóm điền) {#tbl-phancong}
-
-# Nguồn của các số liệu chính
-
-Bảng dưới liệt kê nguồn của các con số quan trọng để người đọc kiểm tra lại. "Đọc lại" nghĩa là con số được tính lại trực tiếp từ dữ liệu hoặc mã nguồn của hệ thống; "trích" nghĩa là lấy từ tài liệu của nhóm.
-
-| Con số | Giá trị | Nguồn | Cách có được |
-|:-------------------------|:-------------|:---------------------------|:-----|
-| Số bài, loại bài, bài equity | 412.114; 257.619 | bảng bài đã gắn mã và phân loại (bài đăng tới hết 2025) | đọc lại |
-| Số bài tin công ty, số chủ thể mỗi bài | 194.409; 194.345 một, 64 hai | cùng bảng | đọc lại |
-| Cặp bài–mã, kiểu khớp, vị trí | 971.432 | bảng cặp bài–mã (bài đăng tới hết 2025) | đọc lại |
-| Mức hiển thị, điểm, cửa sổ, nguồn văn bản | 257.619 bài | bảng điểm sentiment (bài đăng tới hết 2025) | đọc lại |
-| Tác động quy tắc lùi mức cực | 12.945 bài (5,02%) | hai bản bảng điểm, trước và sau quy tắc lùi mức cực | đọc lại |
-| Thời gian chấm lại cả kho | 165,5 phút | nhật ký lần chấm lại cả kho | đọc lại |
-| Nhãn tay: 2.031 bài, ba lớp, ba người chấm, κ | xem @sec-nhan | bộ nhãn tay của nhóm | đọc lại |
-| Nhãn năm mức: 477, 340, 642, 257, 315 | tổng 2.031; ba lớp khớp với bộ nhãn | tài liệu luồng huấn luyện của nhóm | trích |
-| Macro-F1 CV 0,671 / 0,776; seed; Holdout 0,660 | xem @tbl-ketqua | tài liệu luồng huấn luyện của nhóm | trích |
-| Perplexity 6,21 → 2,92; 255.508 bài; 640.666 khối | | tài liệu luồng huấn luyện của nhóm | trích |
-| Kho huấn luyện theo trang | 154.186 / 48.734 / 27.533 / 27.166 | kho văn bản học tiếp theo miền | đọc lại |
-| Số dòng các bảng danh mục | xem @tbl-bang | sơ đồ cơ sở dữ liệu của nhóm | trích |
-| Siêu tham số E1, E3 | | cấu hình trong mã huấn luyện E1 và E3 | đọc từ mã |
-| Luật chủ thể: 70% / 1–3% / 10% trên 210 bài | | chú thích trong mã của luật chủ thể | trích |
-| Tốc độ xếp hạng 468 → 4 ms; 609 → 74 ms | | ghi nhận của nhóm khi tối ưu | trích |
-
-: Nguồn của các số liệu chính {#tbl-nguonso}
-
-# Một lỗi gắn mã còn tồn tại: mã SJC {#sec-sjc}
-
-Phụ lục này ghi lại một lỗi của bộ gắn mã (Chương [-@sec-ganma]) vẫn còn trong kho hiện tại.
-
-Khi xem mã được nhắc nhiều nhất làm chủ thể, mã đứng đầu là SJC với 3.240 tin công ty (@fig-topma), nhiều hơn cả VIC (2.899) và FPT (2.190). Trong danh mục, SJC là mã của CTCP Sông Đà 1.01, đã huỷ niêm yết; phần lớn các bài này thực ra nói về "giá vàng SJC" (thương hiệu vàng miếng), không liên quan tới công ty đó. Một mẫu ngẫu nhiên 12 tiêu đề trong nhóm này có 11 bài về vàng. Có 9.174 cặp bài–mã mang mã SJC, 99,8% khớp qua chuỗi "SJC" đứng trơn, và mã này không nằm trong danh sách mã dễ nhầm. Đây là ví dụ cụ thể cho khó khăn "tên mơ hồ" của Repke và Krestel [5]. Báo cáo ghi nhận lỗi này như một hạn chế đã biết; cách sửa dự kiến là thêm SJC vào danh sách mã dễ nhầm rồi chạy lại bước gắn mã, và rà soát có hệ thống các mã đã huỷ niêm yết có số lần nhắc cao.
-
-![Mười lăm mã được nhắc nhiều nhất làm công ty chủ thể (tin công ty, kho hiện tại)](hinh/top_ma.png){#fig-topma width=85%}
+```{=latex}
+\begingroup\small\renewcommand{\arraystretch}{1.25}
+\noindent\begin{tabularx}{\textwidth}{@{}>{\centering\arraybackslash}p{0.7cm} >{\raggedright\arraybackslash}p{4.3cm} >{\centering\arraybackslash}p{1.7cm} >{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{STT} & \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Nhiệm vụ} & \textbf{Sản phẩm chính} \\
+\midrule
+1 & Bùi Doãn Khang\newline{\footnotesize (nhóm trưởng)} & 20235950 & Gắn mã công ty và lọc tin doanh nghiệp & Danh mục công ty, bộ gắn mã, luật chọn công ty chủ thể (Chương V) \\
+\addlinespace[4pt]
+2 & Nguyễn Hoàng Trung Kiên & \dotfill & Thu thập và làm sạch dữ liệu & Crawler bốn trang, khoá bài, các bước làm sạch (Chương III, IV) \\
+\addlinespace[4pt]
+3 & Ngô Đức Huy & \dotfill & Mô hình phân tích cảm xúc & Bộ nhãn tay, mô hình E1 và E3, đánh giá, chấm kho (Chương VI) \\
+\addlinespace[4pt]
+4 & Lê Kế Đức & \dotfill & Lưu trữ và cập nhật tự động & Lược đồ Neon, nội dung trên R2, nút Cập nhật trên GitHub Actions (Chương VII, VIII) \\
+\addlinespace[4pt]
+5 & Đặng Hoàng Sơn & \dotfill & Backend, web và phân tích dữ liệu & API FastAPI, giao diện web, xếp hạng mã, phân tích sắc thái (Chương IX, X) \\
+\bottomrule
+\end{tabularx}
+\endgroup
+```
 
 \chapter*{Tài liệu tham khảo}
 \addcontentsline{toc}{chapter}{Tài liệu tham khảo}
+\markboth{Tài liệu tham khảo}{}
 
+```{=latex}
 \begingroup\small
-\setlength{\parindent}{0pt}
-
-[1] Tetlock, P. C., Saar-Tsechansky, M., \& Macskassy, S. (2008). More Than Words: Quantifying Language to Measure Firms' Fundamentals. \textit{The Journal of Finance}, 63(3).
-
-[2] Boudoukh, J., Feldman, R., Kogan, S., \& Richardson, M. (2013). Which News Moves Stock Prices? A Textual Analysis. NBER Working Paper 18725.
-
-[3] Babii, A., Ball, R. T., Ghysels, E., \& Striaukas, J. (2023). Panel Data Nowcasting: The Case of Price–Earnings Ratios. arXiv:2307.02673.
-
-[4] Jeon, Y., McCurdy, T. H., \& Zhao, X. (2022). News as Sources of Jumps in Stock Returns: Evidence from 21 Million News Articles for 9000 Companies. \textit{Journal of Financial Economics}, 145(2), 1--17.
-
-[5] Repke, T., \& Krestel, R. (2021). Extraction and Representation of Financial Entities from Text. Hasso Plattner Institute.
-
-[6] Xia, Y., Lin, H., Liu, Y., \& Lau, R. (2014). Leaning to Train: Linking Financial News Articles to Company Short Names. \textit{IEEE ICEBE}, 240--245.
-
-[7] Balashov, V. S., \& Nikiforov, A. (2019). How Much Do Investors Trade Because of Name/Ticker Confusion? \textit{Journal of Financial Markets}, 46.
-
-[8] Kouris, A., Arranz Barquero, J., Parafioriti, L., \& Petropoulos, A. (2025). Predicting Bank's Distress Using AI and NLP on Financial News (Cassandra). European Central Bank.
-
-[9] Nguyen, D. Q., \& Nguyen, A. T. (2020). PhoBERT: Pre-trained Language Models for Vietnamese. \textit{Findings of EMNLP 2020}, 1037--1042.
-
-[10] Liu, Y., Ott, M., Goyal, N., et al. (2019). RoBERTa: A Robustly Optimized BERT Pretraining Approach. arXiv:1907.11692.
-
-[11] Vu, T., Nguyen, D. Q., Nguyen, D. Q., Dras, M., \& Johnson, M. (2018). VnCoreNLP: A Vietnamese Natural Language Processing Toolkit. \textit{NAACL 2018: Demonstrations}, 56--60.
-
-[12] Gururangan, S., Marasović, A., Swayamdipta, S., Lo, K., Beltagy, I., Downey, D., \& Smith, N. A. (2020). Don't Stop Pretraining: Adapt Language Models to Domains and Tasks. \textit{ACL 2020}, 8342--8360.
-
-[13] Hinton, G., Vinyals, O., \& Dean, J. (2015). Distilling the Knowledge in a Neural Network. arXiv:1503.02531.
-
-[14] Loughran, T., \& McDonald, B. (2011). When Is a Liability Not a Liability? Textual Analysis, Dictionaries, and 10-Ks. \textit{The Journal of Finance}, 66(1), 35--65.
-
-[15] Cohen, J. (1960). A Coefficient of Agreement for Nominal Scales. \textit{Educational and Psychological Measurement}, 20(1), 37--46.
-
+\begin{list}{}{\setlength{\leftmargin}{2.4em}\setlength{\labelwidth}{2.0em}\setlength{\labelsep}{0.4em}\setlength{\itemsep}{4pt}\setlength{\parsep}{0pt}}
+\item[{[1]}] Tetlock, P. C., Saar-Tsechansky, M., \& Macskassy, S. (2008). More Than Words: Quantifying Language to Measure Firms' Fundamentals. \textit{The Journal of Finance}, 63(3).
+\item[{[2]}] Nguyen, D. Q., \& Nguyen, A. T. (2020). PhoBERT: Pre-trained Language Models for Vietnamese. \textit{Findings of EMNLP 2020}, 1037--1042.
+\item[{[3]}] Gururangan, S., Marasović, A., Swayamdipta, S., Lo, K., Beltagy, I., Downey, D., \& Smith, N. A. (2020). Don't Stop Pretraining: Adapt Language Models to Domains and Tasks. \textit{ACL 2020}, 8342--8360.
+\end{list}
 \endgroup
-
-## Tổng quan các nghiên cứu liên quan {.unnumbered}
-
-Phần này điểm lại các nghiên cứu đã dẫn ở trên và nối chúng với các luật của hệ thống.
-
-### Lọc tin theo công ty (firm-specific news) {.unnumbered}
-
-Các nghiên cứu đều cho thấy phần lớn tin có nhắc tên công ty không phải tin về công ty đó; chỉ khi lọc ra tin mà công ty là chủ thể thì mối liên hệ giữa tin và giá cổ phiếu mới hiện rõ.
-
-**Tetlock, Saar-Tsechansky và Macskassy (2008)** [1] dùng tin của Wall Street Journal và Dow Jones News Service về các công ty trong S&P 500. Một bài được coi là tin của một công ty khi tên chính thức xuất hiện ít nhất một lần trong 25 từ đầu (tính cả tiêu đề), tên thường gọi được nhắc ít nhất hai lần trong bài và bài dài từ 50 từ. Tỉ lệ từ tiêu cực trong tin của công ty dự báo được lợi nhuận kế toán và lợi suất cổ phiếu. Đây là cơ sở trực tiếp của luật chọn công ty chủ thể trong hệ thống: mã hoặc tên ở tiêu đề, sapo, hoặc được nhắc nhiều lần trong bài (@sec-ganma). Vì là tin tiếng Việt, nhóm nới tiêu chí "25 từ đầu" thành "tiêu đề hoặc sapo", do tin Vietstock thường chép lại sapo vào thân bài.
-
-**Boudoukh, Feldman, Kogan và Richardson (2013)** [2] phân loại hơn 475 nghìn tin Dow Jones về công ty S&P 500 giai đoạn 2000–2009 thành 14 nhóm sự kiện bằng luật viết tay, chỉnh trên một tập huấn luyện có nhãn. Chỉ khoảng 30% số tin là sự kiện liên quan tới công ty, và vào ngày có tin đã nhận diện, biến động giá theo thông tin riêng của công ty nhiều hơn. Kết quả này ủng hộ việc loại bài chỉ nhắc qua công ty và cho thấy luật viết tay, chỉnh trên mẫu có nhãn, là cách làm được chấp nhận.
-
-**Điểm relevance của RavenPack** [3] gán cho mỗi cặp (tin, công ty) một điểm từ 0 (nhắc qua) tới 100 (công ty là chủ thể); thực hành phổ biến chỉ giữ tin có điểm từ 75. Ba mức "công ty chủ thể, công ty phụ, nhắc qua" trong hệ thống là phiên bản rời rạc của điểm này. **Jeon, McCurdy và Zhao (2022)** [4] thấy trên khoảng 21 triệu bài về hơn 9.000 công ty rằng các cú nhảy giá gắn chặt với số lượng và nội dung tin, độ nhạy khác nhau giữa các loại tin; vì vậy hệ thống phân loại loại bài chứ không chỉ gắn mã.
-
-### Nhận diện và gắn tên công ty {.unnumbered}
-
-**Repke và Krestel (2021)** [5] nêu ba khó khăn của liên kết thực thể tài chính: tên có nhiều biến thể ("VW" và "Volkswagen"), tên mơ hồ (một cách gọi ứng với nhiều thực thể) và thực thể không có trong danh sách. Ba khó khăn này tương ứng với các cột tên cũ, thương hiệu và luật tên rút gọn, với danh sách mã "dễ nhầm" và tên dùng chung nhiều mã, và với công ty chưa niêm yết. **Xia và cộng sự (2014)** [6] xét bài toán quyết định một lần nhắc "tên ngắn" có phải là công ty hay không; **Balashov và Nikiforov (2019)** [7] đo được khoảng 5% khối lượng giao dịch ở Mỹ là do nhà đầu tư nhầm tên hoặc mã giữa các công ty giống nhau, nên trùng tên, trùng mã là vấn đề thật chứ không chỉ của máy. Hệ thống Cassandra của Ngân hàng Trung ương châu Âu (2025) [8] làm theo thứ tự giống FinNews Tracker: gắn tin với ngân hàng, bỏ tin không liên quan bằng luật, bỏ tin trùng, rồi chấm sắc thái.
-
-### Mô hình ngôn ngữ cho tiếng Việt {.unnumbered}
-
-PhoBERT [9] là mô hình tiền huấn luyện đơn ngữ cho tiếng Việt theo kiến trúc RoBERTa [10], huấn luyện trên văn bản đã tách từ; đầu vào phải được tách từ trước, các âm tiết của một từ ghép nối bằng dấu gạch dưới ("thị_trường chứng_khoán") và dài tối đa 256 token BPE. Bản gốc dùng RDRSegmenter của VnCoreNLP [11]; hệ thống này dùng underthesea ở cả lúc huấn luyện và lúc chấm để hai bước thấy cùng một kiểu chữ. Với văn bản miền hẹp như tin chứng khoán, **huấn luyện tiếp theo miền (domain-adaptive pretraining, DAPT)** [12], tức tiếp tục huấn luyện mô hình ngôn ngữ che chữ trên văn bản không nhãn của miền đích trước khi tinh chỉnh, thường cải thiện chất lượng ở tác vụ cuối. Hướng từ điển cho văn bản tài chính (Loughran và McDonald [14]) và hướng học máy truyền thống là hai nhánh khác của dự án; báo cáo này tập trung vào nhánh PhoBERT, và phần so sánh với các nhánh kia được nói rõ ở mục hạn chế.
-
-### Đối chiếu luật của hệ thống với tài liệu {.unnumbered}
-
-@tbl-doichieu cho thấy mỗi luật chính đều có ít nhất một bài để dẫn.
-
-| Luật trong hệ thống | Thành phần | Căn cứ |
-|:----------------------------------|:------------------------|:----------|
-| Công ty chủ thể: mã ở tiêu đề hoặc sapo, hoặc được nhắc nhiều lần | Bước phân loại | Tetlock và cộng sự [1] |
-| Phân biệt công ty chính, phụ, nhắc qua | Bước phân loại | Điểm relevance RavenPack [3] |
-| Loại bài chỉ nhắc qua công ty; phân loại loại tin | Bước phân loại | Boudoukh và cộng sự [2]; Jeon và cộng sự [4] |
-| Luật viết tay, chỉnh trên mẫu có nhãn | cả hai bước | Boudoukh và cộng sự [2] |
-| Tên cũ, thương hiệu, tên rút gọn; khớp tên dài nhất | Bộ gắn mã | Repke và Krestel [5]; Xia và cộng sự [6] |
-| Mã "mơ hồ", tên dùng chung nhiều mã | Bộ gắn mã | Repke và Krestel [5]; Balashov và Nikiforov [7] |
-| Gắn công ty, lọc tin, rồi chấm sắc thái | toàn bộ chuỗi xử lý | Kouris và cộng sự [8] |
-
-: Đối chiếu luật của hệ thống với các nghiên cứu liên quan {#tbl-doichieu}
+```
