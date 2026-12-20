@@ -370,7 +370,7 @@ Hai mã thuộc cùng một công ty (SIC và ANI) được coi là một chủ 
 
 ### Phân bố loại bài
 
-@tbl-loaibai và @fig-loaibai là số bài theo loại trong kho (412.114 bài). Hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 62,5% kho; bài không có công ty niêm yết bị loại khỏi bước sentiment. Tỉ lệ tin doanh nghiệp khác nhau rất nhiều giữa các trang (hai dòng cuối của @tbl-loaibai).
+@tbl-loaibai là số bài theo loại trong kho (412.114 bài). Hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 62,5% kho; bài không có công ty niêm yết bị loại khỏi bước sentiment. Tỉ lệ tin doanh nghiệp khác nhau rất nhiều giữa các trang (hai dòng cuối của @tbl-loaibai).
 
 | Loại bài | Vietstock | Stockbiz | Báo Đầu tư | Dân trí | Tổng |
 |:-----------------------------|-------:|-------:|-------:|-------:|-------:|
@@ -386,27 +386,19 @@ Hai mã thuộc cùng một công ty (SIC và ANI) được coi là một chủ 
 
 : Số bài theo loại và theo trang (bảng bài đã gắn mã, bài đăng tới hết 2025). Tin công ty ghi theo quy tắc một chủ thể. {#tbl-loaibai}
 
-![Tỉ lệ loại bài của từng trang](hinh/loai_bai.png){#fig-loaibai width=88%}
-
 ### Cặp bài–mã
 
 Bảng cặp bài–mã có 971.432 cặp, tức trung bình khoảng 2,4 cặp trên mỗi bài của kho, và 1.944 trong 1.945 mã của danh mục xuất hiện ít nhất một lần. Chỉ khoảng một phần năm số cặp là công ty chủ thể (194.473 cặp sau quy tắc mới); phần còn lại chỉ được nhắc qua. Về bằng chứng khớp: 84,2% số cặp khớp qua mã chứng khoán (817.968), 9,6% qua thương hiệu (93.317), 6,1% qua tên công ty (59.045), còn lại là tên rút gọn (896) và "cùng công ty" (206). Về vị trí lần nhắc đầu: 74,7% ở phần nội dung, 20,1% ở tiêu đề, 5,2% ở sapo.
 
 ### Độ chính xác của bộ gắn mã và bộ lọc
 
-Số đo định lượng về bộ gắn mã chỉ có trong các tài liệu kế hoạch của nhóm (nay đã xoá khỏi repo và không tái lập được ở đây), đo trên bộ thử 126.576 bài ở tháng 11/2026, trước nhiều lần sửa luật: lọc tin doanh nghiệp trên 100 bài gán tay đúng 96% (precision 0,99, recall 0,96), trong khi chỉ lọc theo chuyên mục đúng 79%; mã chủ thể khớp từ khoá do chính báo gắn ở 96,8% số bài. Với luật chọn một công ty chủ thể có số đo trên 210 bài đọc tay như đã nêu ở trên. **Chưa có tập đánh giá riêng cho bộ gắn mã** trên kho hiện tại (kế hoạch ban đầu là khoảng 300 bài); đây là hạn chế được nêu ở @sec-hanche.
-
-### Một lỗi gắn mã còn tồn tại: mã SJC {#sec-sjc}
-
-Khi xem mã được nhắc nhiều nhất làm chủ thể, mã đứng đầu là SJC với 3.240 tin công ty (@fig-topma), nhiều hơn cả VIC (2.899) và FPT (2.190). Trong danh mục, SJC là mã của CTCP Sông Đà 1.01, đã huỷ niêm yết; phần lớn các bài này thực ra nói về "giá vàng SJC" (thương hiệu vàng miếng), không liên quan tới công ty đó. Một mẫu ngẫu nhiên 12 tiêu đề trong nhóm này có 11 bài về vàng. Có 9.174 cặp bài–mã mang mã SJC, 99,8% khớp qua chuỗi "SJC" đứng trơn, và mã này không nằm trong danh sách mã dễ nhầm. Đây là ví dụ cụ thể cho khó khăn "tên mơ hồ" của Repke và Krestel [5]. Báo cáo ghi nhận lỗi này như một hạn chế đã biết; cách sửa dự kiến là thêm SJC vào danh sách mã dễ nhầm rồi chạy lại bước gắn mã, và rà soát có hệ thống các mã đã huỷ niêm yết có số lần nhắc cao.
-
-![Mười lăm mã được nhắc nhiều nhất làm công ty chủ thể (tin công ty, kho hiện tại)](hinh/top_ma.png){#fig-topma width=85%}
+Độ chính xác của luật chọn một công ty chủ thể được đo trên 210 bài đọc tay như đã nêu ở @sec-motchuthe. **Chưa có tập đánh giá riêng cho bộ gắn mã và bộ lọc tin doanh nghiệp** trên kho hiện tại (kế hoạch ban đầu là khoảng 300 bài), nên báo cáo chưa đưa ra số đo độ chính xác cho hai bước này; đây là hạn chế được nêu ở @sec-hanche.
 
 # Mô hình phân tích cảm xúc {#sec-mohinh}
 
 ## Bộ nhãn tay {#sec-nhan}
 
-**Nguồn và quy mô.** Bộ nhãn gồm 2.031 bài, lấy từ bộ dữ liệu thử 126.576 bài của giai đoạn đầu dự án. Vì vậy bài có ngày đăng từ 2010 tới 2023 (mỗi năm từ 76 tới 208 bài), và phân bố theo trang rất lệch: Vietstock 1.881 bài (92,6%), Báo Đầu tư 30, Stockbiz 23, Dân trí 5, và 92 bài từ một nguồn đã ngừng thu thập. Bài được nối với kho hiện tại theo đường link: 1.894 bài tìm thấy trong kho, 137 bài dùng văn bản có sẵn trong file nhãn (theo tài liệu luồng huấn luyện của nhóm).
+**Nguồn và quy mô.** Bộ nhãn gồm 2.031 bài, lấy từ bộ dữ liệu của đề tài (kho bài đăng từ 2010 tới 2025). Các bài trong bộ nhãn có ngày đăng từ 2010 tới 2023 (mỗi năm từ 76 tới 208 bài), và phân bố theo trang rất lệch: Vietstock 1.881 bài (92,6%), Báo Đầu tư 30, Stockbiz 23, Dân trí 5, và 92 bài từ một nguồn đã ngừng thu thập. Bài được nối với kho hiện tại theo đường link: 1.894 bài tìm thấy trong kho, 137 bài dùng văn bản có sẵn trong file nhãn (theo tài liệu luồng huấn luyện của nhóm).
 
 **Cách gán nhãn.** Gán ở cấp bài báo, theo ba bước. (1) Hai người chấm độc lập cho mọi bài với ba lớp tiêu cực, trung lập, tích cực. (2) Người thứ ba chấm 811 bài: toàn bộ 502 bài hai người đầu bất đồng và 309 bài hai người đầu đồng ý. (3) Nhãn cuối lấy theo đa số; bài ba người ba nhãn khác nhau thì phân xử. Cột nguồn nhãn của file nhãn ghi kết quả (cách tổ chức ba bước này được suy ra từ chính file nhãn): 1.480 bài đồng thuận (72,9%), 517 bài theo đa số (25,5%), 34 bài phân xử (1,7%). Phân bố nhãn cuối theo ba lớp: tiêu cực 477, trung lập 1.239, tích cực 315.
 
@@ -717,7 +709,7 @@ Tiêu chí tối thiểu (MVP) ban đầu của nhóm và tình trạng hiện t
 | Tra một mã theo khoảng ngày, nguồn; số tin theo nhãn, biểu đồ, danh sách có link | Đạt | Trang công ty và các endpoint công ty |
 | Bảng xếp hạng mã theo tin tức, có lời miễn trừ | Đạt | Cửa sổ 1–365 ngày, sáu tab, vượt yêu cầu 7/30/90 ngày |
 | Dữ liệu bốn trang từ 2010, có nội dung, tự cập nhật | Phần lớn | Nút Cập nhật chạy được; lịch hằng ngày chưa bật; độ phủ mỗi nguồn khác nhau (Stockbiz từ 2021) |
-| Số liệu đánh giá chất lượng gắn công ty | Một phần | Có số đo lọc tin doanh nghiệp (bộ thử, 11/2026) và luật chủ thể (210 bài); chưa có tập đánh giá riêng cho kho hiện tại |
+| Số liệu đánh giá chất lượng gắn công ty | Một phần | Có số đo cho luật chủ thể (210 bài); chưa có tập đánh giá riêng cho bộ gắn mã và bộ lọc |
 | Số liệu đánh giá mô hình sentiment | Một phần | Có macro-F1 CV, seed, Holdout; chưa có F1 từng lớp, so sánh với nhánh khác |
 | Sentiment riêng cho từng cặp (bài, công ty) | Chưa | Nhãn hiện cấp bài; giảm tác động nhờ quy tắc một chủ thể |
 | Gộp tin trùng giữa các báo | Bỏ | Đã bỏ khỏi lược đồ ngày 05/12/2026 |
@@ -744,14 +736,14 @@ Mục này liệt kê những điều hệ thống chưa làm được hoặc ch
 
 ## Về gắn mã và phân loại
 
-8. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC (@sec-sjc, @fig-topma). Có thể còn các mã tương tự; chưa có rà soát có hệ thống.
-9. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có cũ (bộ thử 126.576 bài, 11/2026) hoặc nhỏ (210 bài cho luật chủ thể). Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
+8. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC (Phụ lục [-@sec-sjc]). Có thể còn các mã tương tự; chưa có rà soát có hệ thống.
+9. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có chỉ là mẫu nhỏ 210 bài cho luật chủ thể; bộ gắn mã và bộ lọc tin doanh nghiệp chưa có số đo độ chính xác. Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
 
 ## Về dữ liệu và hệ thống
 
 10. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
 11. **Xếp hạng dùng nhãn ba lớp.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
-12. **Chưa có kiểm thử tự động** cho API, các luật làm sạch và gắn mã; mọi kiểm tra hiện là đo thủ công trên kho và đọc mẫu. Trang web chưa có trang giải thích phương pháp và giới hạn (chỉ có dòng miễn trừ ở chân trang). Tài liệu hướng dẫn của repo còn nhắc tên file nhãn và con số bộ thử cũ.
+12. **Chưa có kiểm thử tự động** cho API, các luật làm sạch và gắn mã; mọi kiểm tra hiện là đo thủ công trên kho và đọc mẫu. Trang web chưa có trang giải thích phương pháp và giới hạn (chỉ có dòng miễn trừ ở chân trang). Tài liệu hướng dẫn của repo còn nhắc tên file nhãn cũ.
 13. **Phụ thuộc dịch vụ miễn phí** (Neon, R2, GitHub Actions): dung lượng Neon khoảng 569 MB trên 1 GB; Neon tự ngủ và thức mất vài giây; mô hình chấm trên CPU của GitHub chỉ đủ cho lượng bài mới nhỏ.
 
 ## Về đạo đức và pháp lý
@@ -773,7 +765,7 @@ Ban đầu bài được định danh bằng số thứ tự dòng; mỗi lần 
 
 ## Làm sạch và gắn mã
 
-Tên tác giả cuối bài trùng tên công ty làm bộ gắn mã khớp nhầm, nhưng luật bỏ dòng lặp quá mạnh lại xoá cả nội dung thật theo khuôn (@tbl-nguong). Với mã chứng khoán, danh sách mã mơ hồ chọn theo tần suất vẫn sót những mã mà từ trùng rất phổ biến (SJC, @sec-sjc). *Bài học:* mỗi luật cần được đo cả hai chiều (bỏ đúng bao nhiêu, bỏ nhầm bao nhiêu) trước khi áp dụng; với dữ liệu tài chính, sai một mã nguy hiểm hơn bỏ sót một mã, và mã có số lần nhắc cao bất thường là một phép kiểm tra hữu ích.
+Tên tác giả cuối bài trùng tên công ty làm bộ gắn mã khớp nhầm, nhưng luật bỏ dòng lặp quá mạnh lại xoá cả nội dung thật theo khuôn (@tbl-nguong). Với mã chứng khoán, danh sách mã mơ hồ chọn theo tần suất vẫn sót những mã mà từ trùng rất phổ biến (SJC, Phụ lục [-@sec-sjc]). *Bài học:* mỗi luật cần được đo cả hai chiều (bỏ đúng bao nhiêu, bỏ nhầm bao nhiêu) trước khi áp dụng; với dữ liệu tài chính, sai một mã nguy hiểm hơn bỏ sót một mã, và mã có số lần nhắc cao bất thường là một phép kiểm tra hữu ích.
 
 ## Chọn công ty chủ thể
 
@@ -863,11 +855,18 @@ Bảng dưới liệt kê nguồn của các con số quan trọng để ngườ
 | Kho huấn luyện theo trang | 154.186 / 48.734 / 27.533 / 27.166 | kho văn bản học tiếp theo miền | đọc lại |
 | Số dòng các bảng danh mục | xem @tbl-bang | sơ đồ cơ sở dữ liệu của nhóm | trích |
 | Siêu tham số E1, E3 | | cấu hình trong mã huấn luyện E1 và E3 | đọc từ mã |
-| Độ chính xác bộ lọc equity (96%) | | tài liệu kế hoạch 11/2026 (đã xoá khỏi repo) | trích |
 | Luật chủ thể: 70% / 1–3% / 10% trên 210 bài | | chú thích trong mã của luật chủ thể | trích |
 | Tốc độ xếp hạng 468 → 4 ms; 609 → 74 ms | | ghi nhận của nhóm khi tối ưu | trích |
 
 : Nguồn của các số liệu chính {#tbl-nguonso}
+
+# Một lỗi gắn mã còn tồn tại: mã SJC {#sec-sjc}
+
+Phụ lục này ghi lại một lỗi của bộ gắn mã (Chương [-@sec-ganma]) vẫn còn trong kho hiện tại.
+
+Khi xem mã được nhắc nhiều nhất làm chủ thể, mã đứng đầu là SJC với 3.240 tin công ty (@fig-topma), nhiều hơn cả VIC (2.899) và FPT (2.190). Trong danh mục, SJC là mã của CTCP Sông Đà 1.01, đã huỷ niêm yết; phần lớn các bài này thực ra nói về "giá vàng SJC" (thương hiệu vàng miếng), không liên quan tới công ty đó. Một mẫu ngẫu nhiên 12 tiêu đề trong nhóm này có 11 bài về vàng. Có 9.174 cặp bài–mã mang mã SJC, 99,8% khớp qua chuỗi "SJC" đứng trơn, và mã này không nằm trong danh sách mã dễ nhầm. Đây là ví dụ cụ thể cho khó khăn "tên mơ hồ" của Repke và Krestel [5]. Báo cáo ghi nhận lỗi này như một hạn chế đã biết; cách sửa dự kiến là thêm SJC vào danh sách mã dễ nhầm rồi chạy lại bước gắn mã, và rà soát có hệ thống các mã đã huỷ niêm yết có số lần nhắc cao.
+
+![Mười lăm mã được nhắc nhiều nhất làm công ty chủ thể (tin công ty, kho hiện tại)](hinh/top_ma.png){#fig-topma width=85%}
 
 \chapter*{Tài liệu tham khảo}
 \addcontentsline{toc}{chapter}{Tài liệu tham khảo}
