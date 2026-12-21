@@ -1,4 +1,4 @@
-// Biểu đồ tự vẽ (không cần thư viện): cột chồng có lưới và trục số, cột nhỏ ở tin tâm điểm, vòng tròn tỉ lệ.
+// Biểu đồ tự vẽ (không cần thư viện): cột chồng có lưới và trục số, cột nhỏ ở tin tâm điểm, đường quanh trục 0, vòng tròn tỉ lệ.
 
 import { clear, h } from "./dom.js";
 import { fmtInt, fmtPeriod, fmtPeriodLong } from "./format.js";
@@ -146,23 +146,62 @@ export function sparkBars(series, recent, label) {
       style: { height: `${Math.max(d.total ? 12 : 4, (d.total / max) * 100)}%` } })));
 }
 
-/**
- * Cột nhỏ quanh trục 0: `up` (xanh, phía trên) và `down` (đỏ, phía dưới) mỗi ngày. points: [{up, down, dim, title}],
- * dim = ngày ít mẫu (vẽ mờ). `max` là giá trị ứng với nửa chiều cao; mặc định lấy lớn nhất của dữ liệu.
- */
-export function divBars(points, label, { max = null } = {}) {
-  const top = max || Math.max(1e-9, ...points.map((p) => Math.max(p.up || 0, p.down || 0)));
-  return h("div", { class: "dbars", role: "img", "aria-label": label },
-    points.map((p) => h("div", { class: p.dim ? "d dim" : "d", title: p.title },
-      p.up ? h("i", { class: "up", style: { height: `${Math.min(100, (p.up / top) * 100)}%` } }) : null,
-      p.down ? h("i", { class: "dn", style: { height: `${Math.min(100, (p.down / top) * 100)}%` } }) : null)));
-}
-
 const SVG_NS = "http://www.w3.org/2000/svg";
 function svg(tag, attrs) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
+}
+
+const fmtTick = (v) => (Math.abs(v) < 1e-9 ? "0" : `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(1).replace(".", ",")}`);
+let lineSeq = 0;
+
+/**
+ * Biểu đồ đường quanh trục 0. points: [{v, dim, title}]; v = null là ngày không có dữ liệu (đường ngắt ở đó),
+ * dim = ngày ít mẫu (chấm mờ). Phần trên 0 tô xanh, dưới 0 tô đỏ. Trục y co theo dữ liệu, luôn gồm 0, làm tròn theo `step`.
+ */
+export function lineChart(points, label, { step = 0.1 } = {}) {
+  const vals = points.map((p) => p.v).filter((v) => v !== null && v !== undefined);
+  let hi = Math.ceil((Math.max(0, ...vals) + 1e-9) / step) * step;
+  const lo = Math.floor((Math.min(0, ...vals) - 1e-9) / step) * step;
+  if (hi - lo < step) hi = lo + step;
+  const n = points.length;
+  const x = (i) => ((i + 0.5) / n) * 100;
+  const y = (v) => ((hi - v) / (hi - lo)) * 100;
+  const zy = y(0);
+
+  // các đoạn liền (bỏ qua ngày không có dữ liệu)
+  const segs = [];
+  let cur = [];
+  points.forEach((p, i) => {
+    if (p.v === null || p.v === undefined) { if (cur.length) segs.push(cur); cur = []; } else cur.push([x(i), y(p.v)]);
+  });
+  if (cur.length) segs.push(cur);
+  const linePath = segs.map((s) => `M${s.map(([a, b]) => `${a.toFixed(2)} ${b.toFixed(2)}`).join(" L")}`).join(" ");
+  const areaPath = segs.map((s) => `M${s[0][0].toFixed(2)} ${zy.toFixed(2)} L${s.map(([a, b]) => `${a.toFixed(2)} ${b.toFixed(2)}`).join(" L")}`
+    + ` L${s[s.length - 1][0].toFixed(2)} ${zy.toFixed(2)} Z`).join(" ");
+
+  const id = `lc${(lineSeq += 1)}`;
+  const root = svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
+  const defs = svg("defs", {});
+  const up = svg("clipPath", { id: `${id}u` });
+  up.append(svg("rect", { x: 0, y: 0, width: 100, height: zy }));
+  const dn = svg("clipPath", { id: `${id}d` });
+  dn.append(svg("rect", { x: 0, y: zy, width: 100, height: 100 - zy }));
+  defs.append(up, dn);
+  root.append(defs, svg("line", { x1: 0, x2: 100, y1: zy, y2: zy, class: "zero" }));
+  for (const [side, color] of [["u", "var(--pos)"], ["d", "var(--neg)"]]) {
+    root.append(svg("path", { d: areaPath, fill: color, "fill-opacity": 0.12, "clip-path": `url(#${id}${side})` }));
+    root.append(svg("path", { d: linePath, class: "ln", stroke: color, "clip-path": `url(#${id}${side})` }));
+  }
+
+  const ticks = [hi, ...(lo < 0 && hi > 0 ? [0] : []), lo];
+  return h("div", { class: "lchart", role: "img", "aria-label": label },
+    h("div", { class: "ly", "aria-hidden": "true" }, ticks.map((t) => h("span", { style: { top: `${y(t)}%` }, text: fmtTick(t) }))),
+    h("div", { class: "lplot" }, root,
+      h("div", { class: "cols" }, points.map((p) => h("div", { class: "c", title: p.title },
+        p.v === null || p.v === undefined ? null
+          : h("i", { class: p.dim ? "dot dim" : p.v < 0 ? "dot ng" : "dot", style: { top: `${y(p.v)}%` } }))))));
 }
 
 /** Vòng tròn tỉ lệ. parts: [{n, color}]. */

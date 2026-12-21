@@ -28,7 +28,7 @@ export function authHeaders() {
 export async function checkSession({ force = false } = {}) {
   if (!getToken() && !force) return { admin: false };
   try {
-    const response = await fetch(buildUrl("/admin/session"), { cache: "no-store", headers: { Accept: "application/json", ...authHeaders() } });
+    const response = await fetch(buildUrl("/update/session"), { cache: "no-store", headers: { Accept: "application/json", ...authHeaders() } });
     if (!response.ok) return { admin: false };
     const data = await response.json();
     if (!data.admin && getToken()) clearToken();

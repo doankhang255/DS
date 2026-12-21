@@ -2,7 +2,7 @@
 // Ai cũng bấm được (cả 4 trang, chạy thật; mỗi lần cách nhau ít nhất 30 phút, server báo next_at); người bấm giữ khoá
 // huỷ (X-Update-Key). Admin (đăng nhập ở quan-tri.html) thêm chọn trang, chạy thử, huỷ mọi lần chạy.
 // Bấm nút: khung thả xuống (điện thoại: trượt từ dưới lên) gồm tiến độ các bước và phần chạy mới.
-// POST /api/admin/update -> hỏi tiến độ mỗi 3 giây. Đang chạy: nút ghi "x/n", thanh mảnh dưới menu.
+// POST /api/update -> hỏi tiến độ mỗi 3 giây. Đang chạy: nút ghi "x/n", thanh mảnh dưới menu.
 
 import { authHeaders, clearToken } from "./admin-auth.js";
 import { buildUrl, setDataVersion } from "./api.js";
@@ -286,7 +286,7 @@ export function mountUpdate(slot, meta, header, { admin = false } = {}) {
   async function poll() {
     clearTimeout(pollTimer);
     try {
-      status = await call("/admin/update/status");
+      status = await call("/update/status");
     } catch (err) {
       if (err.status === 401) clearToken();               // phiên quản trị hết hạn: ẩn nút, đăng nhập lại ở quan-tri.html
       if (err.status === 401 || err.status === 403 || err.status === 404) {
@@ -323,7 +323,7 @@ export function mountUpdate(slot, meta, header, { admin = false } = {}) {
     cancelBtn.disabled = true;
     cancelBtn.textContent = "Đang huỷ…";
     try {
-      await call("/admin/update/cancel", { method: "POST", body: { run_id: status.run_id } });
+      await call("/update/cancel", { method: "POST", body: { run_id: status.run_id } });
     } catch (err) {
       cancelBtn.disabled = false;
       cancelBtn.textContent = "Huỷ";
@@ -343,7 +343,7 @@ export function mountUpdate(slot, meta, header, { admin = false } = {}) {
     startBtn.disabled = true;
     formMsg.textContent = "";
     try {
-      const started = await call("/admin/update", { method: "POST", body: guest ? {} : { sites, dry_run: dryRun.checked } });
+      const started = await call("/update", { method: "POST", body: guest ? {} : { sites, dry_run: dryRun.checked } });
       if (started.cancel_key) storage(CANCEL_KEY, started.cancel_key);
       watchedRunId = started.run_id;
       status = { state: started.state || "queued", run_id: started.run_id, dry_run: dryRun.checked, steps: [],

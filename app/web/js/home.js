@@ -1,5 +1,5 @@
 // Trang chủ cho người theo dõi thị trường: (1) thanh trạng thái: dữ liệu tới ngày nào, bao nhiêu tin mới từ lần xem trước;
-// (2) 4 chỉ số 7 ngày; (3) sắc thái và độ rộng thị trường 30 ngày; (4) mã đang theo dõi; (5) điểm nóng: mã tin tăng đột biến /
+// (2) 3 chỉ số 7 ngày; (3) sắc thái thị trường 30 ngày; (4) mã đang theo dõi; (5) điểm nóng: mã tin tăng đột biến /
 // sắc thái đổi so với kỳ trước; (6) tin tín hiệu mạnh 3 ngày; (7) mã được đánh giá tốt nhất / tệ nhất; (8) dòng tin doanh nghiệp
 // theo giờ (lọc theo báo hoặc theo mã theo dõi). Số liệu 2-6 do server tính (routers/insights.py, định nghĩa ở js/insight.js).
 
@@ -13,7 +13,7 @@ import {
   BASE_DAYS, LOW_N, SHIFT_MIN, SPIKE_MIN_N, SPIKE_RATIO, companyInsights, coverageBadge, marketMovers, marketOverview,
   marketSignals, pickMovers,
 } from "./insight.js";
-import { divBars } from "./chart.js";
+import { lineChart } from "./chart.js";
 import { done, emptyState, errorState, loading, renderChrome } from "./layout.js";
 import { avatar, distBar, externalLink, labelPill, levelCounts, rankChange, sourceTag, symChips, withDaySeps } from "./list.js";
 import { mountSearch } from "./search.js";
@@ -23,7 +23,7 @@ import { WATCH_MAX, getWatch, nameOf, onWatchChange, removeWatch, rememberName, 
 const TYPE = "tin_cong_ty";
 const PAGE = 30;                // số tin mỗi lần gọi API của dòng tin
 const FEED_STEP = 12;           // mỗi lần "Xem thêm tin"
-const RANK_WINDOW = 7;          // số ngày của 2 bảng xếp hạng và 4 chỉ số đầu trang
+const RANK_WINDOW = 7;          // số ngày của 2 bảng xếp hạng và 3 chỉ số đầu trang
 const RANK_LIMIT = 5;
 const HOT_LIMIT = 5;
 const HOT_WINDOWS = [{ days: 1, text: "Ngày cuối" }, { days: 3, text: "3 ngày" }, { days: 7, text: "7 ngày" }];
@@ -117,7 +117,7 @@ function startClock() {
   setInterval(tick, 1000);
 }
 
-// ---------------------------------------------------------------- 4 chỉ số 7 ngày + thị trường 30 ngày
+// ---------------------------------------------------------------- 3 chỉ số 7 ngày + thị trường 30 ngày
 
 const pctText = (x) => `${Math.round(x * 100)}%`;
 const moversCache = new Map();
@@ -173,15 +173,6 @@ function toneTile(o) {
   stats + "Tỉ lệ tin ở mức positive và negative (không gồm neutral-positive / neutral-negative, hai mức này nằm trong thanh 5 màu bên dưới) trong số tin đã chấm của 7 ngày. Điểm TB: trung bình điểm từng tin, từ −1 đến +1.");
 }
 
-function breadthTile(o) {
-  const b = o.breadth;
-  if (b.share_positive === null) return kpi("Độ rộng · 7 ngày", "–", "Chưa đủ mã có tin đã chấm.");
-  return kpi("Độ rộng · 7 ngày", [pctText(b.share_positive), h("small", { class: "dl up", text: "mã positive" }),
-    h("small", { class: "dl down", text: `${pctText(b.share_negative)} negative` })],
-  null, null,
-  `Mã nghiêng positive / negative = điểm TB trong 7 ngày từ +${fmtScore(b.lean_threshold)} / −${fmtScore(b.lean_threshold)}. Chỉ tính mã đủ ${b.min_scored} tin đã chấm.`);
-}
-
 function spikeTile(m) {
   const n = m.spikes.length;
   return kpi("Mã tin tăng đột biến", [n >= 30 ? "30+" : fmtInt(n), h("small", { class: "dl flat", text: "mã" })],
@@ -196,7 +187,7 @@ async function loadKpis() {
     movers(RANK_WINDOW).catch(() => null),
   ]);
   const tiles = [await volumeTile(o)];
-  if (o) { tiles.push(toneTile(o), breadthTile(o)); }
+  if (o) tiles.push(toneTile(o));
   if (m) tiles.push(spikeTile(m));
   clear(box, tiles);
   done(box);
@@ -204,12 +195,13 @@ async function loadKpis() {
 
 function kpiSkeleton() {
   const box = $("#kpis");
-  box.replaceChildren(...[0, 1, 2, 3].map(() => h("div", { class: "kpi" }, h("div", { class: "skel", style: { height: "4.25rem" } }))));
+  box.replaceChildren(...[0, 1, 2].map(() => h("div", { class: "kpi" }, h("div", { class: "skel", style: { height: "4.25rem" } }))));
 }
 
 const dayTitle = (iso) => fmtDate(iso).slice(0, 5);
 
-/** 30 ngày: điểm sắc thái TB mỗi ngày và độ rộng mã nghiêng tích cực / tiêu cực mỗi ngày (ngày ít mẫu vẽ mờ). */
+/** 30 ngày: điểm sắc thái TB mỗi ngày, biểu đồ đường (ngày ít mẫu chấm mờ). Độ rộng thị trường (theo ngày và ô 7 ngày)
+ *  đã bỏ khỏi trang chủ 21/12/2026: trùng tín hiệu với điểm sắc thái (tương quan theo ngày r ≈ 0,85). */
 async function loadMarket() {
   const box = $("#market");
   let o;
@@ -220,24 +212,16 @@ async function loadMarket() {
   }
   const s = o.series;
   const c = o.current;
-  const b = o.breadth;
-  const tone = divBars(s.map((d) => ({ up: Math.max(d.avg_score || 0, 0), down: Math.max(-(d.avg_score || 0), 0), dim: d.n_scored < LOW_N,
-    title: d.n_scored ? `${dayTitle(d.date)}: điểm ${fmtSignedScore(d.avg_score)}` : `${dayTitle(d.date)}: chưa có tin đã chấm` })),
-  "Điểm sắc thái trung bình theo ngày trong 30 ngày", { max: 0.6 });
-  const breadth = divBars(s.map((d) => ({ up: d.share_positive || 0, down: d.share_negative || 0, dim: d.low_n,
-    title: d.n_tickers ? `${dayTitle(d.date)}: ${pctText(d.share_positive)} mã positive, ${pctText(d.share_negative)} negative (${d.n_tickers} mã)` : `${dayTitle(d.date)}: chưa có mã có tin đã chấm` })),
-  "Tỉ lệ mã nghiêng positive và negative theo ngày trong 30 ngày", { max: 1 });
+  const tone = lineChart(s.map((d) => ({ v: d.n_scored ? d.avg_score : null, dim: d.n_scored < LOW_N,
+    title: d.n_scored ? `${dayTitle(d.date)}: điểm ${fmtSignedScore(d.avg_score)} · ${d.n_scored} tin` : `${dayTitle(d.date)}: chưa có tin đã chấm` })),
+  "Điểm sắc thái trung bình theo ngày trong 30 ngày");
   const d = o.delta.avg_score;
   clear(box,
     h("div", { class: "card-h" }, h("h2", { id: "market-title" }, "Thị trường 30 ngày")),
-    h("div", { class: "marketgrid" },
-      h("div", { class: "mpanel" }, h("div", { class: "k", text: "Điểm sắc thái trung bình mỗi ngày" }),
-        h("div", { class: "mv2 num" }, c.avg_score === null ? "–" : h("span", { class: c.avg_score > 0 ? "p" : c.avg_score < 0 ? "ng" : "", text: fmtSignedScore(c.avg_score) }),
-          d !== null && !o.delta.low_n ? h("small", { class: d > 0 ? "p" : d < 0 ? "ng" : "faint", text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)} so với 30 ngày trước` }) : null),
-        tone, h("div", { class: "axis2" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) }))),
-      h("div", { class: "mpanel" }, h("div", { class: "k", text: "Độ rộng: mã nghiêng positive (xanh) / negative (đỏ)" }),
-        h("div", { class: "mv2 num" }, b.share_positive === null ? "–" : [h("span", { class: "p", text: pctText(b.share_positive) }), h("span", { class: "ng", text: pctText(b.share_negative) })]),
-        breadth, h("div", { class: "axis2" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) })))));
+    h("div", { class: "mpanel" }, h("div", { class: "k", text: "Điểm sắc thái trung bình mỗi ngày" }),
+      h("div", { class: "mv2 num" }, c.avg_score === null ? "–" : h("span", { class: c.avg_score > 0 ? "p" : c.avg_score < 0 ? "ng" : "", text: fmtSignedScore(c.avg_score) }),
+        d !== null && !o.delta.low_n ? h("small", { class: d > 0 ? "p" : d < 0 ? "ng" : "faint", text: `${d > 0 ? "▲" : d < 0 ? "▼" : "●"} ${fmtSignedScore(d)} so với 30 ngày trước` }) : null),
+      tone, h("div", { class: "axis2 lx" }, h("span", { text: dayTitle(s[0].date) }), h("span", { text: dayTitle(s[s.length - 1].date) }))));
   box.classList.remove("hidden");
 }
 
@@ -260,8 +244,7 @@ async function loadSignals() {
         symChips([a.symbol], null, { [a.symbol]: a.level }), sourceTag(a), h("span", { class: "num", text: fmtDayTime(a.publication_date) }))))
       : h("li", { class: "faint", text: "Không có tin nào." })));
   clear(box,
-    h("div", { class: "sechead" }, h("h2", { id: "signals-title", text: "Tin tín hiệu mạnh" }),
-      h("span", { class: "sub", text: `3 ngày tới ${fmtDate(neg.as_of)}, xếp theo điểm của mô hình (−1 đến +1), mỗi bài 1 dòng` })),
+    h("div", { class: "sechead" }, h("h2", { id: "signals-title", text: "Tin tín hiệu mạnh" })),
     h("div", { class: "toprank" }, card("Negative nhất", "var(--neg)", neg), card("Positive nhất", "var(--pos)", pos)));
   box.classList.remove("hidden");
 }
@@ -288,9 +271,8 @@ function toneRow(it) {
       h("b", { class: up ? "p" : "ng", text: `${fmtSignedScore(it.prev_avg_score)} → ${fmtSignedScore(it.avg_score)}` }))));
 }
 
+// Thẻ "Tin tăng đột biến" đã bỏ khỏi điểm nóng 21/12/2026 (vẫn có ở trang Xếp hạng và ô chỉ số phía trên).
 const HOT_CARDS = [
-  { id: "spike", title: "Tin tăng đột biến", color: "var(--accent)", row: spikeRow, pick: (m) => pickMovers(m, "spike"),
-    empty: () => `Chưa có mã nào có số tin/ngày gấp ${SPIKE_RATIO} lần mức ${BASE_DAYS} ngày trước (tối thiểu ${SPIKE_MIN_N} tin).` },
   { id: "up", title: "Sắc thái cải thiện", color: "var(--pos)", row: toneRow, sentiment: true,
     pick: (m) => pickMovers(m, "up"),
     empty: () => `Chưa có mã nào đủ tin đã chấm và điểm tăng từ ${fmtScore(SHIFT_MIN)} so với kỳ trước.` },
@@ -307,13 +289,11 @@ function buildHot() {
   box.replaceChildren(
     h("div", { class: "sechead" }, h("h2", { id: "hot-title", text: "Điểm nóng" }),
       h("div", { class: "r" }, seg)),
-    h("div", { class: "hotgrid c3" }, HOT_CARDS.map((c) => h("section", { class: "card hotcard", "aria-labelledby": `hot-${c.id}-t` },
+    h("div", { class: "hotgrid c2" }, HOT_CARDS.map((c) => h("section", { class: "card hotcard", "aria-labelledby": `hot-${c.id}-t` },
       h("div", { class: "card-h" }, h("h2", { id: `hot-${c.id}-t` }, c.title)),
       h("ol", { class: "mv-list", id: `hot-${c.id}`, "aria-live": "polite" })))),
     h("details", { class: "how" }, h("summary", { text: "Cách tính" }),
       h("ul", null,
-        h("li", { text: `Mức thường ngày của một mã = số tin có mã đó là chủ thể trong ${BASE_DAYS} ngày liền trước kỳ đang chọn, chia ${BASE_DAYS}.` }),
-        h("li", { text: `Tăng đột biến: số tin/ngày trong kỳ từ ${SPIKE_RATIO} lần mức thường ngày trở lên, có ít nhất ${SPIKE_MIN_N} tin. Nếu ${BASE_DAYS} ngày trước không có tin nào, mã được gắn "mới". Xếp theo số tin vượt mức thường.` }),
         h("li", { text: `Điểm sắc thái = trung bình điểm của từng tin đã chấm, từ −1 đến +1. Cải thiện / suy yếu: điểm của kỳ chênh từ ${fmtScore(SHIFT_MIN)} so với kỳ liền trước cùng độ dài (VD 7 ngày so với 7 ngày trước đó); cần ít nhất ${SPIKE_MIN_N} tin đã chấm ở cả hai kỳ.` }))));
   box.classList.remove("hidden");
 }

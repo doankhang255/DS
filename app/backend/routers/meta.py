@@ -80,7 +80,7 @@ def meta(request: Request):
             "levels": LEVELS,
         }
     # local_view không nằm trong cache: tuỳ máy gọi (mở web ngay trên máy chạy backend thì hiện thêm 2 loại tin kỹ thuật).
-    # update_mode "github": update_public = ai cũng thấy nút; không thì web hỏi /api/admin/session bằng token admin.
+    # update_mode "github": update_public = ai cũng thấy nút; không thì web hỏi /api/update/session bằng token admin.
     settings = get_settings()
     update_mode = settings.update_mode
     return {**cached("meta", load), "strong_threshold": settings.sentiment_strong_threshold, "local_view": is_local_request(request), "update_mode": update_mode,

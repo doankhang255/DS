@@ -1,6 +1,6 @@
 // Trang quản trị (không có trên menu), chế độ nút Cập nhật chạy trên GitHub (meta.update_mode = "github").
 // Ai cũng bấm được nút (update_public); đăng nhập để chọn trang, chạy thử, huỷ mọi lần chạy, không phải chờ giữa 2 lần.
-// Mật khẩu chỉ gửi tới /api/admin/login; server trả token, giữ trong localStorage (xem admin-auth.js).
+// Mật khẩu chỉ gửi tới /api/update/login; server trả token, giữ trong localStorage (xem admin-auth.js).
 
 import { buildUrl, getMeta } from "./api.js";
 import { $, h } from "./dom.js";
@@ -35,7 +35,7 @@ function loginForm(isPublic) {
     submit.disabled = true;
     msg.textContent = "";
     try {
-      const response = await fetch(buildUrl("/admin/login"), {
+      const response = await fetch(buildUrl("/update/login"), {
         method: "POST", cache: "no-store",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ password: input.value }),

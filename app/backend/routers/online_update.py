@@ -1,11 +1,11 @@
 """Nút "Cập nhật" chạy trên GitHub Actions: ai mở web cũng bấm được.
 
 Đường dẫn (bật khi có UPDATE_GH_TOKEN + UPDATE_GH_REPO, xem main.py):
-    POST /api/admin/login             {password} -> {token, expires_at}
-    GET  /api/admin/session           {mode, admin, public, login, expires_at}
-    POST /api/admin/update            gọi workflow_dispatch của workflow update.yml -> {state: queued, cancel_key}
-    GET  /api/admin/update/status     tiến độ, đọc từ Neon pipeline_runs (kind = 'update')
-    POST /api/admin/update/cancel     huỷ lần chạy trên GitHub
+    POST /api/update/login            {password} -> {token, expires_at}
+    GET  /api/update/session          {mode, admin, public, login, expires_at}
+    POST /api/update                  gọi workflow_dispatch của workflow update.yml -> {state: queued, cancel_key}
+    GET  /api/update/status           tiến độ, đọc từ Neon pipeline_runs (kind = 'update')
+    POST /api/update/cancel           huỷ lần chạy trên GitHub
 
 Ai được làm gì (UPDATE_PUBLIC=1, mặc định):
 - Khách: bấm cập nhật cả 4 trang, chạy thật (không chọn trang, không chạy thử). Mỗi lúc chỉ 1 lần chạy; lần chạy thật
@@ -47,7 +47,7 @@ from .. import auth, cache, db
 from ..config import get_settings
 from ..errors import ApiError
 
-router = APIRouter(prefix="/admin", tags=["cập nhật"])
+router = APIRouter(prefix="/update", tags=["cập nhật"])
 
 SITES = ("vietstock", "stockbiz", "baodautu", "dantri")
 
@@ -287,7 +287,7 @@ class UpdateIn(BaseModel):
     dry_run: bool = Field(False, description="chạy thử: không ghi dữ liệu (chỉ admin)")
 
 
-@router.post("/update", status_code=202, summary="Gọi GitHub Actions chạy cập nhật")
+@router.post("", status_code=202, summary="Gọi GitHub Actions chạy cập nhật")
 def start_update(body: UpdateIn, admin: bool = Depends(viewer)):
     global _pending, _memo
     sites = list(dict.fromkeys(body.sites))
@@ -330,7 +330,7 @@ class CancelIn(BaseModel):
 NOT_OWNER = "Chỉ người bấm lần cập nhật này (trên trình duyệt đó) hoặc quản trị mới huỷ được."
 
 
-@router.post("/update/cancel", status_code=202, summary="Huỷ lần cập nhật trên GitHub")
+@router.post("/cancel", status_code=202, summary="Huỷ lần cập nhật trên GitHub")
 def cancel_update(request: Request, body: CancelIn | None = None, admin: bool = Depends(viewer)):
     global _memo
     with _lock:
@@ -379,7 +379,7 @@ def _parse_time(value: str | None) -> datetime:
         return datetime.min.replace(tzinfo=timezone.utc)
 
 
-@router.get("/update/status", summary="Tiến độ lần cập nhật mới nhất (hoặc theo run_id)")
+@router.get("/status", summary="Tiến độ lần cập nhật mới nhất (hoặc theo run_id)")
 def update_status(request: Request, admin: bool = Depends(viewer),
                   run_id: str | None = Query(None, pattern=r"^\d{8}-\d{6}$")):
     """Đọc từ Neon. Chưa có lần chạy nào: state "idle". Lần chạy thật xong lần đầu thấy thì xoá cache API.

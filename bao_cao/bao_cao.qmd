@@ -225,12 +225,12 @@ Hệ thống chia thành các khối nối với nhau qua những file có đị
 |:-----------------|:---------------------|:--------------------------------------------|
 | Crawler | Python, requests, lxml, đa luồng | Thu thập bài từ 4 trang, giới hạn tốc độ chung, thử lại, chạy tiếp từ ngày mới nhất |
 | Làm sạch | Jupyter, pandas, regex, papermill | Chuẩn hoá Unicode, bỏ chữ ký, rác, bài đăng lại |
-| Firm_extractor | Python, ProcessPool | Gắn mã chứng khoán, phân loại 6 loại bài, chọn công ty chủ thể |
+| Gắn mã | Python, ProcessPool | Gắn mã chứng khoán, phân loại 6 loại bài, chọn công ty chủ thể |
 | Mô hình sentiment | PyTorch, transformers, PhoBERT, scikit-learn | Học tiếp theo miền, tinh chỉnh, chấm 5 mức cho bài equity |
 | Cơ sở dữ liệu | PostgreSQL 18 (Neon) | Bài, công ty, lịch sử mã, cặp bài–công ty, điểm nhiều mô hình, trạng thái các lần chạy |
 | Kho nội dung | Cloudflare R2, parquet | Nội dung và sapo theo trang–tháng, model, trạng thái; sao lưu |
-| Backend | FastAPI, psycopg 3, DuckDB | API chỉ đọc: tìm công ty, số tin theo nhãn, danh sách bài, xếp hạng, chỉ số giao dịch |
-| Web | HTML, CSS, JavaScript thuần | Trang chủ, công ty, xếp hạng, duyệt tin, quản trị |
+| Backend | FastAPI, psycopg 3 | API chỉ đọc: tìm công ty, số tin theo nhãn, danh sách bài, xếp hạng, chỉ số giao dịch |
+| Web | HTML, CSS, JavaScript thuần | Trang chủ, công ty, xếp hạng, duyệt tin |
 | Cập nhật tự động | GitHub Actions, papermill | Chạy 7 bước cho bài mới, ghi tiến độ vào Neon |
 
 : Các thành phần và công nghệ sử dụng {#tbl-thanhphan}
@@ -262,9 +262,22 @@ Hệ thống thu thập tin từ bốn trang báo: Vietstock, Stockbiz, Báo Đ�
 
 Chỉ một phần của kho được dùng để huấn luyện mô hình: bài equity đăng tới hết 31/12/2025 dùng để học tiếp theo miền, và 2.031 bài được gán nhãn năm mức dùng để tinh chỉnh (@sec-thoigian). Bài đăng từ 01/2026 trở đi, và mọi bài thu thập sau này qua nút Cập nhật, chỉ chạy qua chuỗi xử lý (làm sạch, gắn mã, chấm điểm), không dùng để huấn luyện và không tính vào các thống kê trong báo cáo.
 
+## Công cụ thu thập
+
+Mỗi trang có một crawler riêng nhưng dùng chung phần tải trang, xử lý lỗi và lưu file (@tbl-congcu-crawl).
+
+| Công cụ | Dùng để |
+|:----------------------|:---------------------------------------------------------------|
+| requests | Gửi request HTTP, giữ một phiên kết nối cho mỗi trang, đặt User-Agent |
+| lxml (XPath) | Đọc HTML của trang danh sách và trang bài; đọc sitemap XML của Dân trí |
+| ThreadPoolExecutor | Tải nhiều bài song song bằng nhiều luồng |
+| pandas, parquet | Gom bài thành bảng và ghi file thô của từng trang dạng parquet |
+
+: Công cụ dùng cho crawler {#tbl-congcu-crawl}
+
 ## Định dạng dữ liệu thô
 
-Mỗi trang một file thô với các cột: đường link (khoá duy nhất), tên miền, chuyên mục, tiêu đề, sapo, từ khoá do báo gắn, ngày đăng và năm (giờ Việt Nam), nội dung (mỗi đoạn một dòng); riêng Vietstock có thêm mã kênh và nguồn. Số dòng thô của bài đăng tới hết 2025: Vietstock 162.947, Stockbiz 100.386, Dân trí 104.922, Báo Đầu tư 44.273.
+Mỗi trang một file thô với các cột: đường link (khoá duy nhất), tên miền, chuyên mục, tiêu đề, sapo, từ khoá do báo gắn, ngày đăng và năm (giờ Việt Nam), nội dung (mỗi đoạn một dòng). Số dòng thô của bài đăng tới hết 2025: Vietstock 162.947, Stockbiz 100.386, Dân trí 104.922, Báo Đầu tư 44.273.
 
 ## Quy mô thu thập
 
@@ -279,6 +292,19 @@ Số bài tăng rõ từ 2021 do Stockbiz bắt đầu có tin từ 09/2021 và 
 ## Nguyên tắc
 
 Mỗi trang một bộ dữ liệu và một bộ luật, không ghép các trang: đầu vào là file thô của trang, đầu ra là file sạch (9 cột, sắp theo ngày đăng, khoá bài là đường link). Chỉ ba cột tiêu đề, sapo và nội dung bị sửa. Luật nào cũng được đo trên kho trước khi thêm; luật chỉ khớp bài của một trang thì đặt riêng cho trang đó. Lý do của việc làm sạch là bộ gắn mã ở bước sau chạy trên văn bản này: tên tác giả như "Phú Long" hay "Trần Anh" trùng tên công ty, nên nếu để lại sẽ gắn nhầm tin sang công ty khác.
+
+## Công cụ và cách thực hiện
+
+Việc làm sạch được thực hiện trong một Jupyter notebook (@tbl-congcu-lamsach).
+
+| Công cụ | Dùng để |
+|:----------------------|:---------------------------------------------------------------|
+| pandas, pyarrow | Đọc file thô của từng trang thành bảng, lọc và sửa theo cột, ghi file sạch dạng parquet |
+| re (biểu thức chính quy) | Viết các luật nhận dòng rác, chữ ký, tiền tố nguồn, thẻ HTML |
+| unicodedata | Chuẩn hoá Unicode về dạng NFC (cùng một chữ tiếng Việt có thể được gõ bằng nhiều chuỗi mã) |
+| papermill | Chạy notebook tự động và truyền tham số khi cập nhật |
+
+: Công cụ dùng cho bước làm sạch {#tbl-congcu-lamsach}
 
 ## Các bước làm sạch
 
@@ -433,9 +459,7 @@ Theo tác giả luật, khi thử trên 210 bài đọc tay (hai mẫu 110 và 1
 
 ## Kết quả
 
-### Phân bố loại bài
-
-Hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 62,5% trong 412.114 bài của kho (@tbl-loaibai); bài không có công ty niêm yết bị loại khỏi bước sentiment. Tỉ lệ tin doanh nghiệp khác nhau rất nhiều giữa các trang (hai dòng cuối của @tbl-loaibai).
+Sau bước gắn mã và phân loại, hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 62,5% trong 412.114 bài của kho (@tbl-loaibai); bài không có công ty niêm yết bị loại khỏi bước sentiment. Tỉ lệ tin doanh nghiệp khác nhau rất nhiều giữa các trang (hai dòng cuối của @tbl-loaibai).
 
 ```{=latex}
 \Needspace{15\baselineskip}
@@ -457,13 +481,7 @@ Hai loại equity (tin công ty, tin tổng hợp và thị trường) chiếm 6
 
 \chuthich{bảng bài đã gắn mã, bài đăng tới hết 2025; tin công ty ghi theo quy tắc một chủ thể.}
 
-### Cặp bài–mã
-
-Bảng cặp bài–mã có 971.432 cặp, tức trung bình khoảng 2,4 cặp trên mỗi bài của kho, và 1.944 trong 1.945 mã của danh mục xuất hiện ít nhất một lần. Chỉ khoảng một phần năm số cặp là công ty chủ thể (194.473 cặp sau quy tắc mới); phần còn lại chỉ được nhắc qua. Về bằng chứng khớp: 84,2% số cặp khớp qua mã chứng khoán (817.968), 9,6% qua thương hiệu (93.317), 6,1% qua tên công ty (59.045), còn lại là tên rút gọn (896) và "cùng công ty" (206). Về vị trí lần nhắc đầu: 74,7% ở phần nội dung, 20,1% ở tiêu đề, 5,2% ở sapo.
-
-### Độ chính xác của bộ gắn mã và bộ lọc
-
-Độ chính xác của luật chọn một công ty chủ thể được đo trên 210 bài đọc tay như đã nêu ở @sec-motchuthe. **Chưa có tập đánh giá riêng cho bộ gắn mã và bộ lọc tin doanh nghiệp** trên kho hiện tại (kế hoạch ban đầu là khoảng 300 bài), nên báo cáo chưa đưa ra số đo độ chính xác cho hai bước này; đây là hạn chế được nêu ở Chương [-@sec-hanche].
+Xét theo cặp bài–mã, kho có 971.432 cặp, tức trung bình khoảng 2,4 cặp trên mỗi bài, và 1.944 trong 1.945 mã của danh mục xuất hiện ít nhất một lần. Chỉ khoảng một phần năm số cặp là công ty chủ thể (194.473 cặp, theo quy tắc một chủ thể); phần còn lại chỉ được nhắc qua. Về bằng chứng khớp: 84,2% số cặp khớp qua mã chứng khoán (817.968), 9,6% qua thương hiệu (93.317), 6,1% qua tên công ty (59.045), còn lại là tên rút gọn (896) và "cùng công ty" (206). Về vị trí lần nhắc đầu: 74,7% ở phần nội dung, 20,1% ở tiêu đề, 5,2% ở sapo.
 
 # Mô hình phân tích cảm xúc {#sec-mohinh}
 
@@ -473,9 +491,24 @@ Bảng cặp bài–mã có 971.432 cặp, tức trung bình khoảng 2,4 cặp 
 
 Luồng đi từ trên xuống. Kho tin doanh nghiệp đăng tới 31/12/2025 (257.619 bài) được tách câu và tách từ bằng underthesea, rồi dùng cho bước E1: PhoBERT được học tiếp theo miền bằng cách che và đoán lại chữ trên kho này, sau khi bỏ các bài có trong bộ nhãn, để làm quen với ngôn ngữ tin chứng khoán (@sec-e1). Bước E3 lấy bộ mã hoá đã học ở E1, gắn thêm đầu phân loại năm mức và tinh chỉnh trên 2.031 bài có nhãn tay (@sec-nhan và [-@sec-e3]); bài dài được cắt thành các cửa sổ theo câu (@sec-tienxuly). Cấu hình E3 được đánh giá bằng kiểm chứng chéo 5 lần, lặp lại với nhiều seed và kiểm trên một tập Holdout cố định (@sec-danhgia). Sau đó mô hình được huấn luyện lại một lần trên toàn bộ 2.031 bài, đưa lên R2 và Neon thay cho mô hình đang chạy, rồi chấm toàn bộ kho; từ xác suất năm mức của mỗi bài, hệ thống suy ra điểm sắc thái liên tục và mức hiển thị (@sec-chamkho). Mô hình được huấn luyện một lần, rồi giữ cố định để chấm cho mọi bài, kể cả bài đăng sau thời điểm huấn luyện.
 
+## Công cụ sử dụng
+
+Phần mô hình dùng PyTorch và các thư viện của Hugging Face (@tbl-congcu-mohinh).
+
+| Công cụ | Dùng để |
+|:----------------------|:---------------------------------------------------------------|
+| PyTorch | Nền tảng học sâu: chạy mô hình trên GPU, huấn luyện với độ chính xác hỗn hợp bf16 |
+| transformers (Hugging Face) | Tải PhoBERT-base-v2 và bộ tách token; mô hình che chữ cho E1 và mô hình phân loại năm mức cho E3; vòng huấn luyện Trainer (E3 viết lại hàm mất mát để thêm trọng số lớp) |
+| datasets (Hugging Face) | Đóng gói các cửa sổ văn bản đã tách token thành tập dữ liệu cho Trainer |
+| underthesea | Tách câu và tách từ tiếng Việt trước khi đưa vào PhoBERT |
+| scikit-learn | Chia fold phân tầng cho kiểm chứng chéo và tách tập Holdout |
+| pandas, NumPy, pyarrow | Đọc kho bài và file nhãn, gộp xác suất các cửa sổ về cấp bài, ghi điểm ra file parquet |
+
+: Công cụ dùng cho mô hình phân tích cảm xúc {#tbl-congcu-mohinh}
+
 ## Bộ nhãn tay {#sec-nhan}
 
-**Nguồn và quy mô.** Bộ nhãn gồm 2.031 bài, lấy từ bộ dữ liệu của đề tài (kho bài đăng từ 2010 tới 2025). Bài được nối với kho hiện tại theo đường link: 1.894 bài tìm thấy trong kho, 137 bài dùng văn bản có sẵn trong file nhãn.
+**Nguồn và quy mô.** Bộ nhãn gồm 2.031 bài, đều được tách ra từ kho bài của đề tài (bài đăng từ 2010 tới 2025).
 
 **Cách gán nhãn.** Gán ở cấp bài báo. Ba người chấm độc lập, mỗi người chấm toàn bộ 2.031 bài theo năm mức: tiêu cực, hơi tiêu cực, trung lập, hơi tích cực, tích cực. Nhãn cuối lấy theo đa số; bài ba người ba nhãn khác nhau thì phân xử. Cột nguồn nhãn của file nhãn ghi kết quả: 1.480 bài đồng thuận (72,9%), 517 bài theo đa số (25,5%), 34 bài phân xử (1,7%). Phân bố nhãn cuối theo năm mức: tiêu cực 477, hơi tiêu cực 340, trung lập 642, hơi tích cực 257, tích cực 315 (@fig-nhantay).
 
@@ -592,6 +625,10 @@ Dữ liệu được chia làm hai nơi lưu theo cách dùng (@tbl-luutru): ph�
 
 Lược đồ cơ sở dữ liệu có thể chạy lại nhiều lần; múi giờ database đặt là giờ Việt Nam (@fig-schema). Bảng bài báo không chứa nội dung và sapo.
 
+![Lược đồ cơ sở dữ liệu trên Neon: các bảng chính, khoá và quan hệ (số dòng các bảng dữ liệu tính trên bộ dữ liệu tới hết 2025)](hinh/neon_er.png){#fig-schema width=100% fig-pos="H" fig-scap="Lược đồ cơ sở dữ liệu trên Neon"}
+
+\chuthich[Ký hiệu]{PK là khoá chính, FK là khoá ngoại; ở hai đầu đường nối, hai gạch là “đúng một”, vòng tròn kèm chân chim là “không hoặc nhiều”, vòng tròn kèm một gạch là “không hoặc một”.}
+
 | Bảng | Vai trò và ràng buộc đáng chú ý |
 |:---------------------|:--------------------------------------------------------------|
 | Trang báo (4 dòng) | Bốn trang nguồn |
@@ -619,16 +656,6 @@ Bước nạp so với bản đang có trên database theo khoá rồi thêm, s�
 
 Nội dung bài được lưu thành các file parquet, mỗi trang mỗi tháng một file, gồm khoá bài, link, mã băm nội dung, sapo và nội dung, sắp theo khoá bài. Gom theo trang và tháng giữ số file ít: lấy cả kho để huấn luyện hay sao lưu chỉ cần đọc vài trăm file, thay vì hàng trăm nghìn file nếu lưu mỗi bài một file, và khi làm sạch lại chỉ những file có nội dung thay đổi (khác mã băm) mới phải ghi lại. Một file manifest liệt kê các file và mã băm của chúng, luôn được ghi sau cùng, nên bên đọc không bao giờ gặp một bộ file đang đẩy dở. Ngoài nội dung bài, R2 còn giữ file mô hình và trạng thái dùng cho nút Cập nhật (chữ ký, bảng tra cứu, vân tay luật và mô hình).
 
-```{=latex}
-\begin{landscape}
-```
-
-![Lược đồ cơ sở dữ liệu trên Neon: các bảng chính, khoá và quan hệ (số dòng các bảng dữ liệu tính trên bộ dữ liệu tới hết 2025)](hinh/neon_er.png){#fig-schema width=96% fig-pos="H" fig-scap="Lược đồ cơ sở dữ liệu trên Neon"}
-
-```{=latex}
-\end{landscape}
-```
-
 
 # Cập nhật tự động bằng GitHub Actions {#sec-capnhat}
 
@@ -652,9 +679,21 @@ Một lần cập nhật chạy trong một workflow của GitHub Actions (@fig-
 
 Ước tính thời gian một lần chạy trên máy GitHub 2 vCPU: lấy trạng thái và mô hình lần đầu 1–2 phút, crawl bốn trang 5–15 phút (Dân trí nghỉ 6 giây mỗi request), làm sạch và gắn mã khoảng 120 bài dưới 1 phút, chấm khoảng 75 bài 1–2 phút, đẩy R2 và Neon dưới 1 phút; tổng khoảng 10–20 phút.
 
+## Chạy và theo dõi trên web và GitHub
+
+Người dùng bấm nút Cập nhật trên thanh menu của web; một hộp thoại mở ra cạnh phải màn hình (@fig-ui-capnhat). Hộp thoại cho biết lần cập nhật gần nhất đã xong hay đang chạy, tiến độ của bảy bước kèm thời gian và kết quả từng bước (số bài crawl được mỗi trang, số bài còn lại sau làm sạch, số bài equity, số bài đã chấm, số file đẩy lên R2, số bài nạp lên Neon), số bài mới theo trang, 40 dòng nhật ký cuối và link tới nhật ký đầy đủ trên GitHub. Phía dưới là danh sách trang sẽ lấy bài và nút "Bắt đầu cập nhật". Trong lúc chạy, nút trên menu hiện số bước đã xong; đóng trang thì workflow vẫn chạy tiếp, mở lại là thấy tiến độ.
+
+![Hộp thoại Cập nhật trên web sau một lần chạy thành công: bảy bước, thời gian và kết quả từng bước](hinh/ui/cap_nhat.jpg){#fig-ui-capnhat width=95% fig-pos="H"}
+
+Mỗi lần bấm tạo một lần chạy của workflow "Cập nhật tin" trên GitHub Actions (@fig-ui-ghalist). Trang của một lần chạy (@fig-ui-gharun) cho biết người kích hoạt, commit được dùng, trạng thái, tổng thời gian và artifact sinh ra; nhật ký chi tiết của từng bước nằm trong job `update`.
+
+![Danh sách các lần chạy workflow "Cập nhật tin" trên GitHub Actions](hinh/ui/gha_list.jpg){#fig-ui-ghalist width=95% fig-pos="H"}
+
+![Trang tóm tắt một lần chạy workflow trên GitHub Actions](hinh/ui/gha_run.jpg){#fig-ui-gharun width=95% fig-pos="H"}
+
 ## Các cơ chế bảo đảm
 
-- **Thứ tự ghi:** R2 trước Neon; Neon ghi trong một giao dịch; manifest R2 ghi sau cùng. Lần chạy lỗi không để lại dữ liệu dở trên web; lần sau crawl lại (bài chưa lên Neon vẫn nằm trong khoảng lùi 3 ngày) nên không mất bài.
+- **Thứ tự ghi:** đẩy các file nội dung lên R2, ghi manifest của R2 sau cùng, rồi mới nạp Neon trong một giao dịch. Lần chạy lỗi không để lại dữ liệu dở trên web; lần sau crawl lại (bài chưa lên Neon vẫn nằm trong khoảng lùi 3 ngày) nên không mất bài.
 - **Vân tay:** các bước extract và score chỉ chạy nếu luật và mô hình khớp vân tay lưu trên R2; khác thì dừng. Chạy tăng dần chỉ an toàn khi điều kiện "kết quả bằng chạy đầy đủ" còn đúng; vân tay là cách phát hiện khi nó bị vi phạm. Đây cũng là lý do phải nạp lại và chấm lại cả kho khi đổi mô hình hay đổi luật gắn mã.
 - **Theo dõi:** mỗi lần chạy ghi một dòng vào bảng lần chạy với trạng thái từng bước, 40 dòng log cuối, link lần chạy trên GitHub và nhịp tim ít nhất 30 giây một lần; mất nhịp tim quá 5 phút thì coi là đã chết. Mỗi lúc chỉ một lần chạy (chặn bằng workflow và kiểm tra trong Neon).
 - **Giới hạn thời gian:** crawl tự dừng sau 2 giờ và gộp bài đã tải; workflow giới hạn 180 phút.
@@ -662,51 +701,54 @@ Một lần cập nhật chạy trong một workflow của GitHub Actions (@fig-
 
 ## Phân quyền và bảo mật
 
-- **Khách** bấm được nút Cập nhật (chạy cả bốn trang, chạy thật), mỗi lần cách lần chạy thật trước ít nhất 30 phút; người bấm nhận khoá để huỷ đúng lần mình bấm.
-- **Quản trị viên** (đăng nhập ở trang quản trị) chọn từng trang, chạy thử, huỷ mọi lần chạy, không bị chặn thời gian chờ. Mật khẩu chỉ được lưu dạng băm scrypt; token ký HMAC có hạn; sai mật khẩu 5 lần trong 15 phút từ một IP thì tạm khoá đăng nhập.
 - **Bí mật:** chuỗi kết nối Neon của role chỉ có quyền ghi các bảng cần thiết, token R2 của riêng bucket, đặt trong GitHub Secrets; backend dùng role chỉ đọc; token GitHub fine-grained chỉ có quyền Actions của repo; đầu vào do người bấm gõ đi qua biến môi trường chứ không chèn thẳng vào lệnh shell; file chứa bí mật cục bộ không được đưa lên git.
-
-Lịch chạy hằng ngày (6:00 sáng giờ Việt Nam) đã viết sẵn trong workflow nhưng chưa bật; hiện cập nhật là khi có người bấm nút.
 
 # Backend và giao diện web {#sec-web}
 
 ## Backend FastAPI
 
-Backend chỉ đọc cơ sở dữ liệu và trả JSON nên bản triển khai chỉ cần thư viện web (FastAPI, psycopg, DuckDB), không kéo theo PyTorch hay pandas. Các điểm kỹ thuật chính:
+Backend là một ứng dụng FastAPI, chỉ đọc cơ sở dữ liệu trên Neon và trả JSON cho web. Bản triển khai chỉ cần vài thư viện web, không kéo theo PyTorch hay pandas của phần mô hình (@tbl-backend-congcu).
 
-- **Kết nối:** psycopg 3 với nhóm kết nối (1–5 kết nối); tắt prepared statement vì chuỗi kết nối "pooled" của Neon đi qua PgBouncer; đóng kết nối rảnh trước khi Neon tự ngủ; mỗi câu truy vấn tối đa 8 giây; Neon vừa thức dậy mất 3–5 giây nên có nạp sẵn dữ liệu ở lúc khởi động.
-- **Phiên bản dữ liệu và cache:** bộ nhớ đệm trong tiến trình, tự xoá khi cơ sở dữ liệu có dữ liệu mới (so với lần nạp cuối ghi trong bảng cài đặt, hỏi lại tối đa 30 giây một lần), cùng một khoá đang tính thì các request khác chờ kết quả thay vì tính trùng, cơ sở dữ liệu lỗi tạm thời thì trả bản cũ nếu còn. Thời hạn dùng của một mục là 10 phút.
-- **Số liệu tổng hợp trong bộ nhớ** : cả 1.100 ngày gần nhất được gom thành khoảng vài chục nghìn nhóm theo (ngày, công ty, nguồn, loại bài, nhãn, mức), nạp một lần (một vòng đi–về tới Neon), nên bảng xếp hạng, chuỗi thời gian, độ rộng thị trường và mã biến động tính trong vài mili giây. Theo số đo của nhóm khi tối ưu (tháng 12/2026, chưa có script tái lập), thời gian xếp hạng giảm từ khoảng 468 ms xuống 4 ms và danh sách bài từ 609 ms xuống 74 ms.
-- **Giới hạn tần suất** 120 request/phút/IP, trả mã 429 kèm thời gian chờ; có tiêu đề cache cho các phản hồi đọc.
-- **Bản quyền:** API chi tiết một bài chỉ trả sapo, đọc từ R2; lỗi R2 không làm hỏng phản hồi.
+| Công cụ | Dùng để |
+|:----------------------|:---------------------------------------------------------------|
+| FastAPI, Uvicorn | Khai báo các API; Uvicorn là server chạy ứng dụng; FastAPI phục vụ luôn các file của web ở "/" và tự sinh trang tài liệu API |
+| Pydantic, pydantic-settings | Khai báo dạng dữ liệu vào/ra của từng API (kiểm tham số, sinh tài liệu); đọc cấu hình và chuỗi kết nối từ biến môi trường |
+| psycopg 3, psycopg-pool | Kết nối PostgreSQL trên Neon, giữ sẵn một nhóm kết nối để dùng lại |
+| Thư viện chuẩn Python (`urllib`) | Gọi API của GitHub cho nút Cập nhật |
 
-| Nhóm chức năng | Nội dung |
-|:--------------------------------|:------------------------------------------------------|
-| Kiểm tra và thông tin chung | Kiểm tra server; ngày cuối có dữ liệu, các nguồn, loại bài, mô hình đang hiển thị |
-| Tìm công ty | Tìm theo mã hoặc tên; gõ không dấu vẫn ra ("hoa phat" thành HPG) |
-| Thông tin công ty | Thông tin công ty, lịch sử mã, các tên gọi |
-| Tổng hợp theo công ty | Số tin theo nhãn, nguồn, loại bài; số tin theo ngày, tuần, tháng |
-| Bài của công ty | Danh sách bài của công ty, lọc theo nhãn hoặc mức, sắp theo ngày hoặc điểm |
-| Chỉ số giao dịch của một mã | So với kỳ trước, mức đưa tin, tin nổi bật |
-| Duyệt bài | Duyệt bài theo loại, nguồn, ngày, mã, tiêu đề; chi tiết một bài |
-| Xếp hạng | Xếp hạng mã theo tin tức |
-| Thị trường | Tổng quan thị trường; mã biến động; tin tích cực hoặc tiêu cực nổi bật |
-| Quản trị | Đăng nhập quản trị, gọi, theo dõi và huỷ cập nhật |
+: Công cụ dùng cho backend {#tbl-backend-congcu}
 
-: Các nhóm chức năng của API {#tbl-endpoint}
+Các điểm chính trong cách thực hiện backend (các nhóm API ở @tbl-endpoint):
+
+- **Đọc Neon:** một nhóm 1–5 kết nối mở sẵn khi khởi động; mỗi truy vấn chỉ mất một vòng đi–về, giới hạn 8 giây.
+- **Tính sẵn số liệu:** các cặp bài–công ty của 1.100 ngày gần nhất được gom nhóm và giữ trong bộ nhớ, nên bảng xếp hạng và chuỗi thời gian tính trong vài mili giây thay vì truy vấn Neon mỗi lần.
+- **Bộ nhớ đệm:** kết quả API được giữ 10 phút và tự xoá khi có dữ liệu mới.
+- **Xử lý chung:** giới hạn 120 request/phút/IP, nén gzip, trả lỗi cùng một dạng JSON có thông báo tiếng Việt.
+- **Nút Cập nhật:** backend gọi GitHub để chạy workflow cập nhật (Chương [-@sec-capnhat]) và đọc tiến độ từ Neon.
+
+| Nhóm API | Đường dẫn | Chức năng |
+|:----------------|:------------------------------|:----------------------------------------|
+| Chung | `/api/health`, `/api/meta` | Kiểm tra server; ngày cuối có dữ liệu, các nguồn, loại bài, mô hình đang hiển thị |
+| Công ty | `/api/companies`, `/api/companies/{mã}` | Tìm công ty theo mã hoặc tên (gõ không dấu vẫn ra, "hoa phat" thành HPG); thông tin công ty, lịch sử mã, các tên gọi |
+| | `…/{mã}/summary`, `…/{mã}/timeseries`, `…/{mã}/articles` | Số tin theo nhãn, nguồn, loại bài; số tin theo ngày, tuần, tháng; danh sách bài của công ty, lọc theo nhãn hoặc mức |
+| Thông tin giao dịch | `…/{mã}/insights`, `/api/market/overview`, `/api/market/movers`, `/api/market/signals` | So với kỳ trước, mức đưa tin, tin nổi bật của một mã; tổng quan thị trường, mã biến động, tin tích cực hoặc tiêu cực nổi bật |
+| Xếp hạng | `/api/rankings` | Xếp hạng mã theo tin tức |
+| Bài báo | `/api/articles`, `/api/articles/counts` | Duyệt bài theo loại, nguồn, ngày, mã, tiêu đề; số bài của từng loại |
+| Cập nhật | `/api/update…` | Gọi, theo dõi và huỷ cập nhật |
+
+: Các nhóm API của backend {#tbl-endpoint}
 
 ## Các chỉ số trên web
 
-Mọi chỉ số đều đơn giản và giải thích được, luôn kèm cỡ mẫu; mẫu nhỏ được gắn nhãn "mẫu nhỏ" chứ không bị ẩn. Cửa sổ thời gian luôn kết thúc ở ngày cuối có dữ liệu, không tính tới hôm nay, vì dữ liệu có thể trễ. Chỉ các cặp công ty chủ thể được tính.
+Các chỉ số trên web chỉ tính trên những cặp mà công ty là chủ thể của bài. Mọi cửa sổ thời gian đều tính lùi từ ngày cuối cùng có dữ liệu chứ không từ hôm nay, vì tin mới có thể chưa kịp cập nhật.
 
-- **Điểm sắc thái** của một nhóm tin là trung bình điểm $s$ từng tin đã chấm, từ $-1$ tới $+1$. "So với kỳ trước" so với kỳ liền trước có cùng độ dài.
-- **Mức đưa tin thường ngày** là số tin trung bình mỗi ngày của 30 ngày liền trước kỳ đang xem. **Tăng đột biến**: số tin mỗi ngày trong kỳ từ 2 lần mức thường ngày trở lên và có ít nhất 3 tin.
-- **Mẫu nhỏ** (mẫu nhỏ): dưới 5 tin đã chấm, điểm còn nhiễu.
-- **Độ rộng thị trường:** tỉ lệ mã nghiêng tích cực hoặc tiêu cực, tức điểm trung bình của mã trong cửa sổ từ $+0{,}15$ trở lên hoặc từ $-0{,}15$ trở xuống, chỉ tính mã đủ số tin đã chấm tối thiểu.
-- **Mã biến động:** mã có điểm trung bình đổi nhiều nhất so với kỳ trước (cần đủ tin ở cả hai kỳ), và mã tăng đột biến theo định nghĩa trên.
-- **Tin tín hiệu mạnh:** tin có điểm cao nhất hoặc thấp nhất trong những ngày gần nhất, mỗi bài một dòng.
+Chỉ số cơ bản là điểm sắc thái của một nhóm tin, bằng trung bình điểm $s$ của các tin đã chấm, nằm trong khoảng $-1$ tới $+1$. Khi so với kỳ trước, nhóm dùng kỳ liền trước có cùng số ngày. Nếu nhóm có dưới 5 tin đã chấm, web vẫn hiện điểm nhưng gắn nhãn "mẫu nhỏ" để người xem biết con số còn dễ dao động.
 
-## Xếp hạng mã theo tin tức
+Để biết một mã có đang được báo chí chú ý bất thường hay không, nhóm lấy số tin trung bình mỗi ngày của 30 ngày trước kỳ đang xem làm mức nền. Mã được coi là tăng đột biến khi số tin mỗi ngày trong kỳ gấp từ 2 lần mức nền trở lên và có ít nhất 3 tin.
+
+Trang chủ dùng thêm hai chỉ số tổng hợp. Mã biến động gồm các mã có điểm trung bình thay đổi nhiều nhất so với kỳ trước, với điều kiện cả hai kỳ đều đủ tin, cùng các mã tăng đột biến. Mục tin tín hiệu mạnh liệt kê các bài có điểm cao nhất và thấp nhất trong mấy ngày gần đây.
+
+## Xếp hạng mã theo tin tức {#sec-xephang}
 
 Với mỗi mã, trong cửa sổ $N$ ngày tính lùi từ ngày cuối có dữ liệu, chỉ xét các cặp công ty chủ thể đã chấm điểm:
 
@@ -718,19 +760,60 @@ Nếu giữ ngưỡng 5 tin cho mọi cửa sổ thì bảng một đến ba ng�
 
 ## Giao diện web
 
-Web viết bằng HTML, CSS và JavaScript ES module thuần, không có bước build, được chính FastAPI phục vụ ở "/"; biểu đồ tự vẽ bằng SVG. Mọi bộ lọc nằm trên URL nên gửi link là mở đúng màn hình. Giao diện được thiết kế lại cho người theo dõi tin và giao dịch (tháng 12/2026), hỗ trợ nền sáng và tối.
-
-| Trang | Nội dung |
-|:------------------|:--------------------------------------------------------------|
-| Trang chủ | Thanh trạng thái (dữ liệu tới ngày nào, bao nhiêu tin mới từ lần xem trước); 4 chỉ số 7 ngày (số bài, sắc thái, độ rộng thị trường, mã tin tăng đột biến); sắc thái và độ rộng 30 ngày; mã theo dõi; điểm nóng; tin tín hiệu mạnh 3 ngày; mã tốt nhất và tệ nhất; dòng tin doanh nghiệp theo giờ |
-| Trang công ty | Ô tìm mã có gợi ý, khoảng ngày, nguồn; thẻ số tin theo nhãn (bấm để lọc); biểu đồ theo kỳ; "nhịp tin" và tin nổi bật; danh sách tin sắp theo ngày, tích cực nhất, tiêu cực nhất |
-| Trang xếp hạng | Bảng xếp hạng sáu tab: tích cực nhất, tiêu cực nhất, nhiều tin nhất, tin tăng đột biến, sắc thái cải thiện, sắc thái suy yếu; cửa sổ 1, 3, 7, 30, 90 ngày hoặc tuỳ chọn tới 365 ngày (tab biến động tới 90 ngày) |
-| Trang bài báo | Duyệt mọi tin theo loại, nguồn, khoảng ngày, công ty, tìm trong tiêu đề |
-| Trang quản trị | Đăng nhập quản trị cho nút Cập nhật |
-
-: Các trang web {#tbl-trang}
+Web viết bằng HTML, CSS và JavaScript ES module thuần, không có bước build, được chính FastAPI phục vụ ở "/"; biểu đồ tự vẽ bằng SVG. Mọi bộ lọc nằm trên URL nên gửi link là mở đúng màn hình. Web có bốn trang chính (trang chủ, tin tức, xếp hạng, công ty); các ảnh dưới đây chụp từ web chạy trên dữ liệu thật.
 
 Danh sách mã theo dõi được lưu trong trình duyệt của người dùng (không cần đăng nhập, không gửi lên máy chủ). Trang có chân trang luôn ghi: nhãn tích cực hoặc tiêu cực do mô hình tự động chấm trên nội dung tin, chỉ để tham khảo, không phải khuyến nghị đầu tư.
+
+**Thanh menu chung.** Mọi trang có cùng thanh menu: link tới trang chủ, tin tức và xếp hạng; ô tìm công ty (phím tắt "/"); ngày cuối có dữ liệu; nút chuyển nền sáng/tối; nút Cập nhật (Chương [-@sec-capnhat]). Dưới menu là dải "Được nhắc nhiều · 7 ngày" chạy ngang, mỗi mã kèm số tin và thanh phân bố năm mức. Ô tìm công ty gợi ý ngay khi gõ, gõ không dấu vẫn ra; mỗi gợi ý ghi mã, tên, sàn, trạng thái niêm yết và số tin trong kho (@fig-ui-timkiem).
+
+![Ô tìm công ty: gõ "hoa phat" ra HPG và các công ty có tên gần giống](hinh/ui/tim_kiem.jpg){#fig-ui-timkiem width=95% fig-pos="H"}
+
+### Trang chủ
+
+Trang chủ cho cái nhìn chung về tin doanh nghiệp những ngày gần nhất (@fig-ui-trangchu1, @fig-ui-trangchu2, @fig-ui-trangchu3):
+
+- **Ba chỉ số 7 ngày:** số tin doanh nghiệp (kèm thay đổi so với 7 ngày trước), tỉ lệ tin tích cực/tiêu cực kèm thanh năm mức, số mã có tin tăng đột biến.
+- **Thị trường 30 ngày:** biểu đồ đường điểm sắc thái trung bình mỗi ngày; rê chuột vào một ngày để xem điểm và số tin, ngày ít tin được vẽ mờ.
+- **Mã theo dõi:** người dùng thêm mã vào danh sách riêng để thấy tin dồn dập, đổi sắc thái và tin mới nhất của các mã đó.
+- **Điểm nóng:** ba cột tin tăng đột biến, sắc thái cải thiện, sắc thái suy yếu; chọn ngày cuối, 3 ngày hoặc 7 ngày; có mục "Cách tính" giải thích chỉ số.
+- **Tin tín hiệu mạnh:** các tin tiêu cực nhất và tích cực nhất trong 3 ngày, kèm điểm, mã, nguồn và giờ đăng.
+- **Được đánh giá tốt nhất / tệ nhất:** năm mã đứng đầu mỗi chiều trong 7 ngày, kèm số tin, phân bố năm mức và thay đổi hạng; link tới bảng xếp hạng đầy đủ.
+- **Dòng tin doanh nghiệp:** tin mới nhất theo giờ, chia theo ngày, lọc được theo nguồn, có nút "Xem thêm tin".
+
+![Trang chủ (phần đầu): ba chỉ số 7 ngày, thị trường 30 ngày, mã theo dõi](hinh/ui/trang_chu_1.jpg){#fig-ui-trangchu1 width=95% fig-pos="H"}
+
+![Trang chủ (phần giữa): điểm nóng và tin tín hiệu mạnh](hinh/ui/trang_chu_2.jpg){#fig-ui-trangchu2 width=95% fig-pos="H"}
+
+![Trang chủ (phần cuối): mã được đánh giá tốt nhất, tệ nhất và dòng tin doanh nghiệp](hinh/ui/trang_chu_3.jpg){#fig-ui-trangchu3 width=95% fig-pos="H"}
+
+### Trang công ty
+
+Trang công ty mở khi chọn một mã từ ô tìm kiếm hoặc bấm vào mã ở bất kỳ đâu trên web (@fig-ui-congty1, @fig-ui-congty2):
+
+- **Phần đầu:** tên, mã, sàn, nút "Theo dõi" (thêm vào danh sách mã theo dõi) và vòng tròn tỉ lệ tin theo năm mức.
+- **Nhịp tin gần đây:** số tin 7 ngày so với mức thường ngày của 30 ngày trước, điểm sắc thái 7 ngày, biểu đồ số tin mỗi ngày; kèm một đoạn giải thích cách tính.
+- **Bộ lọc:** khoảng ngày nhanh (1 tháng, 3 tháng, 1 năm, tất cả) hoặc chọn ngày, chọn nguồn, công tắc "Tính cả bài chỉ nhắc qua công ty" (mặc định chỉ tính bài có công ty là chủ thể).
+- **Năm thẻ số tin theo mức** (tích cực, hơi tích cực, trung tính, hơi tiêu cực, tiêu cực), bấm vào thẻ để lọc danh sách tin.
+- **Biểu đồ số tin theo tuần** (hoặc theo ngày, tháng tuỳ độ dài khoảng ngày), chia cột theo mức, theo tích cực/tiêu cực hoặc theo nguồn.
+- **Danh sách tin** về công ty, sắp theo mới nhất, tích cực nhất hoặc tiêu cực nhất; mỗi tin có nhãn, nguồn, ngày và link tới bài gốc; bên cạnh là tin nổi bật 30 ngày và số tin theo nguồn.
+
+![Trang công ty FPT: phần đầu, nhịp tin gần đây, bộ lọc và năm thẻ số tin](hinh/ui/cong_ty_1.jpg){#fig-ui-congty1 width=95% fig-pos="H"}
+
+![Trang công ty FPT: biểu đồ số tin theo tuần, danh sách tin và tin nổi bật 30 ngày](hinh/ui/cong_ty_2.jpg){#fig-ui-congty2 width=95% fig-pos="H"}
+
+### Trang xếp hạng
+
+Trang xếp hạng hiện bảng xếp hạng mã theo tin tức (Mục [-@sec-xephang]) với sáu tab: tích cực nhất, tiêu cực nhất, nhiều tin nhất, tin tăng đột biến, sắc thái cải thiện, sắc thái suy yếu. Cửa sổ chọn 1, 3, 7, 30, 90 ngày hoặc tự gõ tới 365 ngày (tab biến động tới 90 ngày), lọc được theo nguồn. Bảng tích cực/tiêu cực (@fig-ui-xephang1) có phân bố năm mức, số tin, điểm xếp hạng, thay đổi điểm và thay đổi hạng so với cửa sổ liền trước ("Mới" nếu kỳ trước chưa được xếp). Tab tin tăng đột biến (@fig-ui-xephang2) có số tin trong kỳ, mức thường ngày, số lần gấp và điểm trung bình.
+
+![Trang xếp hạng, tab tích cực nhất, cửa sổ 30 ngày](hinh/ui/xep_hang_1.jpg){#fig-ui-xephang1 width=95% fig-pos="H"}
+
+![Trang xếp hạng, tab tin tăng đột biến](hinh/ui/xep_hang_2.jpg){#fig-ui-xephang2 width=95% fig-pos="H"}
+
+### Trang tin tức
+
+Trang tin tức duyệt mọi tin trong kho (@fig-ui-tintuc). Cột trái lọc theo loại tin (tin doanh nghiệp, thị trường và tổng hợp, kinh tế chung, tin khác, quảng cáo, tất cả), theo năm mức sắc thái và theo nguồn. Phía trên danh sách là ô tìm trong tiêu đề, khoảng ngày nhanh (ngày cuối, 3, 7, 30 ngày) và cách sắp xếp. Tin được chia theo ngày; mỗi tin có mã công ty tô màu theo sắc thái, nguồn, giờ đăng và link tới bài gốc.
+
+![Trang tin tức với bộ lọc loại tin, sắc thái và nguồn](hinh/ui/tin_tuc.jpg){#fig-ui-tintuc width=95% fig-pos="H"}
 
 # Thực nghiệm và phân tích dữ liệu {#sec-thucnghiem}
 

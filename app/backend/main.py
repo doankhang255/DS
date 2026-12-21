@@ -100,7 +100,7 @@ def _client_ip(request: Request) -> str:
 async def limit_and_cache_headers(request: Request, call_next):
     global _last_sweep
     path = request.url.path
-    # /api/admin cũng tính (khung tiến độ nút Cập nhật hỏi 3 giây/lần = 20 lần/phút, dưới mức 120).
+    # /api/update cũng tính (khung tiến độ nút Cập nhật hỏi 3 giây/lần = 20 lần/phút, dưới mức 120).
     if path.startswith("/api/") and settings.rate_limit_per_minute > 0:
         ip = _client_ip(request)
         now = time.monotonic()
@@ -122,7 +122,7 @@ async def limit_and_cache_headers(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     if path.startswith("/api/"):
         cacheable = (request.method == "GET" and response.status_code == 200 and path != "/api/health"
-                     and not path.startswith("/api/admin/"))
+                     and not path.startswith("/api/update"))
         response.headers.setdefault("Cache-Control", "public, max-age=60" if cacheable else "no-store")
     else:
         # Web tĩnh: không có header này trình duyệt tự giữ file JS cũ, sửa code xong người xem vẫn chạy bản cũ.
@@ -136,8 +136,9 @@ for module in (meta, companies, rankings, insights, articles):
 if settings.update_mode == "github":    # nút Cập nhật gọi GitHub Actions (ai cũng bấm được, trừ khi UPDATE_PUBLIC=0)
     app.include_router(online_update.router, prefix="/api")
 else:
-    @app.api_route("/api/admin/{rest:path}", methods=["GET", "POST"], include_in_schema=False)
-    def update_disabled(rest: str):
+    @app.api_route("/api/update", methods=["GET", "POST"], include_in_schema=False)
+    @app.api_route("/api/update/{rest:path}", methods=["GET", "POST"], include_in_schema=False)
+    def update_disabled(rest: str = ""):
         raise ApiError(404, "update_disabled", "Nút Cập nhật chưa bật: đặt UPDATE_GH_TOKEN + UPDATE_GH_REPO "
                        "để chạy trên GitHub Actions.")
 
