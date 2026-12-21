@@ -526,7 +526,9 @@ Khi huấn luyện, mỗi cửa sổ mang nhãn của bài mẹ; khi đánh giá
 
 ## E1: học tiếp theo miền (DAPT) {#sec-e1}
 
-Mô hình xuất phát là PhoBERT-base-v2 của VinAI [2], được học tiếp theo miền (domain-adaptive pretraining) [3] trước khi tinh chỉnh. Kho dùng để học tiếp gồm các bài equity đăng tới 31/12/2025 (257.619 bài). Để lúc đánh giá mô hình chưa từng "đọc" văn bản của bài kiểm tra, 2.031 bài có trong file nhãn bị loại khỏi kho, còn 255.508 bài. Các câu đã tách từ được đóng gói thành khối không quá 256 token, không cắt giữa câu và không nối hai bài, ra 640.666 khối, giữ 5% (32.034 khối) để đo perplexity. Mục tiêu là che chữ (masked language modeling) với 15% token bị che động. Siêu tham số: 3 epoch, batch 8 nhân tích luỹ gradient 8 (hiệu dụng 64), tốc độ học $5\times10^{-5}$, warmup 5%, weight decay 0,01, bf16; batch 8 để vừa 8 GB bộ nhớ GPU. Lần chạy mất khoảng 9,5 giờ (28.530 bước); perplexity trên tập giữ lại giảm từ 6,21 xuống 2,92, tức mô hình đã thích nghi rõ với ngôn ngữ tin chứng khoán.
+Mô hình xuất phát là PhoBERT-base-v2 của VinAI [2], được học tiếp theo miền (domain-adaptive pretraining) [3] trước khi tinh chỉnh. Kho dùng để học tiếp gồm các bài equity đăng tới 31/12/2025 (257.619 bài). Để lúc đánh giá mô hình chưa từng "đọc" văn bản của bài kiểm tra, 2.031 bài có trong file nhãn bị loại khỏi kho, còn 255.508 bài. Các câu đã tách từ được đóng gói thành khối không quá 256 token, không cắt giữa câu và không nối hai bài, ra 640.666 khối, giữ 5% (32.034 khối) để đo perplexity. Mục tiêu là che chữ (masked language modeling) với 15% token bị che động. Siêu tham số: 3 epoch, batch 8 nhân tích luỹ gradient 8 (hiệu dụng 64), tốc độ học $5\times10^{-5}$, warmup 5%, weight decay 0,01, bf16; batch 8 để vừa 8 GB bộ nhớ GPU. Lần chạy mất khoảng 9,5 giờ (28.530 bước); perplexity trên tập giữ lại giảm từ 6,19 xuống 2,92, tức mô hình đã thích nghi rõ với ngôn ngữ tin chứng khoán. Loss giảm mạnh trong 500 bước đầu rồi giảm chậm và đều qua cả ba epoch; train loss luôn ở sát trên eval loss, không có dấu hiệu quá khớp (@fig-dapt).
+
+![Train loss và eval loss khi học tiếp theo miền (train loss đã chia cho số bước tích luỹ gradient để cùng thang với eval loss)](hinh/dapt_loss.png){#fig-dapt width=90%}
 
 ## E3: tinh chỉnh toàn phần {#sec-e3}
 
@@ -746,7 +748,7 @@ Chỉ số cơ bản là điểm sắc thái của một nhóm tin, bằng trung
 
 Để biết một mã có đang được báo chí chú ý bất thường hay không, nhóm lấy số tin trung bình mỗi ngày của 30 ngày trước kỳ đang xem làm mức nền. Mã được coi là tăng đột biến khi số tin mỗi ngày trong kỳ gấp từ 2 lần mức nền trở lên và có ít nhất 3 tin.
 
-Trang chủ dùng thêm hai chỉ số tổng hợp. Mã biến động gồm các mã có điểm trung bình thay đổi nhiều nhất so với kỳ trước, với điều kiện cả hai kỳ đều đủ tin, cùng các mã tăng đột biến. Mục tin tín hiệu mạnh liệt kê các bài có điểm cao nhất và thấp nhất trong mấy ngày gần đây.
+Trang chủ dùng thêm hai chỉ số tổng hợp. Mã biến động gồm các mã có điểm trung bình thay đổi nhiều nhất so với kỳ trước, với điều kiện cả hai kỳ đều đủ tin. Mục tin tín hiệu mạnh liệt kê các bài có điểm cao nhất và thấp nhất trong mấy ngày gần đây.
 
 ## Xếp hạng mã theo tin tức {#sec-xephang}
 
@@ -775,7 +777,7 @@ Trang chủ cho cái nhìn chung về tin doanh nghiệp những ngày gần nh�
 - **Ba chỉ số 7 ngày:** số tin doanh nghiệp (kèm thay đổi so với 7 ngày trước), tỉ lệ tin tích cực/tiêu cực kèm thanh năm mức, số mã có tin tăng đột biến.
 - **Thị trường 30 ngày:** biểu đồ đường điểm sắc thái trung bình mỗi ngày; rê chuột vào một ngày để xem điểm và số tin, ngày ít tin được vẽ mờ.
 - **Mã theo dõi:** người dùng thêm mã vào danh sách riêng để thấy tin dồn dập, đổi sắc thái và tin mới nhất của các mã đó.
-- **Điểm nóng:** ba cột tin tăng đột biến, sắc thái cải thiện, sắc thái suy yếu; chọn ngày cuối, 3 ngày hoặc 7 ngày; có mục "Cách tính" giải thích chỉ số.
+- **Điểm nóng:** hai cột sắc thái cải thiện và sắc thái suy yếu; chọn ngày cuối, 3 ngày hoặc 7 ngày; có mục "Cách tính" giải thích chỉ số.
 - **Tin tín hiệu mạnh:** các tin tiêu cực nhất và tích cực nhất trong 3 ngày, kèm điểm, mã, nguồn và giờ đăng.
 - **Được đánh giá tốt nhất / tệ nhất:** năm mã đứng đầu mỗi chiều trong 7 ngày, kèm số tin, phân bố năm mức và thay đổi hạng; link tới bảng xếp hạng đầy đủ.
 - **Dòng tin doanh nghiệp:** tin mới nhất theo giờ, chia theo ngày, lọc được theo nguồn, có nút "Xem thêm tin".
@@ -850,10 +852,6 @@ Khác biệt này có thể có hai nguyên nhân cùng tồn tại, và dữ li
 
 Báo cáo **không** khẳng định các dao động này phản ánh điều kiện thị trường, vì thành phần bài theo năm cũng thay đổi (tỉ lệ loại bài, các kênh được crawl). Chỉ có thể nói điểm trung bình theo năm biến thiên rõ và cùng chiều giữa các trang ở một số năm.
 
-## Đánh giá vận hành đầu–cuối
-
-Hệ thống đã chạy thật trọn luồng: dữ liệu bốn trang được làm sạch, gắn mã, chấm điểm và nạp lên Neon; web đọc dữ liệu thật, tra cứu theo mã và xếp hạng theo cửa sổ tuỳ chọn; nút Cập nhật chạy trên GitHub Actions. Các lần chạy thử đã phát hiện và sửa hai vấn đề vận hành thực tế (Báo Đầu tư lần ngược quá sâu vì thiếu "trạng thái" từ kho cục bộ, và Stockbiz timeout khi chạy nhiều luồng). Chưa có kiểm thử tự động cho API hay các luật (Chương [-@sec-hanche]).
-
 # Hạn chế đã biết {#sec-hanche}
 
 Mục này liệt kê những điều hệ thống chưa làm được hoặc chưa kiểm chứng được, xếp theo mức ảnh hưởng tới độ tin cậy của kết luận. Mỗi hạn chế ghi rõ bằng chứng.
@@ -862,22 +860,19 @@ Mục này liệt kê những điều hệ thống chưa làm được hoặc ch
 
 1. **Bộ nhãn nhỏ.** 2.031 bài, ngày đăng trong 2010–2025, trong khi mô hình được dùng để chấm 257.619 bài. Mọi số F1 chỉ nói về văn phong của bộ nhãn; với phần còn lại của kho, không có nhãn nào để biết mô hình đúng bao nhiêu.
 2. **Phân bố sắc thái khác nhau giữa các trang chưa giải thích được** (@fig-mucnguon, @sec-sactheotrang). Bảng xếp hạng và chỉ số tổng hợp trộn bài của các trang, nên mã được đưa tin nhiều bởi các trang "dễ tích cực" có thể được điểm cao hơn vì lý do văn phong chứ không phải nội dung.
-3. **Thiếu số đo chi tiết và so sánh.** Báo cáo không có F1 từng lớp, ma trận nhầm lẫn năm mức, hay số của nhánh từ điển và học máy truyền thống để so sánh.
-4. **Quy tắc lùi mức cực mới kiểm trên bộ nhãn** (@sec-lui): trên 2.031 bài có nhãn tay, quy tắc đổi 2,6% số bài và không ảnh hưởng đáng kể tới chất lượng (macro-F1 CV từ 0,671 xuống 0,669, Holdout từ 0,660 lên 0,663). Trên cả kho, quy tắc đổi 12.945 bài (5,0%), tỉ lệ cao hơn trên bộ nhãn, nên tác động trên phần kho ngoài bộ nhãn chưa đo được.
-5. **Nhãn cấp bài, không theo từng công ty.** Một bài về hai công ty (ví dụ "VietinBank thoái vốn tại SGB") có thể tốt với bên này và xấu với bên kia, nhưng mô hình cho một điểm cho cả bài. Quy tắc một chủ thể giảm vấn đề này (chỉ giữ một công ty hoặc bỏ cả hai) chứ không giải quyết: khoảng 10% bài trong số bài hai chủ thể bị bỏ sót chủ thể thật (số đo trên 210 bài). Sentiment theo đoạn văn của từng công ty (hướng "cách 2") chưa làm.
-6. **Xác suất chưa được hiệu chỉnh.** Xác suất lớn nhất có trung vị 0,837 nhưng không có phép đo độ chính xác tương ứng; không nên đọc nó như độ tin cậy thật.
+3. **Quy tắc lùi mức cực mới kiểm trên bộ nhãn** (@sec-lui): trên 2.031 bài có nhãn tay, quy tắc đổi 2,6% số bài và không ảnh hưởng đáng kể tới chất lượng (macro-F1 CV từ 0,671 xuống 0,669, Holdout từ 0,660 lên 0,663). Trên cả kho, quy tắc đổi 12.945 bài (5,0%), tỉ lệ cao hơn trên bộ nhãn, nên tác động trên phần kho ngoài bộ nhãn chưa đo được.
+4. **Nhãn cấp bài, không theo từng công ty.** Một bài về hai công ty (ví dụ "VietinBank thoái vốn tại SGB") có thể tốt với bên này và xấu với bên kia, nhưng mô hình cho một điểm cho cả bài. Quy tắc một chủ thể giảm vấn đề này (chỉ giữ một công ty hoặc bỏ cả hai) chứ không giải quyết: khoảng 10% bài trong số bài hai chủ thể bị bỏ sót chủ thể thật (số đo trên 210 bài). Sentiment theo đoạn văn của từng công ty (hướng "cách 2") chưa làm.
+5. **Xác suất chưa được hiệu chỉnh.** Xác suất lớn nhất có trung vị 0,837 nhưng không có phép đo độ chính xác tương ứng; không nên đọc nó như độ tin cậy thật.
 
 ## Về gắn mã và phân loại
 
-7. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC: phần lớn bài mang mã này nói về giá vàng SJC chứ không về công ty có mã SJC (đã huỷ niêm yết). Có thể còn các mã tương tự; chưa có rà soát có hệ thống.
-8. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có chỉ là mẫu nhỏ 210 bài cho luật chủ thể; bộ gắn mã và bộ lọc tin doanh nghiệp chưa có số đo độ chính xác. Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
+6. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC: phần lớn bài mang mã này nói về giá vàng SJC chứ không về công ty có mã SJC (đã huỷ niêm yết).
+7. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có chỉ là mẫu nhỏ 210 bài cho luật chủ thể; bộ gắn mã và bộ lọc tin doanh nghiệp chưa có số đo độ chính xác. Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
 
 ## Về dữ liệu và hệ thống
 
-9. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
-10. **Xếp hạng chỉ đếm số bài.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
-11. **Chưa có kiểm thử tự động** cho API, các luật làm sạch và gắn mã; mọi kiểm tra hiện là đo thủ công trên kho và đọc mẫu. Trang web chưa có trang giải thích phương pháp và giới hạn (chỉ có dòng miễn trừ ở chân trang). Tài liệu hướng dẫn của repo còn nhắc tên file nhãn cũ.
-12. **Phụ thuộc dịch vụ miễn phí** (Neon, R2, GitHub Actions): dung lượng Neon khoảng 569 MB trên 1 GB; Neon tự ngủ và thức mất vài giây; mô hình chấm trên CPU của GitHub chỉ đủ cho lượng bài mới nhỏ.
+8. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
+9. **Xếp hạng chỉ đếm số bài.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
 
 # Kết luận và hướng phát triển {#sec-ketluan}
 
