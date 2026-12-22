@@ -526,7 +526,7 @@ Khi huấn luyện, mỗi cửa sổ mang nhãn của bài mẹ; khi đánh giá
 
 ## E1: học tiếp theo miền (DAPT) {#sec-e1}
 
-Mô hình xuất phát là PhoBERT-base-v2 của VinAI [2], được học tiếp theo miền (domain-adaptive pretraining) [3] trước khi tinh chỉnh. Kho dùng để học tiếp gồm các bài equity đăng tới 31/12/2025 (257.619 bài). Để lúc đánh giá mô hình chưa từng "đọc" văn bản của bài kiểm tra, 2.031 bài có trong file nhãn bị loại khỏi kho, còn 255.508 bài. Các câu đã tách từ được đóng gói thành khối không quá 256 token, không cắt giữa câu và không nối hai bài, ra 640.666 khối, giữ 5% (32.034 khối) để đo perplexity. Mục tiêu là che chữ (masked language modeling) với 15% token bị che động. Siêu tham số: 3 epoch, batch 8 nhân tích luỹ gradient 8 (hiệu dụng 64), tốc độ học $5\times10^{-5}$, warmup 5%, weight decay 0,01, bf16; batch 8 để vừa 8 GB bộ nhớ GPU. Lần chạy mất khoảng 9,5 giờ (28.530 bước); perplexity trên tập giữ lại giảm từ 6,19 xuống 2,92, tức mô hình đã thích nghi rõ với ngôn ngữ tin chứng khoán. Loss giảm mạnh trong 500 bước đầu rồi giảm chậm và đều qua cả ba epoch; train loss luôn ở sát trên eval loss, không có dấu hiệu quá khớp (@fig-dapt).
+Mô hình xuất phát là PhoBERT-base-v2 của VinAI [2], được học tiếp theo miền (domain-adaptive pretraining) [3] trước khi tinh chỉnh. Kho dùng để học tiếp gồm các bài equity đăng tới 31/12/2025 (257.619 bài). Để lúc đánh giá mô hình chưa từng "đọc" văn bản của bài kiểm tra, 2.031 bài có trong file nhãn bị loại khỏi kho, còn 255.508 bài. Các câu đã tách từ được đóng gói thành khối không quá 256 token, không cắt giữa câu và không nối hai bài, ra 640.666 khối, giữ 5% (32.034 khối) để đo perplexity. Mục tiêu là che chữ (masked language modeling) với 15% token bị che động. Siêu tham số: 3 epoch, batch 8 nhân tích luỹ gradient 8 (hiệu dụng 64), tốc độ học $5\times10^{-5}$, warmup 5%, weight decay 0,01, bf16; batch 8 để vừa 8 GB bộ nhớ GPU. Lần chạy mất khoảng 9,5 giờ (28.530 bước); perplexity trên tập giữ lại giảm từ 6,19 xuống 2,92, tức mô hình đã thích nghi rõ với ngôn ngữ tin chứng khoán. Loss giảm mạnh trong 500 bước đầu rồi giảm chậm và đều qua cả ba epoch; train loss luôn ở sát trên eval loss, không có dấu hiệu quá khớp (@fig-dapt). Perplexity thấp hơn không tự động thành phân loại tốt hơn: so với tinh chỉnh từ PhoBERT gốc, E1 chỉ nâng macro-F1 cỡ +0,01-0,03 và chưa có ý nghĩa thống kê (@sec-e3bosung).
 
 ![Train loss và eval loss khi học tiếp theo miền (train loss đã chia cho số bước tích luỹ gradient để cùng thang với eval loss)](hinh/dapt_loss.png){#fig-dapt width=90%}
 
@@ -572,6 +572,118 @@ Vì mô hình được dùng tiếp cho bài đăng sau thời điểm huấn lu
 
 - Kiểm chứng chéo ở @tbl-ketqua chia ngẫu nhiên có phân tầng trên 2.031 bài của giai đoạn 2010–2025, không chia theo thời gian. Vì vậy chưa có số đo nào cho khả năng mô hình giữ chất lượng với bài đăng sau 2025.
 - Hệ thống chưa có cơ chế theo dõi độ trôi (phân bố điểm thay đổi theo thời gian) hay lịch huấn luyện lại. Nếu văn phong hoặc chủ đề của tin thay đổi, mô hình vẫn chấm bình thường mà không có cảnh báo.
+
+## Thí nghiệm bổ sung trên Tune và Holdout {#sec-e3bosung}
+
+Mục này dùng đúng cách chia Tune/Holdout ở @sec-danhgia để trả lời bốn câu hỏi: siêu tham số của E3 có ảnh hưởng không, E1 có giúp không, PhoBERT hơn một mô hình cổ điển bao nhiêu, và lỗi còn lại nằm ở đâu. Mọi cấu hình dùng **cùng** 5 fold kiểm chứng chéo trên Tune (mỗi fold huấn luyện khoảng 1.137 bài, kiểm khoảng 284 bài) nên so sánh được theo cặp. Với mỗi cấu hình, số epoch là epoch có macro-F1 ngoài fold cao nhất; sau đó một mô hình được huấn luyện lại trên toàn bộ Tune với đúng tốc độ học và số epoch đó, rồi chấm Holdout một lần. Holdout không tham gia lựa chọn nào.
+
+### Dò tốc độ học và số epoch
+
+Lưới thử gồm 2 điểm xuất phát (bộ mã hoá E1, ký hiệu DAPT, và PhoBERT-base-v2 gốc, ký hiệu base) nhân 4 tốc độ học $\{5\times10^{-6}, 10^{-5}, 2\times10^{-5}, 5\times10^{-5}\}$. Mỗi cấu hình huấn luyện 10 epoch (riêng $5\times10^{-6}$: 20 epoch vì học chậm hơn) và được chấm trên phần kiểm của fold sau mỗi epoch. Các siêu tham số khác giữ như @sec-e3, trên GPU RTX 3060 12 GB; mỗi cấu hình mất khoảng 20 phút cho 10 epoch.
+
+![Macro-F1 ngoài fold theo epoch của 8 cấu hình (dải mờ: $\pm 1$ độ lệch chuẩn giữa 5 fold; chấm tròn: epoch tốt nhất)](hinh/e3_f1_theo_epoch.png){#fig-e3f1 width=100%}
+
+![Train loss và val loss theo epoch, trung bình 5 fold (vạch đứt: epoch có val loss thấp nhất)](hinh/e3_loss_theo_epoch.png){#fig-e3loss width=100%}
+
+Mọi tốc độ học không quá $2\times10^{-5}$ chạm cùng một mức trần macro-F1 0,64-0,66 (@fig-e3f1); val loss của cả 8 cấu hình chạm đáy ở cùng mức khoảng 0,93-0,99 (@fig-e3loss). Tốc độ học chỉ quyết định đáy đến sớm hay muộn và sau đáy quá khớp nhanh hay chậm: từ đáy đến epoch cuối, val loss tăng từ khoảng 0,96 lên 1,8 với $5\times10^{-5}$ (train loss về gần 0 từ epoch 6), từ 0,93 lên 1,22 với $2\times10^{-5}$, nhưng gần như đi ngang với $10^{-5}$ và $5\times10^{-6}$. Val loss tăng mạnh hơn nhiều so với F1 giảm (với DAPT $5\times10^{-5}$, val loss gần gấp đôi còn F1 chỉ từ 0,635 xuống 0,617): nhãn dự đoán gần như giữ nguyên nhưng xác suất bị đẩy về sát 0 hoặc 1. Vì điểm sắc thái tính từ xác suất (@sec-chamkho), nên dừng ở vùng đáy val loss. Biến động giữa các fold lớn (độ lệch chuẩn 0,03-0,05) vì mỗi fold kiểm chỉ khoảng 284 bài.
+
+```{=latex}
+\Needspace{13\baselineskip}
+```
+
+| Cấu hình | Macro-F1 Holdout | Accuracy Holdout |
+|:----------------------|:----:|:----:|
+| DAPT, lr 5e-6 | 0,680 | **0,697** |
+| DAPT, lr 1e-5 | 0,665 | 0,680 |
+| DAPT, lr 2e-5 | 0,658 | 0,674 |
+| DAPT, lr 5e-5 | **0,683** | 0,690 |
+| Base, lr 5e-6 | 0,653 | 0,674 |
+| Base, lr 1e-5 | 0,646 | 0,662 |
+| Base, lr 2e-5 | 0,656 | 0,672 |
+| Base, lr 5e-5 | 0,670 | 0,682 |
+
+: Kết quả trên Holdout (610 bài) của 8 cấu hình; in đậm là cao nhất mỗi cột {#tbl-e3holdout}
+
+Các cấu hình nằm trong 0,646-0,683 (@tbl-e3holdout), không rộng hơn độ nhiễu của một phép đo trên 610 bài (khoảng tin cậy cỡ $\pm$ 0,03), nên kết quả không nhạy với siêu tham số. Riêng $5\times10^{-5}$ cao nhất trên Holdout ở cả hai nhánh dù kém nhất trên kiểm chứng chéo (0,635 và 0,639). Hai nguyên nhân: "epoch 3" trong lần chạy 10 epoch có tốc độ học chưa giảm về 0, còn mô hình chấm Holdout huấn luyện đúng 3 epoch với lịch giảm đầy đủ; và nhiễu của 610 bài.
+
+### Học tiếp theo miền có giúp không
+
+```{=latex}
+\Needspace{10\baselineskip}
+```
+
+| Tốc độ học | Chênh macro-F1 (DAPT − base) | KTC 95% | McNemar p |
+|:------:|:-----:|:-------------:|:----:|
+| 5e-6 | +0,027 | [+0,000; +0,054] | 0,11 |
+| 1e-5 | +0,019 | [−0,010; +0,045] | 0,24 |
+| 2e-5 | +0,002 | [−0,032; +0,036] | 1,00 |
+| 5e-5 | +0,012 | [−0,014; +0,039] | 0,63 |
+
+: Chênh lệch trên Holdout giữa hai điểm xuất phát ở cùng tốc độ học. KTC: bootstrap cặp 2.000 lần theo bài; McNemar trên các bài chỉ một bên đoán đúng {#tbl-e3dapt}
+
+DAPT nhỉnh hơn ở cả bốn tốc độ học, +0,002 đến +0,027 (@tbl-e3dapt). Với ba tốc độ học, khoảng tin cậy chứa 0; ở $5\times10^{-6}$, cận dưới chỉ vừa chạm 0 và McNemar không có ý nghĩa (p = 0,11). Trên kiểm chứng chéo, cấu hình tốt nhất của DAPT (0,662) hơn cấu hình tốt nhất của base (0,647) +0,015 và thắng 4/5 fold. Bốn phép so dùng chung một Holdout nên không phải bốn bằng chứng độc lập. Kết luận: E1 (khoảng 9,5 giờ GPU) cho xu hướng tốt hơn nhất quán nhưng nhỏ, cỡ +0,01-0,03 macro-F1, chưa đủ để khẳng định có ý nghĩa thống kê ở cỡ bộ nhãn này.
+
+### So với baseline cổ điển {#sec-baseline}
+
+Để biết tinh chỉnh PhoBERT đáng giá bao nhiêu, thử thêm hai baseline trên đúng Tune/Holdout và cùng 5 fold. Baseline thứ nhất luôn đoán lớp đông nhất (trung lập). Baseline thứ hai là TF-IDF kết hợp hồi quy logistic: văn bản đã tách từ, chữ thường; đặc trưng TF-IDF gồm từ đơn và cụm hai từ, tần suất lấy log, chuẩn hoá L2; hồi quy logistic năm lớp dùng cùng trọng số lớp $w_c$ như E3. Bộ siêu tham số (n-gram, tần suất tối thiểu, hệ số điều chuẩn $C$) chọn trong 16 tổ hợp bằng macro-F1 ngoài fold trên Tune; tốt nhất là cụm 1-2 từ, xuất hiện ở ít nhất 2 bài, $C = 10$. Mỗi lần huấn luyện mất vài giây trên CPU.
+
+```{=latex}
+\Needspace{12\baselineskip}
+```
+
+| Mô hình | Macro-F1 CV | Macro-F1 Holdout | Accuracy Holdout |
+|:-----------------------------------|:-----------:|:-----------:|:-----------:|
+| Đoán lớp đông nhất | – | 0,100 | 0,333 |
+| TF-IDF + hồi quy logistic | 0,620 | 0,647 | 0,669 |
+| PhoBERT base (4 tốc độ học) | 0,639–0,647 | 0,646–0,670 | 0,662–0,682 |
+| PhoBERT DAPT (4 tốc độ học) | 0,635–0,662 | 0,658–0,683 | 0,674–0,697 |
+| Gộp PhoBERT DAPT lr 1e-5 + TF-IDF | 0,672 | 0,679 | 0,697 |
+
+: So sánh với baseline. Macro-F1 CV: macro-F1 năm mức ngoài fold trên Tune, tại epoch tốt nhất {#tbl-baseline}
+
+Trên kiểm chứng chéo, PhoBERT hơn TF-IDF khoảng 0,02-0,04 (@tbl-baseline). Trên Holdout, so cặp TF-IDF với từng cấu hình PhoBERT theo cách của @tbl-e3dapt: với 4 cấu hình base, chênh từ −0,024 đến +0,001; với 4 cấu hình DAPT, TF-IDF kém 0,012-0,036. Khoảng tin cậy của cả 8 phép so đều chứa 0 và McNemar đều p > 0,14. Nghĩa là PhoBERT chỉ hơn một baseline cổ điển vài điểm phần trăm, và trên Holdout không hơn có ý nghĩa thống kê.
+
+**Gộp hai mô hình.** Lấy trung bình có trọng số xác suất, $p = w\,p_\text{PhoBERT} + (1-w)\,p_\text{TF-IDF}$, với $w$ chọn bằng kiểm chứng chéo được $w = 0{,}5$. Kết quả: kiểm chứng chéo 0,672 (+0,011 so với PhoBERT DAPT lr $10^{-5}$ đứng một mình), Holdout 0,679 (+0,014; KTC 95% [−0,009; +0,037]; McNemar p = 0,18). Mức tăng nhất quán ở cả hai phép đo nhưng chưa có ý nghĩa thống kê. Hai mô hình bổ sung cho nhau vì sai ở những loại bài khác nhau (@sec-phantichloi).
+
+### Phân tích lỗi {#sec-phantichloi}
+
+So PhoBERT DAPT lr $10^{-5}$ với TF-IDF trên 610 bài Holdout: hai mô hình cùng đúng 352 bài, cùng sai 139 bài và đoán khác nhau 174 bài; trong 174 bài đó, chỉ PhoBERT đúng 63 bài, chỉ TF-IDF đúng 56 bài, cả hai cùng sai 55 bài. Đọc các bài đoán khác nhau thấy ba quy luật.
+
+- **PhoBERT thắng khi nghĩa nằm ở cả cụm câu.** TF-IDF chấm theo từng từ nên thấy "lãi" thì nghiêng tích cực, thấy "giảm", "lỗ", "nợ" thì nghiêng tiêu cực. Ví dụ TF-IDF đoán tích cực cho "Quý 1 lãi hợp nhất chưa đến 2 tỷ đồng, giảm 25% cùng kỳ" và "Lãi ròng 9 tháng chỉ bằng 11% cùng kỳ" (nhãn tiêu cực), đoán tiêu cực cho "Nợ có khả năng mất vốn giảm 46%" và "Sau nhiều lùm xùm, OGC đã có lãi trong quý 3, nợ vay giảm đáng kể" (nhãn tích cực); PhoBERT đoán đúng cả bốn. Lợi thế này tập trung ở hai mức cực: với nhãn tiêu cực, chỉ PhoBERT đúng 21 bài so với chỉ TF-IDF đúng 13 bài; với nhãn tích cực, 16 so với 8.
+- **TF-IDF thắng ở mức trung lập**: chỉ TF-IDF đúng 31 bài, chỉ PhoBERT đúng 6 bài. PhoBERT hay gán hơi tích cực hoặc hơi tiêu cực cho tin thủ tục như giao dịch của người liên quan, được chấp thuận chào bán, chuyển đổi trái phiếu, dời đại hội cổ đông. Nguyên nhân khả dĩ là trọng số lớp: mức trung lập chỉ có trọng số khoảng 0,65 nên mô hình ngại đoán trung lập. Một thử nghiệm phụ ủng hộ giải thích này: chia xác suất của PhoBERT cho $w_c$ rồi chuẩn hoá lại (khử ảnh hưởng của trọng số lớp) nâng macro-F1 Holdout của cấu hình này từ 0,665 lên 0,681.
+- **TF-IDF thắng ở bài bình luận dài.** Các bài nhận định thị trường có tiêu đề mơ hồ và nội dung dài: trung vị độ dài của nhóm chỉ TF-IDF đúng là 256 chữ, của nhóm chỉ PhoBERT đúng là 181 chữ. PhoBERT cắt bài thành nhiều cửa sổ rồi lấy trung bình (@sec-tienxuly), nên tín hiệu cảm xúc rải rác có thể bị loãng; TF-IDF đếm từ trên cả bài.
+
+```{=latex}
+\Needspace{10\baselineskip}
+```
+
+| Nguồn nhãn | Số bài | Cả hai đúng | Cả hai sai | Accuracy PhoBERT | Accuracy TF-IDF |
+|:----------------------|:----:|:----:|:----:|:----:|:----:|
+| Đồng thuận | 447 | 66% | 17% | 0,74 | 0,74 |
+| Đa số | 151 | 35% | 39% | 0,49 | 0,47 |
+| Phân xử | 12 | 17% | 33% | – | – |
+
+: Kết quả trên Holdout theo nguồn nhãn (@sec-nhan), PhoBERT DAPT lr 1e-5 và TF-IDF; nhóm phân xử quá ít bài để tính accuracy {#tbl-nguonnhan}
+
+**Độ khó nằm ở nhãn.** Ở bài mà người chấm không đồng thuận, cả hai mô hình chỉ đúng khoảng một nửa và cùng sai tới 39% (@tbl-nguonnhan). Chín mô hình khác hẳn nhau (TF-IDF và 8 cấu hình PhoBERT) đều dồn về macro-F1 0,65-0,68, cho thấy kết quả đang chạm trần do độ nhất quán của nhãn chứ không phải do mô hình. Với bộ nhãn hiện tại, tín hiệu chính nằm ở từ khoá; PhoBERT có giá trị ở các câu so sánh và đảo nghĩa, nhưng đó chỉ là một phần nhỏ của dữ liệu.
+
+### Ảnh hưởng của lượng dữ liệu nhãn
+
+Huấn luyện PhoBERT DAPT lr $10^{-5}$, 8 epoch trên 50% và 75% của Tune (mỗi tỉ lệ 3 tập con ngẫu nhiên phân tầng theo năm mức), chấm cùng Holdout, để xem gán thêm nhãn còn giúp được bao nhiêu.
+
+```{=latex}
+\Needspace{9\baselineskip}
+```
+
+| Tỉ lệ Tune | Số bài | Macro-F1 Holdout (trung bình; thấp nhất–cao nhất của 3 tập con) |
+|:----:|:----:|:----:|
+| 50% | 710 | 0,643; 0,637–0,652 |
+| 75% | 1.065 | 0,679; 0,677–0,683 |
+| 100% | 1.421 | 0,665 (1 lần chạy) |
+
+: Macro-F1 Holdout theo lượng dữ liệu huấn luyện (PhoBERT DAPT, lr 1e-5, 8 epoch) {#tbl-e3lc}
+
+Từ 50% lên 75% tăng rõ, khoảng +0,036, lớn hơn dao động giữa các tập con (@tbl-e3lc). Từ 75% lên 100% không tăng thêm: mức 100% (0,665) còn thấp hơn cả ba tập con 75%, nhưng mức này chỉ có một lần chạy và chênh 0,014 nhỏ hơn độ nhiễu của Holdout, nên không nên đọc là "thêm dữ liệu làm kém đi". Đường cong có vẻ đã phẳng từ khoảng 1.000 bài: với quy trình gán nhãn hiện tại, gán thêm vài trăm bài khó giúp nhiều.
 
 ## Chấm sentiment cho kho tin {#sec-chamkho}
 
@@ -863,16 +975,17 @@ Mục này liệt kê những điều hệ thống chưa làm được hoặc ch
 3. **Quy tắc lùi mức cực mới kiểm trên bộ nhãn** (@sec-lui): trên 2.031 bài có nhãn tay, quy tắc đổi 2,6% số bài và không ảnh hưởng đáng kể tới chất lượng (macro-F1 CV từ 0,671 xuống 0,669, Holdout từ 0,660 lên 0,663). Trên cả kho, quy tắc đổi 12.945 bài (5,0%), tỉ lệ cao hơn trên bộ nhãn, nên tác động trên phần kho ngoài bộ nhãn chưa đo được.
 4. **Nhãn cấp bài, không theo từng công ty.** Một bài về hai công ty (ví dụ "VietinBank thoái vốn tại SGB") có thể tốt với bên này và xấu với bên kia, nhưng mô hình cho một điểm cho cả bài. Quy tắc một chủ thể giảm vấn đề này (chỉ giữ một công ty hoặc bỏ cả hai) chứ không giải quyết: khoảng 10% bài trong số bài hai chủ thể bị bỏ sót chủ thể thật (số đo trên 210 bài). Sentiment theo đoạn văn của từng công ty (hướng "cách 2") chưa làm.
 5. **Xác suất chưa được hiệu chỉnh.** Xác suất lớn nhất có trung vị 0,837 nhưng không có phép đo độ chính xác tương ứng; không nên đọc nó như độ tin cậy thật.
+6. **Kết quả đang chạm trần của nhãn, PhoBERT chỉ hơn baseline cổ điển một chút** (@sec-baseline, @sec-phantichloi). TF-IDF kết hợp hồi quy logistic đạt macro-F1 Holdout 0,647, ngang PhoBERT gốc và kém PhoBERT DAPT không có ý nghĩa thống kê; ở bài không đồng thuận giữa người chấm, mọi mô hình chỉ đúng khoảng một nửa. Trọng số lớp cũng làm mô hình ngại đoán trung lập.
 
 ## Về gắn mã và phân loại
 
-6. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC: phần lớn bài mang mã này nói về giá vàng SJC chứ không về công ty có mã SJC (đã huỷ niêm yết).
-7. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có chỉ là mẫu nhỏ 210 bài cho luật chủ thể; bộ gắn mã và bộ lọc tin doanh nghiệp chưa có số đo độ chính xác. Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
+7. **Lỗi mã trùng từ thông dụng còn tồn tại**, ví dụ SJC: phần lớn bài mang mã này nói về giá vàng SJC chứ không về công ty có mã SJC (đã huỷ niêm yết).
+8. **Chưa có tập đánh giá chuẩn cho bộ gắn mã** trên kho hiện tại (kế hoạch khoảng 300 bài). Số đo hiện có chỉ là mẫu nhỏ 210 bài cho luật chủ thể; bộ gắn mã và bộ lọc tin doanh nghiệp chưa có số đo độ chính xác. Hai tiêu chí của Tetlock và cộng sự [1], bài dài từ 50 chữ và tên chính thức trong 25 chữ đầu, chưa được áp dụng nguyên văn.
 
 ## Về dữ liệu và hệ thống
 
-8. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
-9. **Xếp hạng chỉ đếm số bài.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
+9. **Độ phủ không đều và không theo thời gian thực.** Stockbiz chỉ có từ 09/2021; các thống kê trong báo cáo dùng bài đăng tới hết 2025; cập nhật chỉ xảy ra khi có người bấm nút (lịch hằng ngày chưa bật).
+10. **Xếp hạng chỉ đếm số bài.** Công thức xếp hạng đếm bài tích cực trừ tiêu cực, chưa tận dụng điểm liên tục và độ mạnh tin; các tín hiệu "mã biến động" dùng điểm trung bình.
 
 # Kết luận và hướng phát triển {#sec-ketluan}
 
@@ -882,7 +995,7 @@ Mục này liệt kê những điều hệ thống chưa làm được hoặc ch
 
 Với 412.114 bài, gần một triệu cặp bài–mã và 257.619 bài equity đã chấm điểm, hệ thống trả lời được câu hỏi "báo chí đang nói gì về một công ty" cho gần hai nghìn mã, kèm chỉ số so với kỳ trước và mức đưa tin bất thường. Hạ tầng (khoá ổn định, lưu nhiều mô hình song song, chạy tăng dần có vân tay) cho phép thay mô hình hay luật mà không làm lại hệ thống.
 
-Về chất lượng, mô hình đạt macro-F1 0,671 ở năm mức trên kiểm chứng chéo của bộ nhãn 2.031 bài; con số này chỉ có giá trị với văn phong của bộ nhãn. Độ đúng trên phần còn lại của kho và với bài sau 2025 cần bước kiểm chứng tiếp theo.
+Về chất lượng, mô hình đạt macro-F1 0,671 ở năm mức trên kiểm chứng chéo của bộ nhãn 2.031 bài; con số này chỉ có giá trị với văn phong của bộ nhãn. Các thí nghiệm bổ sung cho thấy kết quả ít nhạy với siêu tham số, học tiếp theo miền chỉ giúp nhẹ, và PhoBERT chỉ hơn baseline TF-IDF vài điểm phần trăm: giới hạn chính hiện nằm ở độ nhất quán của nhãn hơn là ở mô hình. Độ đúng trên phần còn lại của kho và với bài sau 2025 cần bước kiểm chứng tiếp theo.
 
 ## Hướng phát triển {#sec-huongphattrien}
 
@@ -890,11 +1003,13 @@ Về chất lượng, mô hình đạt macro-F1 0,671 ở năm mức trên kiể
 
 - Gán nhãn một mẫu bài của Stockbiz, Báo Đầu tư và Dân trí (khoảng 300–500 bài) để đo độ đúng của mô hình trên các trang này và hiệu chỉnh quy tắc lùi mức cực.
 - Lập tập đánh giá khoảng 300 bài cho riêng bộ gắn mã (precision và recall theo cặp bài–công ty và theo chủ thể) trên kho hiện tại.
+- Làm nhãn nhất quán hơn trước khi gán thêm: viết hướng dẫn rõ ranh giới giữa trung lập và hai mức nghiêng nhẹ, chấm lại các bài không đồng thuận, đo độ đồng thuận giữa người chấm theo từng mức (@sec-phantichloi).
 
 ### Gắn mã và mô hình
 
 - Thêm SJC vào danh sách mã dễ nhầm và rà soát có hệ thống các mã đã huỷ niêm yết có số lần nhắc cao; chạy lại bước gắn mã và chấm lại các bài bị ảnh hưởng.
 - Sentiment theo từng công ty: đầu vào có "đích", gồm mã hoặc tên công ty ghép với các câu nhắc tới công ty đó, tận dụng vị trí khớp mà bộ gắn mã đã trả về; lưu song song dưới một phiên bản mô hình mới để so với mô hình cấp bài.
+- Thử bỏ hoặc giảm trọng số lớp, và gộp PhoBERT với TF-IDF (@sec-e3bosung); hai thay đổi này đều nâng nhẹ macro-F1 Holdout và gần như không tốn thêm chi phí.
 
 ### Đánh giá và sản phẩm
 
