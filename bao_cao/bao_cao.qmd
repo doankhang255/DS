@@ -540,7 +540,7 @@ với $N$ là số bài, $K=5$ số lớp, $N_c$ số bài của lớp $c$. Siê
 
 ## Quy trình đánh giá {#sec-danhgia}
 
-- **Kiểm chứng chéo 5 lần phân tầng:** mỗi fold huấn luyện một mô hình mới, dự đoán phần để riêng; chỉ số tính một lần trên toàn bộ dự đoán ngoài mẫu (out-of-fold), báo cáo macro-F1 và ma trận nhầm lẫn ở năm mức.
+- **Kiểm chứng chéo 5 lần phân tầng:** mỗi fold huấn luyện một mô hình mới, dự đoán phần để riêng; chỉ số tính một lần trên toàn bộ dự đoán ngoài mẫu (out-of-fold), báo cáo macro-F1 và accuracy ở năm mức.
 - **Phương sai theo seed:** chạy lại với 5 seed trong khi giữ cố định cách chia fold, để tách phương sai do khởi tạo và thứ tự dữ liệu khỏi phương sai do cách chia fold.
 - **Tune và Holdout cố định:** chia một lần, phân tầng theo nhãn, 70/30 thành tập Tune (1.421 bài) và Holdout (610 bài), giữ cố định trên đĩa; kiểm chứng chéo lặp trên Tune để chọn cấu hình, Holdout chỉ dùng một lần ở cuối.
 
