@@ -1,16 +1,16 @@
 // Trang chủ cho người theo dõi thị trường: (1) thanh trạng thái: dữ liệu tới ngày nào, bao nhiêu tin mới từ lần xem trước;
-// (2) 3 chỉ số 7 ngày; (3) sắc thái thị trường 30 ngày; (4) mã đang theo dõi; (5) điểm nóng: mã tin tăng đột biến /
+// (2) 2 chỉ số 7 ngày; (3) sắc thái thị trường 30 ngày; (4) mã đang theo dõi; (5) điểm nóng: mã có
 // sắc thái đổi so với kỳ trước; (6) tin tín hiệu mạnh 3 ngày; (7) mã được đánh giá tốt nhất / tệ nhất; (8) dòng tin doanh nghiệp
 // theo giờ (lọc theo báo hoặc theo mã theo dõi). Số liệu 2-6 do server tính (routers/insights.py, định nghĩa ở js/insight.js).
 
 import { api, getMeta, isAbort, latest } from "./api.js";
 import { $, clear, h, icon } from "./dom.js";
 import {
-  addDays, companyName, daysBetween, fmtClock, fmtDate, fmtDayTime, fmtInt, fmtRatio, fmtScore, fmtSignedScore, fmtTime, fmtWeekday,
+  addDays, companyName, daysBetween, fmtClock, fmtDate, fmtDayTime, fmtInt, fmtScore, fmtSignedScore, fmtTime, fmtWeekday,
   sourceColor, todayKey,
 } from "./format.js";
 import {
-  BASE_DAYS, LOW_N, SHIFT_MIN, SPIKE_MIN_N, SPIKE_RATIO, companyInsights, coverageBadge, marketMovers, marketOverview,
+  LOW_N, SHIFT_MIN, SPIKE_MIN_N, companyInsights, coverageBadge, marketMovers, marketOverview,
   marketSignals, pickMovers,
 } from "./insight.js";
 import { lineChart } from "./chart.js";
@@ -23,7 +23,7 @@ import { WATCH_MAX, getWatch, nameOf, onWatchChange, removeWatch, rememberName, 
 const TYPE = "tin_cong_ty";
 const PAGE = 30;                // số tin mỗi lần gọi API của dòng tin
 const FEED_STEP = 12;           // mỗi lần "Xem thêm tin"
-const RANK_WINDOW = 7;          // số ngày của 2 bảng xếp hạng và 3 chỉ số đầu trang
+const RANK_WINDOW = 7;          // số ngày của 2 bảng xếp hạng và 2 chỉ số đầu trang
 const RANK_LIMIT = 5;
 const HOT_LIMIT = 5;
 const HOT_WINDOWS = [{ days: 1, text: "Ngày cuối" }, { days: 3, text: "3 ngày" }, { days: 7, text: "7 ngày" }];
@@ -117,11 +117,11 @@ function startClock() {
   setInterval(tick, 1000);
 }
 
-// ---------------------------------------------------------------- 3 chỉ số 7 ngày + thị trường 30 ngày
+// ---------------------------------------------------------------- 2 chỉ số 7 ngày + thị trường 30 ngày
 
 const pctText = (x) => `${Math.round(x * 100)}%`;
 const moversCache = new Map();
-/** Mỗi số ngày chỉ gọi 1 lần (bảng điểm nóng và chỉ số "mã tăng đột biến" dùng chung). */
+/** Bảng điểm nóng: mỗi số ngày chỉ gọi 1 lần. */
 function movers(days) {
   if (!moversCache.has(days)) {
     moversCache.set(days, marketMovers(days, { limit: 30 }).catch((err) => { moversCache.delete(days); throw err; }));
@@ -173,29 +173,18 @@ function toneTile(o) {
   stats + "Tỉ lệ tin ở mức positive và negative (không gồm neutral-positive / neutral-negative, hai mức này nằm trong thanh 5 màu bên dưới) trong số tin đã chấm của 7 ngày. Điểm TB: trung bình điểm từng tin, từ −1 đến +1.");
 }
 
-function spikeTile(m) {
-  const n = m.spikes.length;
-  return kpi("Mã tin tăng đột biến", [n >= 30 ? "30+" : fmtInt(n), h("small", { class: "dl flat", text: "mã" })],
-    null, null,
-    "Số mã có số tin/ngày trong 7 ngày gấp từ 2 lần mức trung bình 30 ngày liền trước (tối thiểu 3 tin).");
-}
-
 async function loadKpis() {
   const box = $("#kpis");
-  const [o, m] = await Promise.all([
-    marketOverview(RANK_WINDOW).catch(() => null),
-    movers(RANK_WINDOW).catch(() => null),
-  ]);
+  const o = await marketOverview(RANK_WINDOW).catch(() => null);
   const tiles = [await volumeTile(o)];
   if (o) tiles.push(toneTile(o));
-  if (m) tiles.push(spikeTile(m));
   clear(box, tiles);
   done(box);
 }
 
 function kpiSkeleton() {
   const box = $("#kpis");
-  box.replaceChildren(...[0, 1, 2].map(() => h("div", { class: "kpi" }, h("div", { class: "skel", style: { height: "4.25rem" } }))));
+  box.replaceChildren(...[0, 1].map(() => h("div", { class: "kpi" }, h("div", { class: "skel", style: { height: "4.25rem" } }))));
 }
 
 const dayTitle = (iso) => fmtDate(iso).slice(0, 5);
@@ -253,16 +242,6 @@ async function loadSignals() {
 
 const nameBlock = (it, badges) => h("div", { class: "n" }, h("b", null, it.symbol, badges), h("span", { text: companyName(it) }));
 
-function spikeRow(it, days) {
-  const exp = it.baseline_daily_avg * days;
-  const expText = exp < 1 ? "<1" : `~${fmtInt(Math.round(exp))}`;
-  return h("li", null, h("a", { class: "mv", href: companyUrl(it.symbol) }, avatar(it.symbol),
-    nameBlock(it, it.new_coverage ? h("span", { class: "bdg hot", title: "30 ngày trước không có tin nào", text: "mới" }) : null),
-    h("div", { class: "val" }, h("b", { text: `${fmtInt(it.n_recent)} tin` }),
-      h("span", { text: `thường ${expText} · ${fmtRatio(it.ratio)}` }),
-      it.avg_score !== null ? h("span", { class: `tone ${it.avg_score > 0 ? "p" : it.avg_score < 0 ? "ng" : ""}`, text: `điểm ${fmtSignedScore(it.avg_score)}` }) : null)));
-}
-
 function toneRow(it) {
   const up = it.score_delta > 0;
   return h("li", null, h("a", { class: "mv", href: companyUrl(it.symbol) }, avatar(it.symbol),
@@ -271,7 +250,7 @@ function toneRow(it) {
       h("b", { class: up ? "p" : "ng", text: `${fmtSignedScore(it.prev_avg_score)} → ${fmtSignedScore(it.avg_score)}` }))));
 }
 
-// Thẻ "Tin tăng đột biến" đã bỏ khỏi điểm nóng 21/12/2026 (vẫn có ở trang Xếp hạng và ô chỉ số phía trên).
+// "Tin tăng đột biến" đã bỏ khỏi web: thẻ ở điểm nóng (21/12/2026), ô chỉ số và bảng ở trang Xếp hạng (24/12/2026).
 const HOT_CARDS = [
   { id: "up", title: "Sắc thái cải thiện", color: "var(--pos)", row: toneRow, sentiment: true,
     pick: (m) => pickMovers(m, "up"),

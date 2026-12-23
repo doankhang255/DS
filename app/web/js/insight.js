@@ -2,7 +2,7 @@
 // Định nghĩa (do server tính, giao diện chỉ hiển thị):
 //  - Điểm sắc thái = trung bình điểm từng tin đã chấm, từ −1 đến +1 (avg_score). "So với kỳ trước" = kỳ liền trước cùng độ dài.
 //  - Mức thường ngày = số tin trung bình mỗi ngày của 30 ngày liền TRƯỚC kỳ đang xem.
-//  - Tăng đột biến = số tin/ngày trong kỳ ≥ 2 lần mức thường ngày và có ít nhất 3 tin.
+//  - Dồn dập (nhãn mức đưa tin ở trang công ty) = số tin/ngày trong kỳ ≥ 2 lần mức thường ngày và có ít nhất 3 tin.
 //  - low_n = true khi dưới 5 tin đã chấm (điểm còn nhiễu).
 // Thống kê tin tức, không phải khuyến nghị đầu tư.
 
@@ -37,14 +37,10 @@ export function coverageBadge(c) {
 }
 
 /**
- * Hàng của bảng biến động từ /api/market/movers. spike: xếp theo số tin vượt mức thường (n − thường × số ngày) để mã vài tin không
- * chiếm đầu bảng chỉ vì nền bằng 0; up / down: chỉ lấy chênh điểm từ SHIFT_MIN, mẫu đủ (không low_n) xếp trước, rồi theo độ chênh.
+ * Hàng của bảng biến động (up / down) từ /api/market/movers: chỉ lấy chênh điểm từ SHIFT_MIN, mẫu đủ (không low_n) xếp trước,
+ * rồi theo độ chênh.
  */
 export function pickMovers(m, kind) {
-  if (kind === "spike") {
-    const excess = (it) => it.n_recent - it.baseline_daily_avg * m.window;
-    return m.spikes.slice().sort((a, b) => excess(b) - excess(a) || b.ratio - a.ratio);
-  }
   const sign = kind === "up" ? 1 : -1;
   return m[kind].filter((it) => it.score_delta * sign >= SHIFT_MIN)
     .sort((a, b) => Number(a.low_n) - Number(b.low_n) || (b.score_delta - a.score_delta) * sign);

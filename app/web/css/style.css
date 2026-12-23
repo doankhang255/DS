@@ -739,7 +739,6 @@ div.stat { cursor: default; }
 /* trang xếp hạng: điểm kèm số tin */
 table.rank td.r .bdg { display: block; width: max-content; margin: 0.1875rem 0 0 auto; }
 table.rank td.r small { display: block; font-size: 0.7188rem; font-weight: 500; color: var(--text-3); }
-table.rank .ratio-cell b { display: block; }
 .listbar .select { margin-left: auto; }
 
 /* thị trường 30 ngày, tin tín hiệu */
@@ -773,8 +772,6 @@ table.rank .ratio-cell b { display: block; }
 .signals .xlist li { padding: 0.6875rem 0; }
 .signals .xlist .m { flex-wrap: wrap; row-gap: 0.25rem; }
 .signals .xlist .syms { display: inline-flex; }
-.mv .val .tone { display: block; font-size: 0.7188rem; }
-.mv .val .tone.p { color: var(--pos-text); } .mv .val .tone.ng { color: var(--neg-text); }
 
 /* ================================================================ chân trang */
 .foot { background: var(--nav-bg); color: var(--nav-text); padding: 1.25rem 0 1.5rem; font-size: 0.8125rem; margin-top: auto; }
