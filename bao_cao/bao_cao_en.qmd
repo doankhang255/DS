@@ -160,7 +160,7 @@ The scope of the project is news sentiment analysis to help investors follow inf
 
 ## Background {#sec-boicanh}
 
-The Vietnamese stock market has more than 1,500 stocks listed or registered for trading on three exchanges: HOSE, HNX and UPCoM. Every day, financial news sites publish hundreds of articles on business results, dividends, share issues, insider trading, lawsuits and management changes. An individual investor can hardly read all of them, and it is even harder to answer simple questions such as: what did the press say about HPG last month, was it mostly good or mostly bad; which tickers have unusually many news items this week.
+The Vietnamese stock market has more than 1,500 stocks listed or registered for trading on three exchanges: HOSE, HNX and UPCoM. Every day, financial news sites publish hundreds of articles on business results, dividends, share issues, insider trading, lawsuits and management changes. An individual investor can hardly read all of them, and it is even harder to answer simple questions such as: what did the press say about HPG last month, was it mostly good or mostly bad; which tickers are in the news the most this week.
 
 Quantitative finance studies abroad show that the content of news about each company is related to its accounting earnings and stock price movements [1]. These studies rest on two basic steps: linking each news item to the right company, and keeping only the items where the company is the subject rather than a passing mention. For Vietnamese, the team has not found any public work that performs both steps for stock-market news; the Vietnamese studies found mainly classify sentiment at article level with PhoBERT [2].
 
@@ -843,7 +843,7 @@ The web indicators only use pairs where the company is the subject of the articl
 
 The basic indicator is the sentiment score of a group of news items, equal to the mean score $s$ of the scored items, between $-1$ and $+1$. When comparing with the previous period, the team uses the immediately preceding period of the same length. If a group has fewer than 5 scored items, the web still shows the score but marks it as "small sample" so viewers know the number can still fluctuate.
 
-To tell whether a ticker is getting unusual press attention, the team takes the average number of news items per day over the 30 days before the period being viewed as the baseline. A ticker is considered to have a news spike when its daily number of news items in the period is at least twice the baseline and it has at least 3 items.
+To tell whether a ticker is getting unusual press attention, the team takes the average number of news items per day over the 30 days before the period being viewed as the baseline. A ticker is considered to have a burst of news when its daily number of news items in the period is at least twice the baseline and it has at least 3 items. This indicator is shown in the watchlist on the home page and on the company page.
 
 The home page uses two more aggregate indicators. Movers are the tickers whose mean score changed the most compared with the previous period, provided both periods have enough news. The strong-signal news section lists the articles with the highest and lowest scores in the last few days.
 
@@ -853,7 +853,7 @@ For each ticker, within a window of $N$ days counted back from the last date wit
 
 $$\text{rank\_score} = \frac{n_{\text{positive}} - n_{\text{negative}}}{n_{\text{scored}} + 5}.$$
 
-The constant 5 pulls the score of tickers with few news items towards 0: a ticker with 1 positive article gets $1/6 \approx 0.17$, while a ticker with 20 articles, 15 positive and none negative, gets $15/25 = 0.6$. Only tickers with a minimum number of scored items are ranked, and the score must have the right sign (the "positive" table needs a score above 0, the "negative" table below 0). Since the whole corpus has only about 70 tagged news items per day, this threshold decreases with the window length: 1 item for 1–2 days, 2 items for 3–6 days, 3 items for 7–13 days and 5 items from 14 days. The ranking also includes the rank in the preceding window of the same length to compute rank changes.
+The constant 5 pulls the score of tickers with few news items towards 0: a ticker with 1 positive article gets $1/6 \approx 0.17$, while a ticker with 20 articles, 15 positive and none negative, gets $15/25 = 0.6$. Only tickers with a minimum number of scored items are ranked, and the score must have the right sign (the "positive" table needs a score above 0, the "negative" table below 0). Since the whole corpus has only about 70 tagged news items per day, this threshold decreases with the window length: 1 item for 1–2 days, 2 items for 3–6 days, 3 items for 7–13 days and 5 items from 14 days. The ranking also includes the score and the rank in the preceding window of the same length, to compute the score change and the rank change.
 
 If the 5-item threshold were kept for every window, the one- to three-day tables would be almost empty, which is why the threshold decreases with the window length as above.
 
@@ -871,7 +871,7 @@ The watchlist is stored in the user's browser (no login, nothing sent to the ser
 
 The home page gives an overview of company news in the most recent days (@fig-ui-trangchu1, @fig-ui-trangchu2, @fig-ui-trangchu3):
 
-- **Three 7-day indicators:** the number of equity news items (with the change from the previous 7 days), the positive/negative ratio with a five-level bar, and the number of tickers with a news spike.
+- **Two 7-day indicators:** the number of equity news items (with the change from the previous 7 days) and the positive/negative ratio with a five-level bar.
 - **Market over 30 days:** a line chart of the mean sentiment score per day; hovering over a day shows its score and number of items, and days with few items are drawn faded.
 - **Watchlist:** users add tickers to their own list to see bursts of news, sentiment changes and the latest news of those tickers.
 - **Hot spots:** two columns, improving sentiment and weakening sentiment; the last day, 3 days or 7 days can be chosen; a "How it is computed" section explains the indicator.
@@ -879,7 +879,7 @@ The home page gives an overview of company news in the most recent days (@fig-ui
 - **Best / worst rated:** the top five tickers in each direction over 7 days, with number of items, five-level distribution and rank change; a link to the full ranking.
 - **Company news feed:** the latest news by hour, grouped by day, filterable by source, with a "More news" button.
 
-![Home page (top): three 7-day indicators, 30-day market, watchlist](hinh/ui/trang_chu_1.jpg){#fig-ui-trangchu1 width=95% fig-pos="H"}
+![Home page (top): two 7-day indicators, 30-day market, watchlist](hinh/ui/trang_chu_1.jpg){#fig-ui-trangchu1 width=95% fig-pos="H"}
 
 ![Home page (middle): hot spots and strong-signal news](hinh/ui/trang_chu_2.jpg){#fig-ui-trangchu2 width=95% fig-pos="H"}
 
@@ -902,11 +902,11 @@ The company page opens when a ticker is chosen from the search box or clicked an
 
 ### Rankings page
 
-The rankings page shows the ranking of tickers by news (Section [-@sec-xephang]) with six tabs: most positive, most negative, most news, news spikes, improving sentiment and weakening sentiment. The window can be 1, 3, 7, 30 or 90 days or typed in up to 365 days (up to 90 days for the change tabs), and can be filtered by source. The positive/negative tables (@fig-ui-xephang1) show the five-level distribution, number of items, ranking score, score change and rank change compared with the preceding window ("New" if the ticker was not ranked in the previous period). The news-spike tab (@fig-ui-xephang2) shows the number of items in the period, the usual daily level, the multiple and the mean score.
+The rankings page shows the ranking of tickers by news (Section [-@sec-xephang]) with five tabs: most positive, most negative, most news, improving sentiment and weakening sentiment. The window can be 1, 3, 7, 30 or 90 days or typed in up to 365 days (up to 90 days for the change tabs), and can be filtered by source. The positive/negative tables (@fig-ui-xephang1) show the five-level distribution, number of items, ranking score and score change compared with the preceding window. The two sentiment-change tabs (@fig-ui-xephang2) show the mean score of the period, the mean score of the preceding period, the difference between them and the number of items in both periods.
 
 ![Rankings page, most positive tab, 30-day window](hinh/ui/xep_hang_1.jpg){#fig-ui-xephang1 width=95% fig-pos="H"}
 
-![Rankings page, news spike tab](hinh/ui/xep_hang_2.jpg){#fig-ui-xephang2 width=95% fig-pos="H"}
+![Rankings page, improving sentiment tab, 30-day window](hinh/ui/xep_hang_2.jpg){#fig-ui-xephang2 width=95% fig-pos="H"}
 
 ### News page
 
