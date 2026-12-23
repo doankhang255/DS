@@ -78,27 +78,24 @@ class Fetcher:
         max_consecutive_errors: int = 8,
         max_failed_links: int = 4,
     ) -> None:
+        """Tạo phiên HTTP; đặt khoảng cách giữa 2 request, số lần thử lại, ngưỡng lỗi và proxy."""
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT})
         if proxy:
-            # vd http://127.0.0.1:8080, socks5h://127.0.0.1:1080 (cần requests[socks])
             self.session.proxies.update({"http": proxy, "https": proxy})
         self.min_interval = min_interval
         self.timeout = timeout
         self.retries = retries
         self.max_consecutive_errors = max_consecutive_errors
         self.max_failed_links = max_failed_links
-        self._consecutive_errors = 0  # lần thử lỗi kết nối liền nhau
-        self._failed_links = 0  # link liền nhau hết lượt thử mà lần cuối vẫn lỗi kết nối
-        self.stop_event = threading.Event()  # Ctrl+C: các luồng dừng ngay, không chờ thử lại
+        self._consecutive_errors = 0
+        self._failed_links = 0
+        self.stop_event = threading.Event()
         self._lock = threading.Lock()
         self._next_slot = 0.0
 
-    # Lỗi liền nhau có thể chỉ là bài hỏng phía trang (stockbiz 08/12/2026: nhiều bài timeout / 502 cả từ Mac, trang
-    # chủ vẫn vào được). Nên mỗi lần đủ max_consecutive_errors lần thử lỗi thì thử trang chủ: không vào được mới là
-    # mất mạng / bị chặn (NetworkDown); vào được thì bỏ qua các bài đó, crawl tiếp. Chỉ khi max_failed_links bài liền
-    # nhau không tải được (không có request nào được trả lời xen giữa) mới SectionDown.
     def _note_result(self, error: bool, url: str = "") -> None:
+        """Đếm lỗi kết nối liên tiếp. Quá ngưỡng mà trang chủ cũng không vào được thì báo NetworkDown."""
         with self._lock:
             if not error:
                 self._consecutive_errors = 0
@@ -118,6 +115,8 @@ class Fetcher:
         print(f"  [bo qua] {count} loi lien tiep nhung {home} van vao duoc: coi la bai hong phia trang, crawl tiep")
 
     def _note_failed_link(self, url: str) -> None:
+        """Đếm số bài liên tiếp không tải được. Quá ngưỡng mà trang chủ vẫn vào được thì báo SectionDown để bỏ mục
+        đó."""
         with self._lock:
             self._failed_links += 1
             if self._failed_links < self.max_failed_links:
@@ -131,11 +130,12 @@ class Fetcher:
 
     @staticmethod
     def _home(url: str) -> str:
+        """Lấy địa chỉ trang chủ từ một link."""
         parts = urlsplit(url)
         return f"{parts.scheme}://{parts.netloc}/"
 
     def _reachable(self, url: str) -> bool:
-        """1 request, không thử lại: trang trả lời mã < 400."""
+        """Gửi 1 request kiểm tra trang có trả lời không, không thử lại."""
         self._wait_for_slot()
         if self.stop_event.is_set():
             return False
@@ -145,6 +145,7 @@ class Fetcher:
             return False
 
     def _wait_for_slot(self) -> None:
+        """Giữ khoảng cách tối thiểu giữa 2 request, dùng chung cho mọi luồng."""
         with self._lock:
             now = time.monotonic()
             start = max(now, self._next_slot)
@@ -153,15 +154,16 @@ class Fetcher:
             self.stop_event.wait(start - now)
 
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
+        """Gửi request; ở luồng chính thì chạy qua luồng phụ để Ctrl+C dừng được ngay."""
         if threading.current_thread() is not threading.main_thread():
             return self.session.request(method, url, timeout=self.timeout, **kwargs)
-        # Luồng chính: gửi ở luồng phụ để Ctrl+C không phải chờ hết timeout
         box: dict = {}
 
         def target() -> None:
+            """Gửi request trong luồng phụ, cất kết quả hoặc lỗi để luồng chính lấy."""
             try:
                 box["response"] = self.session.request(method, url, timeout=self.timeout, **kwargs)
-            except BaseException as error:  # noqa: BLE001 - chuyen loi ve luong chinh
+            except BaseException as error:  # noqa: BLE001
                 box["error"] = error
 
         worker = threading.Thread(target=target, daemon=True)
@@ -173,6 +175,7 @@ class Fetcher:
         return box["response"]
 
     def request(self, method: str, url: str, **kwargs) -> requests.Response | None:
+        """Gửi request và tự thử lại khi lỗi mạng hoặc mã 429/5xx, mỗi lần chờ lâu hơn. Hết lượt thì trả None."""
         network_error = False
         for attempt in range(self.retries):
             self._wait_for_slot()
@@ -185,7 +188,7 @@ class Fetcher:
                 print(f"  [loi mang] {url} ({error.__class__.__name__}), thu lai {attempt + 1}/{self.retries}")
                 network_error = True
                 self._note_result(error=True, url=url)
-                if not last:  # lần thử cuối: không chờ
+                if not last:
                     self.stop_event.wait(2 ** attempt * 2)
                 continue
             network_error = False
@@ -202,6 +205,7 @@ class Fetcher:
 
 
 def iter_months(start: date, end: date):
+    """Lần lượt trả (năm, tháng) từ ngày đầu tới ngày cuối."""
     year, month = start.year, start.month
     while (year, month) <= (end.year, end.month):
         yield year, month
@@ -214,21 +218,24 @@ def iter_months(start: date, end: date):
 
 
 def parse_html(content: bytes):
+    """Đọc nội dung trang thành cây HTML, mã hóa UTF-8."""
     return lxml_html.fromstring(content, parser=lxml_html.HTMLParser(encoding="utf-8"))
 
 
 def first_attribute(document, xpath: str) -> str:
+    """Lấy giá trị thuộc tính đầu tiên khớp XPath, gộp khoảng trắng."""
     values = document.xpath(xpath)
     return " ".join(html.unescape(values[0]).split()) if values else ""
 
 
 def first_text(document, xpath: str) -> str:
+    """Lấy chữ của phần tử đầu tiên khớp XPath."""
     nodes = document.xpath(xpath)
     return " ".join(nodes[0].text_content().split()) if nodes else ""
 
 
 def ld_json_value(document, key: str) -> str:
-    """Giá trị chuỗi đầu tiên của `key` trong <script type="application/ld+json">."""
+    """Lấy giá trị của một khóa (vd datePublished) trong khối JSON-LD của trang."""
     pattern = re.compile(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)"')
     for script in document.xpath('//script[@type="application/ld+json"]/text()'):
         match = pattern.search(script)
@@ -238,12 +245,13 @@ def ld_json_value(document, key: str) -> str:
 
 
 def normalize_datetime(raw: str) -> str:
+    """Đưa chuỗi ngày giờ về một dạng: bỏ múi giờ, chữ T và phần lẻ của giây."""
     value = TIMEZONE_SUFFIX_PATTERN.sub("", raw.strip()).replace("T", " ")
     return FRACTION_PATTERN.sub("", value)
 
 
 def keywords_json(raw: str) -> str:
-    """Chuỗi "a, b" -> JSON {"a": "", "b": ""} (cùng dạng cột keywords của vietstock)."""
+    """Đổi chuỗi từ khóa "a, b" thành JSON."""
     tags = {}
     for tag_name in raw.split(","):
         tag_name = " ".join(tag_name.split())
@@ -253,7 +261,7 @@ def keywords_json(raw: str) -> str:
 
 
 def paragraphs(container, skip_classes: set[str] = frozenset(), skip_ancestor_classes: set[str] = frozenset()) -> str:
-    """Mỗi <p> thành 1 dòng; bỏ <p> trong ảnh / bảng và trong khối có class bị loại."""
+    """Ghép các thẻ <p> thành nội dung bài, mỗi đoạn 1 dòng; bỏ chú thích ảnh, bảng."""
     if container is None:
         return ""
     lines = []
@@ -287,6 +295,7 @@ def make_row(
     publication_date: str,
     content: str,
 ) -> dict:
+    """Tạo 1 dòng dữ liệu bài báo theo các cột chuẩn; bỏ sapo nếu trùng tiêu đề."""
     if description == title:
         description = ""
     return {
@@ -311,6 +320,7 @@ class PartWriter:
     """Gom bài, cứ flush_every bài ghi 1 part-*.parquet vào `folder`."""
 
     def __init__(self, folder: Path, flush_every: int = PART_FLUSH_EVERY, columns: list[str] = RAW_COLUMNS) -> None:
+        """Tạo bộ gom bài để ghi dần ra đĩa."""
         self.folder = folder
         self.flush_every = flush_every
         self.columns = columns
@@ -318,42 +328,47 @@ class PartWriter:
         self.count = 0
 
     def add(self, row: dict) -> None:
+        """Thêm 1 bài, đủ số lượng thì ghi ra file."""
         self.rows.append(row)
         if len(self.rows) >= self.flush_every:
             self.flush()
 
     def flush(self) -> None:
+        """Ghi các bài đang giữ thành 1 file part-*.parquet."""
         if not self.rows:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
         self.count += 1
-        # Đoạn ngẫu nhiên: không đè part chưa gộp của lần chạy trước
         name = f"part-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{self.count:05d}-{uuid.uuid4().hex[:8]}.parquet"
         frame = pd.DataFrame(self.rows, columns=self.columns).astype("string")
         tmp = self.folder / (name + ".tmp")
         frame.to_parquet(tmp, index=False)
-        os.replace(tmp, self.folder / name)  # không để lại part ghi dở
+        os.replace(tmp, self.folder / name)
         self.rows = []
 
 
 def dataset_path(output_dir: Path, name: str) -> Path:
+    """Đường dẫn file thô <trang>_news.parquet."""
     return output_dir / f"{name}_news.parquet"
 
 
 def parts_dir(output_dir: Path, name: str) -> Path:
+    """Đường dẫn thư mục chứa các file part tạm."""
     return output_dir / f"{name}_parts"
 
 
 def legacy_jsonl_path(output_dir: Path, name: str) -> Path:
+    """Đường dẫn file jsonl của phiên bản cũ."""
     return output_dir / f"{name}_articles.jsonl"
 
 
 def legacy_dataset_path(output_dir: Path, name: str) -> Path:
+    """Đường dẫn file parquet tên cũ."""
     return output_dir / f"{name}_dataset_news.parquet"
 
 
 def to_raw_columns(frame: pd.DataFrame, domain: str, columns: list[str] = RAW_COLUMNS) -> pd.DataFrame:
-    """Đưa bảng về `columns`, kiểu chuỗi. Bản 9 cột đã làm sạch: thêm domain, keywords_norm -> JSON, ngày -> chuỗi."""
+    """Đưa bảng về đúng bộ cột thô, mọi cột kiểu chuỗi."""
     out = frame.copy()
     if "domain" not in out.columns:
         out["domain"] = domain
@@ -367,12 +382,13 @@ def to_raw_columns(frame: pd.DataFrame, domain: str, columns: list[str] = RAW_CO
 
 
 def part_paths(output_dir: Path, name: str) -> list[Path]:
+    """Liệt kê các file part chưa gộp."""
     folder = parts_dir(output_dir, name)
     return sorted(folder.glob("part-*.parquet")) if folder.exists() else []
 
 
 def read_legacy_jsonl(path: Path) -> pd.DataFrame:
-    """Đọc jsonl của bản cũ; bỏ dòng ghi dở."""
+    """Đọc file jsonl cũ, bỏ qua dòng ghi dở."""
     rows = []
     if path.exists():
         with path.open(encoding="utf-8") as handle:
@@ -385,12 +401,12 @@ def read_legacy_jsonl(path: Path) -> pd.DataFrame:
 
 
 def stored_paths(output_dir: Path, name: str) -> list[Path]:
-    """<NAME>_news.parquet và file tên cũ, nếu có."""
+    """Liệt kê các file dữ liệu chính đang có."""
     return [path for path in (dataset_path(output_dir, name), legacy_dataset_path(output_dir, name)) if path.exists()]
 
 
 def load_done_links(output_dir: Path, name: str) -> set[str]:
-    """Link đã tải: file chính, part chưa gộp, file tên cũ."""
+    """Lấy tập link đã tải, để không tải lại."""
     done: set[str] = set()
     for path in [*stored_paths(output_dir, name), *part_paths(output_dir, name)]:
         done.update(pd.read_parquet(path, columns=["link"])["link"].dropna())
@@ -408,11 +424,12 @@ class Resume:
     default_start: date = DEFAULT_START  # mục không có trong category_starts
 
     def start_for(self, category: str) -> date:
+        """Trả ngày bắt đầu crawl của một mục."""
         return self.category_starts.get(category, self.default_start)
 
 
 def latest_dates(output_dir: Path, name: str, key: str = "category") -> dict[str, date]:
-    """Ngày đăng mới nhất theo từng giá trị của cột `key` (vietstock dùng channel_id)."""
+    """Tìm ngày đăng mới nhất của từng mục (hoặc kênh)."""
     frames = [pd.read_parquet(path, columns=[key, "publication_date"])
               for path in [*stored_paths(output_dir, name), *part_paths(output_dir, name)]]
     frames.append(read_legacy_jsonl(legacy_jsonl_path(output_dir, name)).reindex(columns=[key, "publication_date"]))
@@ -426,8 +443,7 @@ def latest_dates(output_dir: Path, name: str, key: str = "category") -> dict[str
 
 
 def resolve_resume(output_dir: Path, name: str, start: date | None, known_links: set[str]) -> tuple[date, Resume]:
-    """(ngày bắt đầu sớm nhất, Resume). Không có --start: mỗi mục từ ngày mới nhất của nó - RECRAWL_DAYS, mục
-    chưa có bài từ ngày mới nhất của cả file - RECRAWL_DAYS, file trống từ DEFAULT_START."""
+    """Tính ngày crawl tiếp: ngày mới nhất của mỗi mục lùi 3 ngày. Có --start thì dùng ngày đó."""
     if start is not None:
         return start, Resume(known_links, incremental=False, default_start=start)
     latest = latest_dates(output_dir, name)
@@ -440,14 +456,14 @@ def resolve_resume(output_dir: Path, name: str, start: date | None, known_links:
 
 
 def write_parquet_atomic(frame: pd.DataFrame, path: Path) -> None:
+    """Ghi file tạm rồi đổi tên, để không bao giờ có file ghi dở."""
     tmp = path.with_name(path.name + ".tmp")
     frame.to_parquet(tmp, index=False)
     os.replace(tmp, path)
 
 
 def export_parquet(output_dir: Path, name: str, domain: str, columns: list[str] = RAW_COLUMNS) -> pd.DataFrame:
-    """Gộp file chính + file tên cũ + part -> <NAME>_news.parquet (trùng link giữ bản trước). Chỉ xoá part
-    khi file mới có đủ link của chúng."""
+    """Gộp file chính với các part, bỏ link trùng. Chỉ xóa part khi file mới đã có đủ bài."""
     path = dataset_path(output_dir, name)
     parts = part_paths(output_dir, name)
     frames = [pd.read_parquet(stored) for stored in stored_paths(output_dir, name)]
@@ -476,6 +492,7 @@ def export_parquet(output_dir: Path, name: str, domain: str, columns: list[str] 
 
 
 def fetch_article(site, fetcher: Fetcher, link: str, category: str) -> tuple[str, dict | None, str]:
+    """Tải và đọc 1 bài; trả về bài hoặc lý do lỗi."""
     response = fetcher.request("GET", link)
     if response is None:
         return link, None, "khong tai duoc"
@@ -498,6 +515,7 @@ def crawl_range(
     max_articles: int | None,
     resume: Resume,
 ) -> tuple[int, list[tuple[str, str]]]:
+    """Lấy danh sách bài theo từng đợt, bỏ link đã có, tải song song và ghi dần."""
     new_articles = 0
     failed: list[tuple[str, str]] = []
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
@@ -510,7 +528,6 @@ def crawl_range(
             batch_new = 0
             pending = set(futures)
             while pending:
-                # Chờ từng nhịp ngắn để Ctrl+C được xử lý ngay
                 finished, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
                 for future in finished:
                     link, row, error = future.result()
@@ -525,7 +542,6 @@ def crawl_range(
             if max_articles is not None and new_articles >= max_articles:
                 break
     finally:
-        # Dừng các luồng, bỏ việc còn chờ, ghi nốt bài đã tải
         fetcher.stop_event.set()
         pool.shutdown(wait=False, cancel_futures=True)
         writer.flush()
@@ -533,7 +549,7 @@ def crawl_range(
 
 
 def export_all(site, output_dir: Path) -> None:
-    """Gộp các part vào <NAME>_news.parquet, theo site.COLUMNS nếu có."""
+    """Gộp mọi part của 1 trang thành file chính."""
     path = dataset_path(output_dir, site.NAME)
     has_legacy = legacy_jsonl_path(output_dir, site.NAME).exists()
     parts = part_paths(output_dir, site.NAME)
@@ -548,6 +564,7 @@ def export_all(site, output_dir: Path) -> None:
 
 
 def parse_args(site) -> argparse.Namespace:
+    """Khai báo tham số dòng lệnh chung (--start, --delay, --workers...)."""
     parser = argparse.ArgumentParser(description=site.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "--start",
@@ -600,16 +617,17 @@ def parse_args(site) -> argparse.Namespace:
 
 
 def run(site) -> None:
+    """Chạy crawler; bấm Ctrl+C thì dừng gọn và báo đã lưu."""
     try:
         _run(site)
     except KeyboardInterrupt:
-        # Đã gộp part trong finally của _run; thoát ngay, không chờ request đang treo
         print("\n[Ctrl+C] Da dung, bai da tai da gop vao parquet.", flush=True)
         sys.stderr.flush()
         os._exit(130)
 
 
 def _run(site) -> None:
+    """Luồng chính: đọc tham số, tính ngày crawl tiếp, crawl từng mục rồi gộp file. Có thể lặp lại sau mỗi N giờ."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -637,7 +655,6 @@ def _run(site) -> None:
             for category, category_start in sorted(resume.category_starts.items(), key=lambda item: item[1]):
                 print(f"  muc {category}: tu {category_start}")
             print(f"  muc chua co bai: tu {resume.default_start} (muon lay lich su thi truyen --start)")
-        # Trang có site.sections (stockbiz): crawl từng mục, mục quá nhiều bài hỏng (SectionDown) thì sang mục sau
         sections = site.sections() if hasattr(site, "sections") else [None]
         before = len(done_links)
         failed: list[tuple[str, str]] = []
@@ -645,7 +662,6 @@ def _run(site) -> None:
             for section in sections:
                 if section is not None:
                     site.use_sections([section])
-                # Fetcher mới mỗi mục / mỗi lượt: lần trước đã đặt stop_event
                 fetcher = Fetcher(min_interval=args.delay, timeout=args.timeout, retries=args.retries, proxy=args.proxy,
                                   max_failed_links=args.max_failed_links)
                 limit = None if args.max_articles is None else args.max_articles - (len(done_links) - before)
@@ -669,10 +685,10 @@ def _run(site) -> None:
         finally:
             if sections != [None]:
                 site.use_sections(sections)
-            export_all(site, args.out_dir)  # kể cả khi Ctrl+C / lỗi
+            export_all(site, args.out_dir)
 
         if args.watch_hours <= 0 or args.end is not None:
             break
         print(f"Cho {args.watch_hours} gio roi crawl lai bai moi...")
         time.sleep(args.watch_hours * 3600)
-        start_arg = None  # lượt sau crawl tiếp từ file
+        start_arg = None

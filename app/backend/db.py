@@ -31,12 +31,13 @@ _FRESH_S = 20.0     # kết nối vừa dùng trong 20 giây coi là còn sống
 
 
 def _check(conn: psycopg.Connection) -> None:
-    """Chỉ kiểm tra kết nối đã nằm rảnh lâu (Neon / PgBouncer có thể đã cắt); kết nối mới dùng thì bỏ qua."""
+    """Kiểm tra kết nối đã nằm rảnh lâu còn dùng được không."""
     if time.monotonic() - getattr(conn, "finnews_last_used", 0.0) >= _FRESH_S:
         ConnectionPool.check_connection(conn)
 
 
 def open_pool() -> None:
+    """Mở nhóm kết nối tới Neon."""
     global _pool
     settings = get_settings()
     _pool = ConnectionPool(
@@ -44,9 +45,8 @@ def open_pool() -> None:
         min_size=settings.db_pool_min,
         max_size=settings.db_pool_max,
         open=False,
-        max_idle=240,                      # Neon tự ngủ sau 5 phút; đóng kết nối rảnh trước đó
+        max_idle=240,
         check=_check,
-        # Mặc định 300 giây: sau sự cố dài, lần thử lại có thể cách nhau cả phút nên DB bật lại rồi web vẫn lỗi.
         reconnect_timeout=settings.reconnect_timeout_s,
         kwargs={"connect_timeout": settings.connect_timeout_s, "prepare_threshold": None,
                 "application_name": "finnews-web", "row_factory": dict_row, "autocommit": True},
@@ -55,6 +55,7 @@ def open_pool() -> None:
 
 
 def close_pool() -> None:
+    """Đóng nhóm kết nối."""
     if _pool is not None:
         _pool.close()
 
@@ -66,10 +67,12 @@ class Session:
     """1 kết nối đã lấy từ pool. execute() = 1 lệnh; batch() = nhiều lệnh độc lập trong 1 vòng đi-về."""
 
     def __init__(self, conn: psycopg.Connection, timeout_ms: int):
+        """Giữ 1 kết nối và giới hạn thời gian truy vấn."""
         self._conn = conn
         self._timeout = f"{timeout_ms}ms"
 
     def batch(self, queries: Sequence[tuple[str, dict[str, Any] | None]]) -> list[list[dict]]:
+        """Gửi nhiều câu SQL trong 1 lượt đi-về, để nhanh hơn."""
         conn = self._conn
         with conn.pipeline():
             conn.execute(_SET, (self._timeout,))
@@ -77,15 +80,18 @@ class Session:
         return [cur.fetchall() for cur in cursors]
 
     def all(self, sql: str, params: dict[str, Any] | None = None) -> list[dict]:
+        """Chạy 1 câu SQL, trả mọi dòng."""
         return self.batch([(sql, params)])[0]
 
     def one(self, sql: str, params: dict[str, Any] | None = None) -> dict | None:
+        """Chạy 1 câu SQL, trả dòng đầu."""
         rows = self.all(sql, params)
         return rows[0] if rows else None
 
 
 @contextmanager
 def connection() -> Iterator[Session]:
+    """Mượn kết nối; đổi lỗi database thành lỗi 503 dễ hiểu."""
     if _pool is None:
         raise RuntimeError("Pool chưa mở")
     settings = get_settings()
@@ -110,23 +116,25 @@ def connection() -> Iterator[Session]:
 
 
 def fetch_all(sql: str, params: dict[str, Any] | None = None) -> list[dict]:
+    """Lấy mọi dòng của 1 truy vấn."""
     with connection() as session:
         return session.all(sql, params)
 
 
 def fetch_one(sql: str, params: dict[str, Any] | None = None) -> dict | None:
+    """Lấy 1 dòng của truy vấn."""
     with connection() as session:
         return session.one(sql, params)
 
 
 def fetch_batch(queries: Sequence[tuple[str, dict[str, Any] | None]]) -> list[list[dict]]:
-    """Nhiều truy vấn độc lập, 1 vòng đi-về."""
+    """Chạy nhiều truy vấn trong 1 lượt."""
     with connection() as session:
         return session.batch(queries)
 
 
 def ping() -> float:
-    """Thời gian (ms) chạy SELECT 1, cho /api/health?db=1."""
+    """Đo thời gian phản hồi của database."""
     started = time.perf_counter()
     fetch_one("SELECT 1 AS ok")
     return round((time.perf_counter() - started) * 1000, 1)

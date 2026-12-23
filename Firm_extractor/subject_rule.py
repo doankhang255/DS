@@ -33,12 +33,8 @@ TITLE_POSITION = "tiêu đề"
 
 def pick_subject(title: str, subjects: dict[str, tuple[int, str]], securities: frozenset[str],
                  company_group_of: dict[str, tuple[str, ...]] | None = None) -> list[str]:
-    """Các mã chủ thể còn giữ của bài có đúng 2 mã chủ thể.
-
-    title: tiêu đề bài. subjects: đúng 2 mã -> (số lần công ty được nhắc trong cả bài, vị trí lần nhắc đầu: "tiêu đề" /
-    "sapo" / "nội dung"). securities: mã các công ty chứng khoán (tiền tố của họ không dùng để chọn).
-    company_group_of: mã -> nhóm các mã cùng 1 công ty (SIC/ANI), hai mã cùng nhóm thì giữ cả hai.
-    Trả [mã] (giữ 1 công ty), [] (bỏ cả hai) hoặc cả 2 mã nếu cùng 1 công ty."""
+    """Bài có đúng 2 mã chủ thể thì chọn 1: ưu tiên mã đứng đầu tiêu đề, rồi mã được nhắc nhiều hơn hẳn. Không chọn
+    được thì bỏ cả hai."""
     if len(subjects) != 2:
         raise ValueError(f"pick_subject cần đúng 2 mã chủ thể, nhận {sorted(subjects)}")
     (a, (mentions_a, position_a)), (b, (mentions_b, position_b)) = sorted(subjects.items())

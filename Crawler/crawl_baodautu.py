@@ -46,28 +46,27 @@ MAIN_LIST_XPATH = '//div[contains(@class, "list_news_home")]//a/@href'
 
 
 def list_batches(fetcher, start: date, end: date, resume):
+    """Duyệt trang danh sách của 3 mục; dừng khi hết bài mới hoặc gặp các trang toàn link đã có."""
     for category in CATEGORIES:
         seen_main_links: set[str] = set()
         bad_pages = 0
-        known_pages = 0  # số trang liền toàn bài đã có
+        known_pages = 0
         for page in range(1, MAX_PAGES + 1):
             if fetcher.stop_event.is_set():
                 return
             response = fetcher.request("GET", LIST_URL.format(category=category, page=page))
             if response is None or response.status_code != 200:
-                bad_pages += 1  # bỏ qua trang lỗi, không bỏ cả mục
+                bad_pages += 1
                 print(f"  [bo qua] {category} trang {page}: khong lay duoc danh sach ({bad_pages}/{MAX_BAD_PAGES})")
                 if bad_pages >= MAX_BAD_PAGES:
                     break
                 continue
             bad_pages = 0
             document = parse_html(response.content)
-            # Quá trang cuối thì trang hiện lại danh sách cũ
             main_links = {link for link in document.xpath(MAIN_LIST_XPATH) if ARTICLE_LINK_PATTERN.match(link)}
             if not main_links - seen_main_links:
                 break
             seen_main_links |= main_links
-            # Crawl tiếp: đã tới phần có sẵn trong file thì dừng mục
             known_pages = known_pages + 1 if main_links <= resume.known_links else 0
             if resume.incremental and known_pages >= KNOWN_PAGES_TO_STOP:
                 print(f"  {category} trang {page}: {KNOWN_PAGES_TO_STOP} trang lien nhau toan bai da co, dung muc")
@@ -77,6 +76,7 @@ def list_batches(fetcher, start: date, end: date, resume):
 
 
 def parse_article(content: bytes, link: str, category: str) -> dict | None:
+    """Đọc trang bài: ngày đăng ở post-time, nội dung ở content_detail_news."""
     document = parse_html(content)
     match = POST_TIME_PATTERN.search(first_text(document, '//span[contains(@class, "post-time")]'))
     if not match:

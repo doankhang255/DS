@@ -39,13 +39,14 @@ CATEGORY_LABELS = {
 
 
 def category_label(category: str | None) -> str | None:
+    """Đổi mã chuyên mục thành tên hiển thị."""
     if category is None:
         return None
     return CATEGORY_LABELS.get(category, category)
 
 
 def short_key(domain: str) -> str:
-    """vietstock.vn -> vietstock, dantri.com.vn -> dantri (cũng là thư mục trên R2)."""
+    """Rút gọn tên miền: vietstock.vn → vietstock."""
     return domain.split(".")[0]
 
 
@@ -56,15 +57,17 @@ class DateRange:
 
     @property
     def t0(self) -> datetime:
+        """Thời điểm bắt đầu khoảng ngày (giờ Việt Nam)."""
         return datetime.combine(self.d_from, time.min, VN)
 
     @property
     def t1(self) -> datetime:
-        """Mốc loại trừ: 00:00 ngày sau d_to, giờ Việt Nam."""
+        """Thời điểm kết thúc: 00:00 ngày hôm sau."""
         return datetime.combine(self.d_to + timedelta(days=1), time.min, VN)
 
     @property
     def days(self) -> int:
+        """Số ngày trong khoảng."""
         return (self.d_to - self.d_from).days + 1
 
 
@@ -76,8 +79,7 @@ MAX_BUCKETS = 2000                      # số kỳ tối đa của 1 chuỗi th
 
 def date_range(d_from: date | None, d_to: date | None, end_default: date,
                default_days: int | None = DEFAULT_RANGE_DAYS) -> DateRange | None:
-    """Thiếu to: lấy ngày cuối có dữ liệu (nếu from đã vượt ngày đó thì to = from: khoảng rỗng, không báo lỗi).
-    Thiếu from: lùi default_days (None = không giới hạn)."""
+    """Kiểm tra và điền mặc định cho khoảng ngày."""
     if d_from is None and d_to is None and default_days is None:
         return None
     for name, value in (("from", d_from), ("to", d_to)):
@@ -93,6 +95,7 @@ def date_range(d_from: date | None, d_to: date | None, end_default: date,
 
 
 def n_buckets(rng: DateRange, bucket: str) -> int:
+    """Tính số kỳ khi chia theo ngày, tuần, tháng."""
     if bucket == "day":
         return rng.days
     if bucket == "week":
@@ -101,6 +104,7 @@ def n_buckets(rng: DateRange, bucket: str) -> int:
 
 
 def pick_bucket(rng: DateRange, bucket: str) -> str:
+    """Tự chọn chia theo ngày, tuần hay tháng tùy độ dài khoảng."""
     if bucket == "auto":
         if rng.days <= 62:
             return "day"
@@ -113,6 +117,7 @@ def pick_bucket(rng: DateRange, bucket: str) -> str:
 
 
 def article_type(key: str | None) -> dict | None:
+    """Kiểm tra và đổi khóa loại bài."""
     if key in (None, "", "all"):
         return None
     if key not in TYPE_BY_KEY:
@@ -121,4 +126,5 @@ def article_type(key: str | None) -> dict | None:
 
 
 def iso(value: datetime | None) -> str | None:
+    """Đổi thời gian thành chuỗi chuẩn ISO, giờ Việt Nam."""
     return value.astimezone(VN).isoformat() if value else None

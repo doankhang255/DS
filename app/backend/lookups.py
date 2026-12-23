@@ -19,7 +19,9 @@ from .textnorm import fold
 # ---------------------------------------------------------------- bảng tra cứu nhỏ (1 vòng đi-về tới Neon cho cả 4)
 
 def _core() -> dict:
+    """Nạp 1 lần các bảng nhỏ: nguồn, thống kê, cài đặt, model."""
     def load() -> dict:
+        """Đọc 4 bảng nhỏ từ Neon trong 1 lượt."""
         sources_rows, stats_rows, settings_rows, model_rows = db.fetch_batch([
             ("SELECT source_id, domain, display_name FROM sources ORDER BY source_id", None),
             ("""SELECT source_id, count(*) AS n_articles,
@@ -36,16 +38,17 @@ def _core() -> dict:
 
 
 def sources() -> list[dict]:
+    """Danh sách nguồn báo."""
     return _core()["sources"]
 
 
 def source_stats() -> dict[int, dict]:
-    """Số bài, ngày đầu, ngày cuối của từng nguồn (quét bảng articles: cache)."""
+    """Số bài, ngày đầu, ngày cuối của từng nguồn."""
     return _core()["source_stats"]
 
 
 def resolve_source(value: str | None) -> dict | None:
-    """'all' / None -> None. Nhận domain (vietstock.vn) hoặc khoá ngắn (vietstock)."""
+    """Đổi tham số nguồn thành nguồn trong database, sai thì báo lỗi."""
     if value in (None, "", "all"):
         return None
     for src in sources():
@@ -55,11 +58,12 @@ def resolve_source(value: str | None) -> dict | None:
 
 
 def settings_table() -> dict[str, str]:
+    """Đọc bảng cài đặt."""
     return _core()["settings"]
 
 
 def data_through(source: dict | None = None) -> date:
-    """Ngày cuối có dữ liệu: của nguồn đang chọn, hoặc của cả kho."""
+    """Ngày cuối cùng có dữ liệu."""
     if source is not None:
         stats = source_stats().get(source["source_id"])
         if stats and stats["max_date"]:
@@ -74,11 +78,12 @@ def data_through(source: dict | None = None) -> date:
 # ---------------------------------------------------------------- model sentiment
 
 def models() -> list[dict]:
+    """Danh sách model đã chấm."""
     return _core()["models"]
 
 
 def active_model() -> str | None:
-    """ACTIVE_MODEL_VERSION (biến môi trường) > app_settings.active_model_version > model chấm gần nhất."""
+    """Chọn model đang hiển thị trên web."""
     forced = get_settings().active_model_version
     if forced:
         return None if forced.lower() == "none" else forced
@@ -90,21 +95,22 @@ def active_model() -> str | None:
 
 
 def model_has_levels(model: str | None) -> bool:
-    """Model ghi sẵn cột level cho mọi cặp (model 5 mức): lọc thẳng sp.level, khỏi tính CASE từ label + confidence."""
+    """Cho biết model có sẵn cột 5 mức cho mọi bài không."""
     return any(m["model_version"] == model and m["n_pairs"] > 0 and m["n_levels"] == m["n_pairs"] for m in models())
 
 
 # ---------------------------------------------------------------- công ty
 
 def company_index() -> dict:
+    """Nạp danh sách công ty kèm mã, tên, sàn vào bộ nhớ."""
     def load() -> dict:
+        """Đọc công ty, mã, tên từ Neon rồi dựng bảng tra."""
         companies, symbols, names = db.fetch_batch([(
             """SELECT c.company_id, c.symbol, c.organ_name, c.short_name, c.status, c.search_text,
                       coalesce(n.n_subject, 0) AS n_subject
                FROM companies c
                LEFT JOIN (SELECT company_id, count(*) AS n_subject FROM article_company
                           WHERE is_subject GROUP BY company_id) n USING (company_id)""", None),
-            # valid_from = '-infinity' (không rõ ngày bắt đầu) -> None: Python date không biểu diễn được.
             ("""SELECT company_id, symbol, exchange, nullif(valid_from, '-infinity'::date) AS valid_from, valid_to
                 FROM company_symbols ORDER BY company_id, valid_from""", None),
             ("""SELECT company_id, name, name_type, valid_from, valid_to
@@ -125,6 +131,7 @@ def company_index() -> dict:
 
 
 def resolve_symbol(symbol: str) -> dict:
+    """Đổi mã người dùng gõ thành công ty, kể cả mã cũ."""
     sym = symbol.strip().upper()
     index = company_index()
     if sym in index["by_symbol"]:
@@ -138,8 +145,7 @@ def resolve_symbol(symbol: str) -> dict:
 
 
 def search_companies(q: str, limit: int) -> list[dict]:
-    """Mã khớp đúng trước, rồi mã bắt đầu bằng chuỗi gõ, rồi tên (bỏ dấu); trong cùng bậc: đang niêm yết,
-    nhiều bài hơn đứng trước."""
+    """Tìm công ty theo mã hoặc tên; khớp đúng mã xếp trước."""
     q_upper, q_fold = q.strip().upper(), fold(q)
     if not q_fold:
         return []

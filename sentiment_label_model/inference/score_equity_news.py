@@ -118,7 +118,7 @@ LEVEL_TO_COARSE = {"positive": "positive", "positive-neutral": "neutral", "neutr
 
 @lru_cache(maxsize=None)
 def model_labels() -> tuple[str, ...]:
-    """Thứ tự nhãn của model (config.json id2label), không nạp model: 3 lớp VALID_LABELS hoặc 5 mức FINE_LABELS."""
+    """Đọc thứ tự nhãn từ cấu hình model."""
     config_path = MODEL_PATH / "config.json"
     if not config_path.exists():
         return tuple(VALID_LABELS)
@@ -130,20 +130,23 @@ def model_labels() -> tuple[str, ...]:
 
 
 def is_fine() -> bool:
+    """Cho biết model là loại 5 mức hay không."""
     return list(model_labels()) == FINE_LABELS
 
 
 def part_columns() -> list[str]:
+    """Các cột của kết quả từng phần."""
     return ["article_id", "link", "domain_norm", "article_type", "text_source", "n_windows", *PROB_COLUMNS,
             *(TILT_COLUMNS if is_fine() else [])]
 
 
 def out_columns() -> list[str]:
+    """Các cột của file điểm cuối cùng."""
     return [*part_columns(), "label", *(["level"] if is_fine() else []), "net_sentiment_score", "content_hash"]
 
 
 def out_dtypes() -> dict[str, str]:
-    """Kiểu cột của file điểm: --only không có bài nào vẫn ghi file rỗng đúng kiểu (không thành cột null)."""
+    """Kiểu dữ liệu từng cột, để file rỗng vẫn đúng kiểu."""
     floats = [*PROB_COLUMNS, *(TILT_COLUMNS if is_fine() else []), "net_sentiment_score"]
     return {**{c: "str" for c in out_columns()}, "n_windows": "int64", **{c: "float64" for c in floats}}
 
@@ -151,6 +154,7 @@ _TOKENIZER = None
 
 
 def _init_worker() -> None:
+    """Nạp tokenizer cho từng tiến trình con."""
     global _TOKENIZER
     from transformers import AutoTokenizer
 
@@ -158,8 +162,7 @@ def _init_worker() -> None:
 
 
 def prepare_article(text: str) -> tuple[list[list[int]], list[int]]:
-    """1 bài -> (input_ids của từng cửa sổ <= MAX_LENGTH token, số chữ của từng cửa sổ). Chạy trong tiến trình
-    con: tách câu, tách từ, đo độ dài BPE từng câu, đóng gói câu thành cửa sổ, mã hoá cửa sổ."""
+    """Tách câu, tách từ, chia bài thành các cửa sổ đã mã hóa."""
     from underthesea import sent_tokenize, word_tokenize
 
     sentences = []
@@ -176,7 +179,7 @@ def prepare_article(text: str) -> tuple[list[list[int]], list[int]]:
 
 
 def choose_text(articles: pd.DataFrame) -> None:
-    """Văn bản để chấm (cột text, text_source): nội dung, không có thì sapo, không có nữa thì tiêu đề."""
+    """Chọn văn bản để chấm: nội dung, không có thì sapo, không có nữa thì tiêu đề."""
     for column in ("title", "description", "content"):
         articles[column] = articles[column].fillna("").str.strip()
     has_content, has_sapo = articles["content"].ne(""), articles["description"].ne("")
@@ -185,18 +188,19 @@ def choose_text(articles: pd.DataFrame) -> None:
 
 
 def content_hashes(df: pd.DataFrame) -> list[str]:
-    """sha1(title, description, content) - cùng công thức với db/load_data.content_hashes."""
+    """Tính mã băm nội dung để biết bài có đổi không."""
     sep = "\x1f"
     return [hashlib.sha1(f"{t}{sep}{d}{sep}{c}".encode("utf-8")).hexdigest()
             for t, d, c in zip(df["title"].fillna(""), df["description"].fillna(""), df["content"].fillna(""))]
 
 
 def clean_files(clean_dir: Path) -> list[Path]:
+    """Danh sách 4 file sạch."""
     return [clean_dir / f"{site}_clean.parquet" for site in CLEAN_SITES]
 
 
 def load_articles(limit: int | None, equity_path: Path, text_files: list[Path]) -> pd.DataFrame:
-    """Bài is_equity theo thứ tự equity_news_articles.csv, kèm văn bản để chấm, text_source và content_hash."""
+    """Đọc các bài equity kèm văn bản cần chấm."""
     equity = pd.read_csv(equity_path, encoding="utf-8-sig", dtype=str, keep_default_na=False,
                          usecols=["article_id", "link", "domain_norm", "article_type", "is_equity"])
     equity = equity[equity["is_equity"].eq("True")].drop(columns="is_equity").reset_index(drop=True)
@@ -209,7 +213,7 @@ def load_articles(limit: int | None, equity_path: Path, text_files: list[Path]) 
         texts.append(frame[frame["link"].isin(links)])
     texts = pd.concat(texts, ignore_index=True).drop_duplicates("link")
     articles = equity.merge(texts, on="link", how="left", validate="one_to_one")
-    articles["link"] = articles["link"].astype(equity["link"].dtype)  # nối với parquet làm cột thành object
+    articles["link"] = articles["link"].astype(equity["link"].dtype)
     missing = articles["title"].isna()
     if missing.any():
         raise SystemExit(f"{int(missing.sum()):,} bài is_equity không có trong {', '.join(rel(p) for p in text_files)}: "
@@ -223,12 +227,14 @@ def load_articles(limit: int | None, equity_path: Path, text_files: list[Path]) 
 
 
 def rel(path: Path) -> str:
+    """Rút gọn đường dẫn để in ra."""
     path = Path(path).resolve()
     return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
 
 
 @lru_cache(maxsize=None)
 def model_fingerprint() -> str:
+    """Dấu vân tay của các file model."""
     digest = hashlib.sha1()
     for name in MODEL_FILES:
         path = MODEL_PATH / name
@@ -242,19 +248,19 @@ def model_fingerprint() -> str:
 
 
 def method_fingerprint() -> str:
-    """Cách chấm: độ dài cửa sổ, thứ tự nhãn, bản underthesea, mã của các hàm chọn văn bản / tách / gộp."""
+    """Dấu vân tay của cách chấm (độ dài cửa sổ, cách tách từ, cách gộp)."""
     parts = [f"MAX_LENGTH={MAX_LENGTH}", f"VALID_LABELS={VALID_LABELS}",
              f"underthesea={metadata.version('underthesea')}",
              *(inspect.getsource(fn) for fn in (choose_text, prepare_article, common.pack_sentences_by_length,
                                                  common.pool_chunks_by_weight))]
-    if is_fine():  # model 3 lớp: giữ nguyên dấu vân tay cũ, không phải chấm lại cả kho
+    if is_fine():
         parts += [f"FINE_LABELS={FINE_LABELS}", f"FINE_TO_LEVEL={common.FINE_TO_LEVEL}",
                   inspect.getsource(pooled_columns), inspect.getsource(finalize)]
     return hashlib.sha1("\n".join(parts).encode("utf-8")).hexdigest()
 
 
 def inputs_fingerprint(equity_path: Path, clean_dir: Path) -> dict[str, list[int]]:
-    """Kích thước + giờ sửa của file equity và 4 file sạch."""
+    """Dấu vân tay của các file đầu vào."""
     out = {}
     for path in [equity_path, *clean_files(clean_dir)]:
         stat = path.stat()
@@ -263,11 +269,13 @@ def inputs_fingerprint(equity_path: Path, clean_dir: Path) -> dict[str, list[int
 
 
 def read_state(out_dir: Path) -> dict | None:
+    """Đọc trạng thái lần chấm trước."""
     path = out_dir / STATE_NAME
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 def write_state(out_dir: Path, model_version: str, n_articles: int, inputs: dict) -> None:
+    """Lưu trạng thái sau khi chấm."""
     state = {"model": model_fingerprint(), "model_version": model_version, "method": method_fingerprint(),
              "inputs": inputs, "scores_file": rel(out_dir / OUT_NAME), "n_articles": n_articles,
              "at": datetime.now(TZ).isoformat(timespec="seconds")}
@@ -278,6 +286,7 @@ def write_state(out_dir: Path, model_version: str, n_articles: int, inputs: dict
 
 
 def write_scores(out_dir: Path, scores: pd.DataFrame) -> Path:
+    """Ghi file điểm an toàn."""
     out_path = out_dir / OUT_NAME
     tmp = out_path.with_name(out_path.name + ".tmp")
     scores[out_columns()].to_parquet(tmp, index=False)
@@ -286,7 +295,7 @@ def write_scores(out_dir: Path, scores: pd.DataFrame) -> Path:
 
 
 def readiness(out_dir: Path, model_version: str) -> list[str]:
-    """Lý do chưa chấm phần đổi được (rỗng = sẵn sàng)."""
+    """Liệt kê lý do chưa thể chấm riêng phần mới."""
     import pyarrow.parquet as pq
 
     if not (MODEL_PATH / "model.safetensors").exists():
@@ -300,7 +309,7 @@ def readiness(out_dir: Path, model_version: str) -> list[str]:
 
 
 def check_state(state: dict, model_version: str) -> list[str]:
-    """Model + cách chấm hiện tại có khớp state của file điểm không (rỗng = khớp)."""
+    """Kiểm tra model và cách chấm có khớp với file điểm cũ không."""
     if not (MODEL_PATH / "model.safetensors").exists():
         return [f"không thấy model {rel(MODEL_PATH)}"]
     problems = []
@@ -320,6 +329,7 @@ def check_state(state: dict, model_version: str) -> list[str]:
 
 
 def load_model(device_name: str = "auto"):
+    """Nạp model lên GPU hoặc CPU, kiểm tra thứ tự nhãn."""
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
@@ -335,12 +345,7 @@ def load_model(device_name: str = "auto"):
 
 
 def score_windows(windows: list[list[int]], model, device, batch_size: int, pad_id: int) -> np.ndarray:
-    """Xác suất theo model_labels() của từng cửa sổ; xếp theo độ dài để giảm padding.
-
-    Chấm từ cửa sổ DÀI nhất trước: batch đầu cấp phát khối bộ nhớ lớn nhất, các batch sau ngắn hơn dùng lại khối đó.
-    Xếp tăng dần thì mỗi batch lại cần khối to hơn khối đã giữ, bộ nhớ đệm của PyTorch phình dần. Trên Windows (WDDM)
-    cấp phát không báo hết VRAM mà tràn sang RAM thường, nên chấm chậm khoảng 40 lần (đo 12/12/2026 trên RTX 5060:
-    ~5 cửa sổ/giây thay vì ~180)."""
+    """Tính xác suất cho từng cửa sổ, chấm cửa sổ dài trước để đỡ tốn bộ nhớ."""
     import torch
 
     order = np.argsort([-len(ids) for ids in windows], kind="stable")
@@ -360,8 +365,7 @@ def score_windows(windows: list[list[int]], model, device, batch_size: int, pad_
 
 
 def pooled_columns(pooled: np.ndarray) -> dict[str, np.ndarray]:
-    """Xác suất cả bài theo model_labels() -> cột của file điểm. Model 5 mức: prob_neutral = tổng 3 mức trung
-    tính, thêm prob_neutral_negative / prob_neutral_positive."""
+    """Đổi xác suất cả bài thành các cột của file điểm."""
     if not is_fine():
         return {column: pooled[:, i] for i, column in enumerate(PROB_COLUMNS)}
     p = {label: pooled[:, i] for i, label in enumerate(FINE_LABELS)}
@@ -372,13 +376,13 @@ def pooled_columns(pooled: np.ndarray) -> dict[str, np.ndarray]:
 
 
 def part_path(parts_dir: Path, start: int, end: int) -> Path:
+    """Đường dẫn file kết quả của 1 phần."""
     return parts_dir / f"part_{start:06d}_{end - 1:06d}.parquet"
 
 
 def score_frame(articles: pd.DataFrame, model, device, pad_id: int, workers: int, batch_size: int,
                 part_size: int, parts_dir: Path | None = None) -> pd.DataFrame:
-    """Chấm các bài, giữ thứ tự -> part_columns() (bài không có chữ nào: xác suất NaN). parts_dir: ghi từng phần ra
-    đĩa, chạy lại thì bỏ qua phần đã có; không có thì giữ trong bộ nhớ."""
+    """Chấm nhiều bài theo từng phần; chạy lại thì bỏ qua phần đã xong."""
     n = len(articles)
     bounds = [(s, min(s + part_size, n)) for s in range(0, n, part_size)]
     if parts_dir is not None:
@@ -396,7 +400,7 @@ def score_frame(articles: pd.DataFrame, model, device, pad_id: int, workers: int
         queued = submit(*pending[0]) if pending else None
         for k, (s, e) in enumerate(pending):
             prepared = list(queued)
-            queued = submit(*pending[k + 1]) if k + 1 < len(pending) else None  # tách từ phần sau trong lúc chấm
+            queued = submit(*pending[k + 1]) if k + 1 < len(pending) else None
             windows = [ids for article_windows, _ in prepared for ids in article_windows]
             weights = np.array([w for _, article_weights in prepared for w in article_weights], dtype=np.float64)
             doc_index = np.repeat(np.arange(e - s), [len(article_windows) for article_windows, _ in prepared])
@@ -436,12 +440,8 @@ def score_frame(articles: pd.DataFrame, model, device, pad_id: int, workers: int
 
 
 def finalize(scores: pd.DataFrame) -> pd.DataFrame:
-    """Thêm label + net_sentiment_score (model 5 mức: thêm level).
-
-    Model 3 lớp: label = xác suất lớn nhất, net = P(positive) - P(negative).
-    Model 5 mức: level = mức có xác suất lớn nhất trong 5 mức (khoá web), label = level gộp về 3 lớp,
-    net = P(positive) - P(negative) + 0.5 * (P(neutral_positive) - P(neutral_negative)) (cùng công thức cột score
-    trên Neon). Mức cực có |net| < STRONG_MIN thì lùi 1 bậc về mức nghiêng (label tính lại từ level đã lùi)."""
+    """Chọn mức, gộp về 3 lớp, tính điểm = P(pos) − P(neg) + 0,5 × (P(hơi pos) − P(hơi neg)). Mức cực mà điểm yếu thì
+    lùi 1 bậc."""
     if not is_fine():
         probs = scores[PROB_COLUMNS].to_numpy()
         scores["label"] = [VALID_LABELS[i] for i in probs.argmax(axis=1)] if len(scores) else []
@@ -463,7 +463,7 @@ def finalize(scores: pd.DataFrame) -> pd.DataFrame:
 
 
 def same_scores(a: pd.DataFrame, b: pd.DataFrame) -> bool:
-    """Cùng dòng, cùng thứ tự, cùng giá trị (không so kiểu cột: str / object)."""
+    """So 2 bảng điểm có giống hệt nhau không."""
     columns = out_columns()
     if len(a) != len(b) or not set(columns) <= set(a.columns) & set(b.columns):
         return False
@@ -472,6 +472,7 @@ def same_scores(a: pd.DataFrame, b: pd.DataFrame) -> bool:
 
 
 def label_counts(scores: pd.DataFrame) -> str:
+    """Đếm số bài tích cực, trung tính, tiêu cực để in ra."""
     counts = scores["label"].value_counts()
     names = {"positive": "tích cực", "neutral": "trung tính", "negative": "tiêu cực"}
     return " · ".join(f"{names[label]} {int(counts.get(label, 0)):,}" for label in ("positive", "neutral", "negative"))
@@ -481,6 +482,7 @@ def label_counts(scores: pd.DataFrame) -> str:
 
 
 def run_full(args) -> None:
+    """Chấm lại toàn bộ kho."""
     inputs = inputs_fingerprint(args.equity_path, args.clean_dir)
     model, device, pad_id = load_model(args.device)
     print(f"Model {MODEL_PATH.name} trên {device}, {args.workers} tiến trình tách từ", flush=True)
@@ -504,6 +506,7 @@ def run_full(args) -> None:
 
 
 def run_incremental(args) -> None:
+    """Chỉ chấm bài mới hoặc đổi nội dung, bỏ bài không còn trong kho."""
     problems = readiness(args.out_dir, args.model_version)
     if problems:
         raise SystemExit("Chưa chấm được: " + "; ".join(problems))
@@ -519,7 +522,7 @@ def run_incremental(args) -> None:
     current = set(articles["article_id"])
     in_old = articles["article_id"].isin(old_hash.keys())
     unchanged = articles["article_id"].map(old_hash).eq(articles["content_hash"]) & in_old
-    empty = articles["text"].eq("")  # không có chữ nào: không chấm, không có dòng trong file điểm (như chạy cả kho)
+    empty = articles["text"].eq("")
     is_new, changed = ~in_old & ~empty, in_old & ~unchanged
     todo = articles[~unchanged & ~empty].reset_index(drop=True)
     removed = old.loc[~old["article_id"].isin(current), "article_id"]
@@ -541,7 +544,6 @@ def run_incremental(args) -> None:
 
     keep = old[old["article_id"].isin(articles.loc[unchanged, "article_id"])]
     score_columns = [c for c in out_columns() if c not in META_COLUMNS]
-    # Không ghép khung rỗng (cột object) để giữ kiểu số của cột xác suất
     merged = pd.concat([frame[score_columns] for frame in (keep, fresh) if len(frame)] or [keep[score_columns]],
                        ignore_index=True)
     scores = articles[["article_id", *META_COLUMNS]].merge(merged, on="article_id", how="inner", validate="one_to_one")
@@ -561,6 +563,7 @@ def run_incremental(args) -> None:
 
 
 def run_check(args) -> None:
+    """Kiểm tra đã sẵn sàng chấm phần mới chưa."""
     problems = readiness(args.out_dir, args.model_version)
     if problems:
         raise SystemExit("Chưa sẵn sàng: " + "; ".join(problems))
@@ -571,6 +574,7 @@ def run_check(args) -> None:
 
 
 def run_bootstrap(args) -> None:
+    """Thêm mã băm vào file điểm cũ; chấm lại một mẫu để chắc điểm vẫn khớp."""
     out_path = args.out_dir / OUT_NAME
     if not out_path.exists():
         raise SystemExit(f"Chưa có {rel(out_path)}: chấm cả kho (bỏ --bootstrap)")
@@ -621,7 +625,7 @@ def run_bootstrap(args) -> None:
 
 
 def run_only(args) -> None:
-    """Chấm riêng các bài được truyền vào (nút Cập nhật trên máy không có kho): không đọc / ghi file điểm cả kho."""
+    """Chỉ chấm các bài được giao; dùng cho nút Cập nhật."""
     state_path = Path(args.state)
     if not state_path.exists():
         raise SystemExit(f"Chưa chấm được: không thấy {state_path} (scored_state.json của file điểm hiện có)")
@@ -657,6 +661,7 @@ def run_only(args) -> None:
 
 
 def main() -> None:
+    """Đọc tham số, chọn chế độ chạy tương ứng."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--incremental", action="store_true", help="chỉ chấm bài mới / đổi nội dung (nút Cập nhật)")
@@ -682,7 +687,7 @@ def main() -> None:
         parser.error("--limit chỉ dùng khi chấm cả kho")
     if args.only and not (args.articles and args.state and args.out):
         parser.error("--only cần --articles, --state và --out (và --equity-path của các bài này)")
-    if not args.only:  # --only không đụng data_news/
+    if not args.only:
         args.out_dir.mkdir(parents=True, exist_ok=True)
     try:
         if args.only:

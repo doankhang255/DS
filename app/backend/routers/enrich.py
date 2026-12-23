@@ -9,8 +9,7 @@ from ..sql import level_sql
 
 
 def with_subjects(page_sql: str, order_by: str) -> str:
-    """Bọc câu truy vấn 1 trang bài (cột article_id, ...) để mỗi dòng kèm `subj` = [[mã, mức], ...] của các công ty chủ thể.
-    order_by: sắp xếp lại ở ngoài (bọc làm mất thứ tự), chỉ dùng tên cột của trang. Cần tham số %(model)s, %(strong)s."""
+    """Bọc câu SQL để mỗi bài kèm các mã chủ thể và mức của từng mã."""
     return f"""SELECT p.*, s.subj FROM ({page_sql}) p
     LEFT JOIN LATERAL (
       SELECT json_agg(json_build_array(c.symbol, {level_sql("sp")}) ORDER BY c.symbol) AS subj
@@ -23,7 +22,7 @@ def with_subjects(page_sql: str, order_by: str) -> str:
 
 
 def article_items(rows: list[dict], has_model: bool | None = None) -> list[dict]:
-    """rows: kết quả with_subjects(...). has_model: có model sentiment đang hiển thị (không: subject_levels rỗng)."""
+    """Đổi dòng database thành dữ liệu bài cho web."""
     if not rows:
         return []
     if has_model is None:

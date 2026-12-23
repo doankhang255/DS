@@ -25,6 +25,7 @@ MENTIONS = Query(False, description="true = tính cả bài chỉ nhắc qua cô
 
 
 def _context(symbol: str, d_from: date | None, d_to: date | None, source: str, mentions: bool):
+    """Chuẩn bị công ty, nguồn, khoảng ngày cho các API công ty."""
     company = lookups.resolve_symbol(symbol)
     src = lookups.resolve_source(source)
     rng = date_range(d_from, d_to, lookups.data_through(src))
@@ -35,20 +36,23 @@ def _context(symbol: str, d_from: date | None, d_to: date | None, source: str, m
 
 
 def _echo(company: dict, src: dict | None, rng: DateRange) -> dict:
+    """Trả lại các tham số đã dùng trong kết quả."""
     return {"symbol": company["symbol"], "from": rng.d_from, "to": rng.d_to, "source": src["key"] if src else "all"}
 
 
 @router.get("", response_model=CompanySearchOut, summary="Tìm công ty theo mã hoặc tên (bỏ dấu)")
 def search(q: str = Query(..., min_length=1, max_length=60), limit: int = Query(8, ge=1, le=30)):
-    """Gõ "hoa phat", "HPG" hay "Hòa Phát" đều ra HPG. Tìm cả tên cũ, thương hiệu, mã cũ."""
+    """API tìm công ty theo mã hoặc tên."""
     return {"items": lookups.search_companies(q, limit)}
 
 
 @router.get("/{symbol}", response_model=CompanyOut, summary="Thông tin 1 công ty")
 def company(symbol: str = SYMBOL):
+    """API thông tin công ty: tên, sàn, mã cũ, số bài."""
     comp = lookups.resolve_symbol(symbol)
 
     def load() -> dict:
+        """Đếm bài của công ty và ghép với tên, mã, sàn."""
         stats = db.fetch_one("""SELECT count(*) AS n, min(a.publication_date)::date AS first_date,
                                        max(a.publication_date)::date AS last_date
                                 FROM article_company ac JOIN articles a USING (article_id)
@@ -71,10 +75,11 @@ def company(symbol: str = SYMBOL):
 @router.get("/{symbol}/summary", response_model=SummaryOut, summary="Số tin theo nhãn, nguồn, loại bài")
 def summary(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None = TO,
             source: str = SOURCE, mentions: bool = MENTIONS):
+    """API tổng hợp tin của 1 công ty: số tin, sentiment, theo nguồn, theo loại."""
     company, src, rng, params = _context(symbol, d_from, d_to, source, mentions)
 
     def load() -> dict:
-        # Tính trong bộ nhớ từ toàn bộ số liệu của mã (facts.company_rows: 1 truy vấn / mã, cache), mọi khoảng ngày đều được.
+        """Cộng số tin của mã theo mức, theo nguồn, theo loại bài."""
         acc, by_source, by_type = facts.new_acc(), {}, {}
         for row in facts.company_rows(company["company_id"], rng.d_from, rng.d_to,
                                       src["source_id"] if src else None, mentions):
@@ -96,7 +101,7 @@ def summary(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None 
 
 
 def _trunc(d: date, bucket: str) -> date:
-    """Đầu kỳ như date_trunc của Postgres: tuần bắt đầu thứ Hai, tháng bắt đầu ngày 1."""
+    """Đưa ngày về đầu tuần hoặc đầu tháng."""
     if bucket == "week":
         return d - timedelta(days=d.weekday())
     if bucket == "month":
@@ -105,6 +110,7 @@ def _trunc(d: date, bucket: str) -> date:
 
 
 def _next_period(d: date, bucket: str) -> date:
+    """Ngày đầu của kỳ kế tiếp."""
     if bucket == "day":
         return d + timedelta(days=1)
     if bucket == "week":
@@ -114,6 +120,7 @@ def _next_period(d: date, bucket: str) -> date:
 
 def _timeseries_from_facts(company: dict, src: dict | None, rng: DateRange, bucket: str, group_by: str,
                            keys: list[str], name: dict, mentions: bool) -> list[dict]:
+    """Tạo chuỗi số liệu theo kỳ, kể cả kỳ 0 bài."""
     items: dict[date, dict] = {}
     p, end = _trunc(rng.d_from, bucket), _trunc(rng.d_to, bucket)
     while p <= end:
@@ -138,7 +145,7 @@ def timeseries(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | No
                bucket: Literal["auto", "day", "week", "month"] = "auto",
                group_by: Literal["auto", "label", "level", "source"] = Query(
                    "auto", description="auto = label khi có điểm sentiment, không thì source; level = 5 mức")):
-    """Mọi kỳ trong khoảng đều có mặt, kể cả kỳ 0 bài. Tuần bắt đầu thứ Hai. Tối đa 2000 kỳ."""
+    """API chuỗi thời gian để vẽ biểu đồ công ty."""
     company, src, rng, params = _context(symbol, d_from, d_to, source, mentions)
     bucket = pick_bucket(rng, bucket)
     if group_by == "auto":
@@ -146,6 +153,7 @@ def timeseries(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | No
     params = {**params, "bucket": bucket}
 
     def load() -> dict:
+        """Chọn cách chia nhóm (nhãn, mức hoặc nguồn) rồi dựng chuỗi theo kỳ."""
         if group_by in ("label", "level"):
             keys = (LABELS if group_by == "label" else LEVELS) + ["unscored"]
             name = {k: k for k in keys}
@@ -165,10 +173,12 @@ def articles(symbol: str = SYMBOL, d_from: date | None = FROM, d_to: date | None
                  None, description="lọc theo 5 mức (dùng cùng label được, 2 điều kiện cùng phải đúng)"),
              sort: Literal["date_desc", "date_asc", "score_desc", "score_asc"] = "date_desc",
              page: int = Query(1, ge=1, le=10000), page_size: int = Query(20, ge=1, le=100)):
+    """API danh sách bài của 1 công ty, lọc theo nhãn và mức."""
     company, src, rng, params = _context(symbol, d_from, d_to, source, mentions)
     params = {**params, "label": label, "level": level, "limit": page_size, "offset": (page - 1) * page_size}
 
     def load() -> dict:
+        """Lấy tổng số bài và các bài của trang đang xem từ Neon."""
         total_rows, rows = db.fetch_batch([
             (f"WITH {PAIRS_CTE} SELECT count(*) AS n FROM pairs WHERE {LABEL_FILTER} AND {LEVEL_FILTER}", params),
             (f"""WITH {PAIRS_CTE}

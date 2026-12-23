@@ -10,8 +10,7 @@ PAIRS_CTE: các bài của 1 công ty trong khoảng ngày, kèm nhãn của mod
 
 
 def level_sql(alias: str = "sp") -> str:
-    """Biểu thức 5 mức của sentiment_predictions (alias). Model 5 mức: cột level do model chọn. Model 3 lớp (level
-    NULL): tính từ label / confidence với ngưỡng %(strong)s. Cần tham số %(strong)s."""
+    """Tạo đoạn SQL lấy mức sentiment 5 mức; model 3 lớp thì suy từ nhãn và độ tin cậy."""
     return f"""CASE
     WHEN {alias}.label IS NULL THEN NULL
     WHEN {alias}.level IS NOT NULL THEN {alias}.level::text
@@ -51,5 +50,6 @@ ARTICLE_SORTS = {
 
 
 def like_pattern(folded: str) -> str:
+    """Tạo mẫu tìm kiếm LIKE an toàn với ký tự đặc biệt."""
     escaped = folded.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"

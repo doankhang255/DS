@@ -1,0 +1,33 @@
+@startuml luong_gan_ma
+!pragma layout smetana
+skinparam dpi 150
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam defaultTextAlignment center
+skinparam ArrowColor #555555
+skinparam ArrowThickness 1.2
+skinparam rectangle {
+  RoundCorner 22
+  BorderColor #777777
+  BackgroundColor #FFFFFF
+}
+skinparam nodesep 30
+skinparam ranksep 35
+rectangle "Cleaned article: title + lead + content (NFC)\n+ catalogue of 1,945 tickers (official, former and brand names)" as in
+rectangle "Ticker channel\n3-character upper-case strings in the catalogue\nrules on ±20 characters of context\n→ type: exchange / securities / bare / ambiguous" as ma #F2F6FC
+rectangle "Company-name channel\nname normalisation, longest match\nfull name · type + core · secondary name\nbrand name · short name" as ten #F2F6FC
+rectangle "Merge by position: resolve overlaps, confirm ambiguous tickers,\ndate-dependent rules, count mentions, first-mention position" as ghep #EAF5EA
+rectangle "Article–ticker pair table: (article, ticker, match type, position, mentions)" as cap
+rectangle "Classify into 6 article types\ncompany news · market and roundup · other news\nno listed company · advertisement · empty content" as pl #EAF5EA
+rectangle "Articles with 2 subjects: rule keeps 1 company\nor drops both → roundup news" as hai #FFF6E5
+rectangle "Article table: article type, equity flag, subject company" as out
+in -down-> ma
+in -down-> ten
+ma -down-> ghep
+ten -down-> ghep
+ghep -down-> cap
+cap -down-> pl
+pl -down-> hai
+hai -down-> out
+@enduml

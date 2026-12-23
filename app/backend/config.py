@@ -66,20 +66,23 @@ class Settings(BaseSettings):
 
     @property
     def r2_enabled(self) -> bool:
+        """Cho biết đã cấu hình đủ R2 chưa."""
         return all([self.r2_account_id, self.r2_access_key_id, self.r2_secret_access_key, self.r2_bucket])
 
     @property
     def update_mode(self) -> str | None:
-        """"github": nút Cập nhật gọi GitHub Actions; None: không có nút."""
+        """Cho biết nút Cập nhật có được bật không."""
         if self.update_gh_token and self.update_gh_repo and (self.update_public or self.admin_password_hash):
             return "github"
         return None
 
     @property
     def cors_list(self) -> list[str]:
+        """Danh sách địa chỉ web được phép gọi API."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
 
 @lru_cache
 def get_settings() -> Settings:
+    """Đọc cấu hình từ biến môi trường."""
     return Settings()

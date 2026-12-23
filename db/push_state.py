@@ -47,6 +47,7 @@ CONTENT_TYPES = {".txt": "text/plain; charset=utf-8", ".csv": "text/csv; charset
 
 
 def sha256_file(path: Path) -> str:
+    """Tính sha256 của 1 file."""
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
@@ -55,6 +56,7 @@ def sha256_file(path: Path) -> str:
 
 
 def push(store, files: dict[str, Path], dry_run: bool) -> None:
+    """Đẩy các file có thay đổi lên R2, rồi ghi manifest."""
     raw = store.get(MANIFEST) if store else None
     old = json.loads(raw)["files"] if raw else {}
     missing = [str(path) for path in files.values() if not path.exists()]
@@ -75,6 +77,7 @@ def push(store, files: dict[str, Path], dry_run: bool) -> None:
 
 
 def main() -> None:
+    """Đẩy trạng thái (chữ ký, bảng tra cứu) và model lên R2, cho máy GitHub dùng."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", choices=["state", "model"], help="chỉ đẩy 1 phần (mặc định cả hai)")
     parser.add_argument("--dry-run", action="store_true", help="chỉ in việc sẽ làm, không ghi")

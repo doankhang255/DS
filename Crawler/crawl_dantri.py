@@ -46,7 +46,7 @@ TITLE_SUFFIX_PATTERN = re.compile(r"\s*\|\s*Báo Dân trí\s*$", re.IGNORECASE)
 
 
 def list_batches(fetcher, start: date, end: date, resume=None):
-    # Chỉ 1 mục nên dùng thẳng start
+    """Lấy link mục Kinh doanh từ sitemap từng tháng."""
     for year, month in iter_months(start, end):
         response = fetcher.request("GET", SITEMAP_URL.format(year=year, month=month))
         if response is None or response.status_code != 200:
@@ -59,14 +59,13 @@ def list_batches(fetcher, start: date, end: date, resume=None):
             match = ARTICLE_LINK_PATTERN.match(link)
             if not match:
                 continue
-            # Link cũ không có ngày: giữ cả tháng
             if match.group(1) is None or start <= datetime.strptime(match.group(1), "%Y%m%d").date() <= end:
                 items.append((link, CATEGORY))
         yield f"{year}-{month:02d}", items
 
 
 def div_lines(container) -> str:
-    """Bài cũ không có <p>: mỗi <div> con là 1 đoạn; bỏ khối có ảnh / bảng."""
+    """Lấy nội dung cho bài cũ không có <p>: mỗi <div> con là 1 đoạn."""
     if container is None:
         return ""
     lines = []
@@ -80,6 +79,7 @@ def div_lines(container) -> str:
 
 
 def parse_article(content: bytes, link: str, category: str) -> dict | None:
+    """Đọc trang bài: ngày đăng, tiêu đề, sapo, nội dung."""
     document = parse_html(content)
     published_raw = ld_json_value(document, "datePublished")
     if not published_raw:

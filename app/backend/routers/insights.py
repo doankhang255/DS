@@ -34,6 +34,7 @@ WINDOW = Query(7, ge=1, le=MAX_WINDOW, description="Số ngày của cửa sổ,
 
 
 def _need_sentiment() -> str:
+    """Báo lỗi nếu chưa có điểm sentiment."""
     model = lookups.active_model()
     if model is None:
         raise ApiError(409, "no_sentiment", "Chưa có điểm sentiment nên chưa có chỉ số này.")
@@ -41,16 +42,18 @@ def _need_sentiment() -> str:
 
 
 def _range(as_of: date, window: int, back: int = 0) -> DateRange:
-    """Cửa sổ `window` ngày, lùi `back` kỳ so với kỳ hiện tại (back=1: kỳ liền trước)."""
+    """Tính cửa sổ N ngày, có thể lùi về kỳ trước."""
     end = as_of - timedelta(days=window * back)
     return DateRange(end - timedelta(days=window - 1), end)
 
 
 def _window(acc: list, rng: DateRange) -> dict:
+    """Thống kê của 1 cửa sổ."""
     return {"from": rng.d_from, "to": rng.d_to, **facts.stats_dict(acc)}
 
 
 def _delta(cur: list, prev: list) -> dict:
+    """Chênh lệch giữa kỳ này và kỳ trước."""
     a, b = facts.avg_score(cur), facts.avg_score(prev)
     net = lambda acc: (acc[facts.POS] - acc[facts.NEG]) / acc[facts.SCORED] if acc[facts.SCORED] else None  # noqa: E731
     na, nb = net(cur), net(prev)
@@ -62,6 +65,7 @@ def _delta(cur: list, prev: list) -> dict:
 
 
 def _coverage(days: int, n: int, baseline_n: int) -> dict:
+    """So lượng tin gần đây với mức thường ngày: dồn dập, ít, mới hay bình thường."""
     daily, base_daily = n / days, baseline_n / BASELINE_DAYS
     ratio = daily / base_daily if baseline_n else None
     if baseline_n == 0:
@@ -78,6 +82,7 @@ def _coverage(days: int, n: int, baseline_n: int) -> dict:
 
 
 def _article_rows(rows: list[dict]) -> list[dict]:
+    """Đổi dòng database thành danh sách bài nổi bật."""
     sources = {s["source_id"]: s for s in lookups.sources()}
     out = []
     for r in rows:
@@ -96,15 +101,7 @@ def _article_rows(rows: list[dict]) -> list[dict]:
 def company_insights(symbol: str = Path(..., min_length=1, max_length=10, description="mã chứng khoán"),
                      window: int = WINDOW, source: str = SOURCE,
                      top: int = Query(3, ge=0, le=10, description="số tin tích cực / tiêu cực nổi bật mỗi bên; 0 = không lấy")):
-    """Cho 1 mã (chỉ tin có mã này là chủ thể), cửa sổ `window` ngày kết thúc ở ngày cuối có dữ liệu:
-
-    - `current` / `previous`: số tin, 5 mức, tỷ trọng từng mức, điểm trung bình của cửa sổ hiện tại và cửa sổ liền trước
-      cùng độ dài; `delta` = hiện tại - kỳ trước (điểm, net sentiment, số tin).
-    - `coverage`: 1 / 3 / 7 ngày cuối so với trung bình mỗi ngày của 30 ngày liền trước đó (tỷ lệ `ratio` + `status`).
-      Ngày cuối có thể chưa đủ ngày nên 1 ngày dễ bị đánh giá thấp.
-    - `top_positive` / `top_negative`: tối đa `top` tin có điểm cao nhất / thấp nhất trong cửa sổ hiện tại.
-
-    Mọi nhóm kèm cỡ mẫu; `low_n` = true khi mẫu nhỏ (không ẩn số liệu)."""
+    """API nhận định cho 1 mã: so kỳ trước, mức đưa tin, bài tích cực và tiêu cực nhất."""
     model = _need_sentiment()
     company = lookups.resolve_symbol(symbol)
     src = lookups.resolve_source(source)
@@ -113,6 +110,7 @@ def company_insights(symbol: str = Path(..., min_length=1, max_length=10, descri
     strong = get_settings().sentiment_strong_threshold
 
     def load() -> dict:
+        """Tính số liệu kỳ này, kỳ trước, mức đưa tin và các bài nổi bật của mã."""
         data = facts.get()
         cid = company["company_id"]
         cur_rng, prev_rng = _range(as_of, window), _range(as_of, window, 1)
@@ -155,25 +153,21 @@ def company_insights(symbol: str = Path(..., min_length=1, max_length=10, descri
 # ---------------------------------------------------------------- cả thị trường
 
 def _lean(avg: float) -> int:
+    """Xếp mã nghiêng tích cực, tiêu cực hay trung tính theo ngưỡng ±0,15."""
     return 1 if avg >= facts.LEAN else -1 if avg <= -facts.LEAN else 0
 
 
 @router.get("/market/overview", response_model=MarketOverviewOut,
             summary="Tổng quan thị trường: sentiment so với kỳ trước, độ rộng, chuỗi theo ngày")
 def market_overview(window: int = Query(30, ge=1, le=MAX_WINDOW, description="Số ngày, 1–365"), source: str = SOURCE):
-    """Toàn bộ tin có mã chủ thể trong `window` ngày kết thúc ở ngày cuối có dữ liệu.
-
-    - `current` / `previous` / `delta`: như /companies/{symbol}/insights nhưng cho cả thị trường.
-    - `breadth`: tỷ lệ mã nghiêng tích cực / tiêu cực (điểm trung bình của mã trong cửa sổ >= +0.15 / <= -0.15), chỉ tính mã
-      có đủ `min_scored` tin đã chấm (cùng quy tắc bảng xếp hạng).
-    - `series`: mỗi ngày 1 dòng: số tin, điểm trung bình, độ rộng trong ngày (số mã nghiêng tích cực / tiêu cực trên số mã có
-      tin đã chấm hôm đó). Ngày ít mã (`low_n`) thì độ rộng nhiễu."""
+    """API toàn thị trường: điểm trung bình, độ rộng, chuỗi theo ngày."""
     model = _need_sentiment()
     src = lookups.resolve_source(source)
     as_of = lookups.data_through(src)
     sid = src["source_id"] if src else None
 
     def load() -> dict:
+        """Cộng số liệu toàn thị trường theo ngày và theo mã, rồi so với kỳ trước."""
         data = facts.get()
         cur_rng, prev_rng = _range(as_of, window), _range(as_of, window, 1)
         cur, prev = facts.new_acc(), facts.new_acc()
@@ -231,18 +225,14 @@ def market_overview(window: int = Query(30, ge=1, le=MAX_WINDOW, description="S�
 def market_movers(window: int = Query(7, ge=1, le=90, description="Số ngày của cửa sổ, 1–90"), source: str = SOURCE,
                   limit: int = Query(10, ge=1, le=30), min_n: int = Query(
                       3, ge=1, le=50, description="số tin đã chấm tối thiểu (cả 2 kỳ) để vào up / down; số tin tối thiểu để vào spikes")):
-    """Với cửa sổ `window` ngày kết thúc ở ngày cuối có dữ liệu:
-
-    - `up` / `down`: mã có điểm trung bình đổi nhiều nhất so với kỳ liền trước cùng độ dài (cần >= `min_n` tin đã chấm ở cả
-      2 kỳ). `low_n` = true khi 1 trong 2 kỳ < 5 tin đã chấm.
-    - `spikes`: mã có số tin mỗi ngày (trong `window` ngày cuối) gấp nhiều lần trung bình 30 ngày liền trước đó
-      (cần >= `min_n` tin trong cửa sổ). `ratio` = tin/ngày của cửa sổ / tin/ngày của nền."""
+    """API mã biến động: sắc thái tăng/giảm mạnh và lượng tin tăng đột biến."""
     model = _need_sentiment()
     src = lookups.resolve_source(source)
     as_of = lookups.data_through(src)
     sid = src["source_id"] if src else None
 
     def load() -> dict:
+        """So từng mã với kỳ trước và mức nền để tìm mã biến động."""
         data = facts.get()
         by_id = lookups.company_index()["by_id"]
         cur_rng, prev_rng = _range(as_of, window), _range(as_of, window, 1)
@@ -294,8 +284,7 @@ def market_signals(direction: Literal["positive", "negative"] = "negative",
                    window: int = Query(3, ge=1, le=30, description="Số ngày gần nhất, 1–30"), source: str = SOURCE,
                    limit: int = Query(10, ge=1, le=50),
                    min_confidence: float = Query(0.0, ge=0, le=1, description="chỉ lấy tin model chắc >= ngưỡng này (0..1)")):
-    """Tin có điểm sentiment mạnh nhất trong `window` ngày gần nhất (positive: điểm cao nhất; negative: thấp nhất).
-    Mỗi bài chỉ 1 dòng (mã chủ thể có điểm mạnh nhất theo chiều đã chọn). Chỉ tin có mã chủ thể và đã chấm điểm."""
+    """API các tin có điểm mạnh nhất vài ngày gần đây."""
     model = _need_sentiment()
     src = lookups.resolve_source(source)
     as_of = lookups.data_through(src)
@@ -307,6 +296,7 @@ def market_signals(direction: Literal["positive", "negative"] = "negative",
               "conf": min_confidence}
 
     def load() -> dict:
+        """Lấy từ Neon các bài có điểm mạnh nhất."""
         rows = db.fetch_all(f"""
             SELECT * FROM (
               SELECT DISTINCT ON (a.article_id) a.article_id, a.title, a.link, a.source_id, a.publication_date,

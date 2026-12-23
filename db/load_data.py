@@ -80,31 +80,34 @@ LEVEL_TO_LABEL = {"positive": "positive", "positive-neutral": "neutral", "neutra
 # ---------------------------------------------------------------- đọc và chuẩn hoá file
 
 def read_csv(path: Path) -> pd.DataFrame:
+    """Đọc CSV, mọi cột là chuỗi."""
     return pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
 
 
 def split_names(value: str) -> list[str]:
-    """Các tên cách nhau " | " trong vn_stock_symbols.csv."""
+    """Tách các tên cách nhau bằng dấu gạch đứng."""
     return [name.strip() for name in re.split(r"\s*\|\s*", value) if name.strip()]
 
 
 def fold(text: str) -> str:
-    """Viết thường, bỏ dấu (đ -> d), gộp khoảng trắng: để tìm "hoa phat" ra HPG."""
+    """Viết thường, bỏ dấu, để gõ "hoa phat" tìm ra HPG."""
     text = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
     return " ".join(text.lower().split())
 
 
 def day(value: str) -> date | None:
+    """Đổi chuỗi thành ngày."""
     return date.fromisoformat(value) if value else None
 
 
 def empty_to_none(series: pd.Series) -> pd.Series:
+    """Đổi ô rỗng thành NULL."""
     return series.where(series.ne(""), None)
 
 
 def build_companies(lookup_dir: Path) -> dict:
-    """companies, company_symbols, company_names, subsidiary_names (tham chiếu công ty bằng mã chính)."""
+    """Tạo các bảng công ty, mã, tên, công ty con từ danh sách tra cứu."""
     vs = read_csv(lookup_dir / "vn_stock_symbols.csv")
     nh = read_csv(lookup_dir / "name_history.csv")
     sub = read_csv(lookup_dir / "subsidiary_names.csv")
@@ -121,6 +124,7 @@ def build_companies(lookup_dir: Path) -> dict:
     names: dict[tuple, dict] = {}
 
     def add_name(company: str, name: str, name_type: str, **meta) -> None:
+        """Thêm 1 tên của công ty; tên đã có thì chỉ bổ sung thông tin."""
         record = names.setdefault((company, name, name_type), {
             "company_symbol": company, "name": name, "name_type": name_type, "valid_from": None,
             "valid_to": None, "basis": None, "source_url": None, "confidence": None, "note": None})
@@ -141,6 +145,7 @@ def build_companies(lookup_dir: Path) -> dict:
                               "short_name": brands[0] if brands else None, "status": row.status})
 
     def exchange(value: str) -> str | None:
+        """Chuẩn hóa tên sàn; rỗng hoặc đã hủy niêm yết thì trả None."""
         value = value.strip()
         return None if not value or value.upper() == "DELISTED" else value
 
@@ -156,8 +161,6 @@ def build_companies(lookup_dir: Path) -> dict:
                  valid_from=day(row.tu), valid_to=day(row.den), basis=row.can_cu,
                  source_url=row.nguon_url, confidence=row.do_tin_cay, note=row.ghi_chu)
 
-    # Dòng "luật ngày": mã / tên chỉ thuộc công ty trong [tu, den]; trước khoảng thuộc công ty ở cột truoc,
-    # sau khoảng thuộc công ty ở cột sau (trống: không thuộc ai).
     for row in nh[is_rule].itertuples(index=False):
         kind = row.loai[len(RULE_PREFIX):]
         start, end = day(row.tu), day(row.den)
@@ -199,7 +202,7 @@ def build_companies(lookup_dir: Path) -> dict:
 
 
 def corpus_files(paths: list[Path], need_all: bool = True) -> list[Path]:
-    """Thư mục -> mọi <trang>_clean.parquet trong đó (phải đủ 4 trang, trừ khi need_all=False); file -> giữ nguyên."""
+    """Tìm các file sạch cần nạp, kiểm tra đủ 4 trang."""
     files = []
     for path in paths:
         if path.is_dir():
@@ -216,20 +219,20 @@ def corpus_files(paths: list[Path], need_all: bool = True) -> list[Path]:
 
 
 def content_hashes(df: pd.DataFrame) -> list[str]:
-    """sha1(title, description, content): cột articles.content_hash trên Neon, cũng ghi trong file R2."""
+    """Tính mã băm nội dung bài."""
     sep = "\x1f"
     return [hashlib.sha1(f"{t}{sep}{d}{sep}{c}".encode("utf-8")).hexdigest()
             for t, d, c in zip(df["title"].fillna(""), df["description"].fillna(""), df["content"].fillna(""))]
 
 
 def local_time(values: pd.Series) -> pd.Series:
-    """Giờ trong kho là giờ Việt Nam, không có múi giờ: gắn Asia/Ho_Chi_Minh."""
+    """Gắn múi giờ Việt Nam cho ngày đăng."""
     published = pd.to_datetime(values)
     return published.dt.tz_localize(TZ) if published.dt.tz is None else published
 
 
 def build_articles(corpus: list[Path], firm_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(articles, equity_news_articles.csv đã đọc). content / description chỉ dùng để tính content_hash."""
+    """Tạo bảng bài; nội dung chỉ dùng để tính mã băm, không gửi lên Neon."""
     columns = ["link", "publication_date", "domain_norm", "category", "title", "description", "content"]
     df = pd.concat([pd.read_parquet(path, columns=columns) for path in corpus], ignore_index=True)
     df["article_id"] = df["link"].map(article_id)
@@ -248,7 +251,7 @@ def build_articles(corpus: list[Path], firm_dir: Path) -> tuple[pd.DataFrame, pd
 
 
 def build_pairs(firm_dir: Path, ea: pd.DataFrame, key_to_company: dict, article_ids: set) -> tuple[pd.DataFrame, dict]:
-    """article_company (tham chiếu công ty bằng mã chính) và số liệu kiểm tra."""
+    """Tạo bảng cặp bài–công ty, đánh dấu công ty chủ thể."""
     fs = read_csv(firm_dir / "firm_symbols.csv")
     stats = {"firm_rows": len(fs), "unknown_symbols": sorted(set(fs["symbol"]) - key_to_company.keys()),
              "bad_numbers": int(sum((~fs[c].str.fullmatch(r"\d+")).sum() for c in ("mentions", "body_mentions", "first_word"))),
@@ -292,10 +295,7 @@ def build_pairs(firm_dir: Path, ea: pd.DataFrame, key_to_company: dict, article_
 
 
 def build_scores(path: Path, model_version: str, pairs: pd.DataFrame) -> pd.DataFrame:
-    """Nhãn cả bài gán cho mọi công ty chủ thể của bài.
-
-    File điểm của model 5 mức có thêm level, prob_neutral_negative, prob_neutral_positive: label = level gộp về 3
-    lớp (như file điểm). Model 3 lớp: 3 cột này để trống (NULL), label = xác suất lớn nhất."""
+    """Tạo bảng điểm: điểm của bài gán cho các công ty chủ thể."""
     import pyarrow.parquet as pq
 
     present = set(pq.read_schema(path).names)
@@ -323,7 +323,7 @@ def build_scores(path: Path, model_version: str, pairs: pd.DataFrame) -> pd.Data
 # ---------------------------------------------------------------- kiểm tra
 
 def check(data: dict, extract_stats: dict, ea: pd.DataFrame) -> tuple[list[str], list[str]]:
-    """(lỗi chặn nạp, lệch giữa firm_extract và kho)."""
+    """Kiểm tra dữ liệu trước khi nạp: link trùng, mã lạ, thiếu tiêu đề..."""
     errors, mismatch = [], []
     articles, pairs = data["articles"], data["article_company"]
     companies, symbols = data["companies"], data["company_symbols"]
@@ -365,6 +365,7 @@ def check(data: dict, extract_stats: dict, ea: pd.DataFrame) -> tuple[list[str],
 
 
 def report(data: dict, extract_stats: dict, errors: list, mismatch: list) -> None:
+    """In số dòng sẽ nạp và các lỗi."""
     print("\nSố dòng sẽ nạp:")
     for name in ("companies", "company_symbols", "company_names", "subsidiary_names", "articles",
                  "article_company", "sentiment_predictions"):
@@ -421,6 +422,7 @@ STAGE_COLUMNS = {
 
 
 def copy_frame(cur, table: str, df: pd.DataFrame, chunk: int = 50_000) -> None:
+    """Đẩy nhanh một bảng lên database bằng lệnh COPY."""
     columns = STAGE_COLUMNS[table]
     with cur.copy(f"COPY {table} ({', '.join(columns)}) FROM STDIN (FORMAT csv, NULL '\\N')") as copy:
         for start in range(0, len(df), chunk):
@@ -429,11 +431,12 @@ def copy_frame(cur, table: str, df: pd.DataFrame, chunk: int = 50_000) -> None:
 
 
 def scalar(cur, sql: str, params=None):
+    """Chạy câu SQL trả về 1 giá trị."""
     return cur.execute(sql, params).fetchone()[0]
 
 
 def write(conn, data: dict, args, input_path: str) -> dict:
-    """Mọi thay đổi trong 1 giao dịch; trả số dòng thêm / sửa / xoá."""
+    """So với dữ liệu đang có rồi thêm / sửa / xóa, tất cả trong 1 giao dịch. Từ chối nếu số bài bị xóa quá nhiều."""
     cur = conn.cursor()
     cur.execute("SET timezone TO 'Asia/Ho_Chi_Minh'")
     if args.apply_schema:
@@ -469,7 +472,6 @@ def write(conn, data: dict, args, input_path: str) -> dict:
     n["companies_changed"] = cur.rowcount
     n["companies_stale"] = scalar(cur, """SELECT count(*) FROM companies c
                                           WHERE NOT EXISTS (SELECT 1 FROM stg_companies s WHERE s.symbol = c.symbol)""")
-    # 3 bảng tên / mã không có bảng nào trỏ tới: xoá hết rồi nạp lại.
     cur.execute("DELETE FROM company_symbols")
     cur.execute("""INSERT INTO company_symbols (company_id, symbol, exchange, valid_from, valid_to)
                    SELECT c.company_id, s.symbol, s.exchange, s.valid_from, s.valid_to
@@ -487,7 +489,7 @@ def write(conn, data: dict, args, input_path: str) -> dict:
 
     scores_before = scalar(cur, "SELECT count(*) FROM sentiment_predictions")
     if args.delta:
-        n["articles_deleted"] = 0  # kho chỉ gồm bài mới / đổi: không xoá bài nào
+        n["articles_deleted"] = 0
     else:
         existing = scalar(cur, "SELECT count(*) FROM articles")
         to_delete = scalar(cur, """SELECT count(*) FROM articles a
@@ -498,7 +500,6 @@ def write(conn, data: dict, args, input_path: str) -> dict:
         cur.execute("""DELETE FROM articles a
                        WHERE NOT EXISTS (SELECT 1 FROM stg_articles s WHERE s.article_id = a.article_id)""")
         n["articles_deleted"] = cur.rowcount
-    # --delta: chỉ đụng cặp / điểm của các bài trong lần nạp
     only_staged = " AND {alias}.article_id IN (SELECT article_id FROM stg_articles)" if args.delta else ""
     cur.execute("""UPDATE articles a SET link = s.link, source_id = src.source_id, category = s.category,
                      title = s.title, publication_date = s.publication_date, content_hash = s.content_hash,
@@ -544,19 +545,16 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                           EXCLUDED.body_mentions, EXCLUDED.position, EXCLUDED.first_word, EXCLUDED.is_subject)""")
     n["pairs_updated"] = cur.rowcount - n["pairs_new"]
 
-    # Điểm. Bài / cặp bị xoá ở trên thì điểm của chúng đã đi theo FK CASCADE.
     cur.execute("""CREATE TEMP TABLE stg_scores_r ON COMMIT DROP AS
                    SELECT s.*, c.company_id FROM stg_scores s JOIN companies c ON c.symbol = s.company_symbol""")
     cur.execute("ANALYZE stg_scores_r")
     if args.scores:
-        # File điểm là bản đầy đủ của model này: dòng của model không còn trong file thì xoá.
         stale = """FROM sentiment_predictions sp WHERE sp.model_version = %s AND NOT EXISTS (
                      SELECT 1 FROM stg_scores_r s WHERE s.article_id = sp.article_id AND s.company_id = sp.company_id
                        AND s.model_version = sp.model_version)""" + only_staged.format(alias="sp")
         model_rows = scalar(cur, "SELECT count(*) FROM sentiment_predictions WHERE model_version = %s",
                             (args.model_version,))
         to_delete = scalar(cur, "SELECT count(*) " + stale, (args.model_version,))
-        # --delta: chỉ xoá điểm của chính các bài trong lần nạp, không cần ngưỡng
         if not args.delta and model_rows and to_delete > args.max_delete_share * model_rows and not args.force_delete:
             raise SystemExit(f"Sẽ xoá {to_delete:,} / {model_rows:,} điểm của {args.model_version} "
                              f"(> {args.max_delete_share:.0%}). Kiểm tra lại file điểm, hoặc chạy lại với --force-delete.")
@@ -582,7 +580,6 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                           EXCLUDED.prob_positive, EXCLUDED.level, EXCLUDED.prob_neutral_negative,
                           EXCLUDED.prob_neutral_positive)""")
     n["scored_updated"] = cur.rowcount - n["scored_new"]
-    # Gồm cả điểm đi theo bài / cặp bị xoá (CASCADE), mọi model.
     n["scored_deleted"] = (scores_before + n["scored_new"]
                            - scalar(cur, "SELECT count(*) FROM sentiment_predictions"))
 
@@ -590,7 +587,6 @@ def write(conn, data: dict, args, input_path: str) -> dict:
                    SELECT 'data_through', max(publication_date)::date::text FROM articles
                    UNION ALL SELECT 'last_load_run', %s::text
                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""", (run_id,))
-    # clock_timestamp(): now() là giờ bắt đầu giao dịch, nên finished_at - started_at luôn bằng 0
     cur.execute("""UPDATE pipeline_runs SET status = 'success', finished_at = clock_timestamp(), n_new_articles = %s,
                      n_updated = %s, n_deleted = %s, n_scored = %s WHERE run_id = %s""",
                 (n["articles_new"], n["articles_updated"], n["articles_deleted"],
@@ -605,6 +601,7 @@ def write(conn, data: dict, args, input_path: str) -> dict:
 
 
 def main() -> None:
+    """Đọc, kiểm tra rồi nạp; lỗi thì hủy giao dịch và ghi lại lần chạy thất bại."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--corpus", type=Path, nargs="+", default=[DEFAULT_CORPUS],
                         help="thư mục kho sạch (đủ 4 file <trang>_clean.parquet) hoặc từng file parquet")

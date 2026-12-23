@@ -33,7 +33,7 @@ MIN_SCORED = 5
 
 
 def min_scored(window: int) -> int:
-    """Số tin đã chấm tối thiểu để một mã vào bảng tích cực / tiêu cực, theo độ dài cửa sổ."""
+    """Số tin tối thiểu để 1 mã được xếp hạng, tùy độ dài cửa sổ."""
     for max_days, need in MIN_SCORED_STEPS:
         if window <= max_days:
             return need
@@ -44,11 +44,8 @@ def min_scored(window: int) -> int:
 def rankings(window: int = Query(30, description="Số ngày, 1–365"), source: str = "all",
              metric: Literal["mentions", "positive", "negative"] = "positive",
              limit: int = Query(10, ge=1, le=50)):
-    """Xếp hạng mã theo cửa sổ `window` ngày kết thúc ở ngày cuối có dữ liệu (`as_of`).
-
-    Mỗi dòng luôn kèm số mẫu (`total`, `n_scored`) và `low_n` (true khi < 5 tin đã chấm: điểm còn nhiễu, không bị ẩn).
-    Kỳ liền trước cùng độ dài cho `prev_total`, `prev_rank_score`, `score_delta` (= rank_score - prev_rank_score) và
-    `rank_change`. `avg_score` là điểm sentiment trung bình (-1..1) của các tin đã chấm."""
+    """API xếp hạng mã theo lượng tin hoặc sentiment: (tích cực − tiêu cực) / (số tin đã chấm + 5); kèm thay đổi hạng
+    so với kỳ trước."""
     if not 1 <= window <= MAX_WINDOW:
         raise ApiError(422, "invalid_params", f"window phải từ 1 đến {MAX_WINDOW}.")
     need = min_scored(window)
@@ -61,6 +58,7 @@ def rankings(window: int = Query(30, description="Số ngày, 1–365"), source:
     key = ("rankings", sid, model, metric, window, limit, as_of)
 
     def load() -> dict:
+        """Xếp hạng kỳ này và kỳ trước, tính thay đổi hạng của từng mã."""
         data = facts.get()
         current = DateRange(as_of - timedelta(days=window - 1), as_of)
         previous = DateRange(current.d_from - timedelta(days=window), current.d_from - timedelta(days=1))
@@ -68,10 +66,12 @@ def rankings(window: int = Query(30, description="Số ngày, 1–365"), source:
         prev_stats = data.per_company(previous.d_from, previous.d_to, sid)
 
         def score_of(acc: list) -> float:
+            """Điểm xếp hạng = (tích cực − tiêu cực) / (số tin đã chấm + hệ số làm mượt)."""
             n_scored = acc[facts.SCORED]
             return (acc[facts.POS] - acc[facts.NEG]) / (n_scored + SMOOTHING) if n_scored else 0.0
 
         def ranked(stats: dict) -> list[tuple[int, list, float | None]]:
+            """Sắp xếp các mã theo tiêu chí đang chọn, bỏ mã có quá ít tin."""
             if metric == "mentions":
                 out = [(cid, acc, None) for cid, acc in stats.items()]
                 out.sort(key=lambda x: (-x[1][facts.N], x[0]))

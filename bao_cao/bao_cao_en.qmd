@@ -1,0 +1,1047 @@
+---
+pagetitle: "FinNews Tracker – IT4930 Course Project Report"
+lang: en
+format:
+  pdf:
+    documentclass: report
+    classoption: [a4paper, 12pt, oneside]
+    pdf-engine: xelatex
+    latex-min-runs: 3
+    latex-auto-install: false
+    mainfont: "Times New Roman"
+    mathfont: "STIX Two Math"
+    monofont: "Courier New"
+    monofontoptions: "Scale=0.84"
+    fontsize: 12pt
+    geometry: [top=2.5cm, bottom=2.5cm, left=3cm, right=2cm, headheight=15pt]
+    linestretch: 1.12
+    number-sections: true
+    toc: false
+    lof: false
+    lot: false
+    colorlinks: true
+    linkcolor: black
+    urlcolor: blue
+    papersize: a4
+    fig-pos: "!htbp"
+    tbl-colwidths: auto
+    include-in-header:
+      - text: |
+          \usepackage{float}
+          \usepackage{pdflscape}
+          \usepackage{afterpage}
+          \usepackage{needspace}
+          \usepackage{booktabs}
+          \usepackage{longtable}
+          \usepackage{array}
+          \usepackage{tabularx}
+          \usepackage{titlesec}
+          \usepackage{fancyhdr}
+          \usepackage{caption}
+          \usepackage{tocloft}
+          \usepackage{tikz}
+          \captionsetup{font=small,labelfont=bf,labelsep=period}
+          \renewcommand{\thechapter}{\Roman{chapter}}
+          \renewcommand{\thesection}{\arabic{chapter}.\arabic{section}}
+          \renewcommand{\thefigure}{\arabic{chapter}.\arabic{figure}}
+          \renewcommand{\thetable}{\arabic{chapter}.\arabic{table}}
+          \titleformat{\chapter}[display]{\normalfont\bfseries\centering}{\large CHAPTER \thechapter}{6pt}{\Large\MakeUppercase}
+          \titleformat{name=\chapter,numberless}[display]{\normalfont\bfseries\centering}{}{0pt}{\Large\MakeUppercase}
+          \titlespacing*{\chapter}{0pt}{-24pt}{20pt}
+          \titleformat{\section}{\bfseries\large}{\thesection.}{0.6em}{}
+          \titleformat{\subsection}{\bfseries\normalsize}{\thesubsection.}{0.6em}{}
+          \renewcommand{\cftchapfont}{\bfseries}
+          \renewcommand{\cftchappagefont}{\bfseries}
+          \renewcommand{\cftchappresnum}{Chapter }
+          \renewcommand{\cftchapaftersnum}{.}
+          \setlength{\cftchapnumwidth}{6.8em}
+          \renewcommand{\cftchapleader}{\bfseries\cftdotfill{\cftdotsep}}
+          \renewcommand{\cftdotsep}{1.5}
+          \setlength{\cftbeforechapskip}{5pt}
+          \setlength{\cftsecindent}{6.8em}
+          \setlength{\cftsecnumwidth}{3.2em}
+          \renewcommand{\cftsecfont}{\small}
+          \renewcommand{\cftsecpagefont}{\small}
+          \setlength{\cftbeforesecskip}{1pt}
+          \renewcommand{\cfttoctitlefont}{\hfill\bfseries\Large}
+          \renewcommand{\cftaftertoctitle}{\hfill}
+          \setlength{\cftaftertoctitleskip}{16pt}
+          \renewcommand{\arraystretch}{1.15}
+          \setlength{\parindent}{1.0cm}
+          \setlength{\parskip}{3pt}
+          \newcommand{\kieutrangchinh}{\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small FinNews Tracker -- IT4930}\fancyhead[R]{\small\nouppercase{\leftmark}}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0.3pt}}
+          \fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+          \renewcommand{\topfraction}{0.85}
+          \renewcommand{\bottomfraction}{0.6}
+          \renewcommand{\textfraction}{0.1}
+          \renewcommand{\floatpagefraction}{0.75}
+          \setcounter{topnumber}{3}
+          \setcounter{totalnumber}{4}
+          \makeatletter
+          \setlength{\@fptop}{0pt}
+          \setlength{\@fpsep}{14pt}
+          \setlength{\@fpbot}{0pt plus 1fil}
+          \makeatother
+          \setlength{\cftbeforetoctitleskip}{0pt}
+          \providecommand{\tightlist}{\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}}
+          \newcommand{\chuthich}[2][Source]{\par\vspace{-0.7\baselineskip}\noindent{\footnotesize\textit{#1:}~#2\par}\vspace{0.5\baselineskip}}
+    include-before-body:
+      - text: |
+          \begin{titlepage}
+          \centering
+          {\large \textbf{HANOI UNIVERSITY OF SCIENCE AND TECHNOLOGY}}\\[3pt]
+          {\normalsize \textbf{SCHOOL OF INFORMATION AND COMMUNICATIONS TECHNOLOGY}}\\[4pt]
+          \rule{5cm}{0.6pt}\\[1.4cm]
+          \includegraphics[width=2.6cm]{hinh/logo_hust.pdf}\\[1.0cm]
+          {\LARGE \textbf{COURSE PROJECT REPORT}}\\[8pt]
+          {\large \textbf{IT4930 -- INTRODUCTION TO DATA SCIENCE}}\\[1.6cm]
+          {\large \textit{Topic:}}\\[8pt]
+          \begin{minipage}{0.86\textwidth}\centering\linespread{1.15}\selectfont
+          {\Large \textbf{A SYSTEM FOR COLLECTING VIETNAMESE FINANCIAL NEWS AND ANALYSING ITS SENTIMENT FOR EACH LISTED COMPANY}}
+          \end{minipage}\\[10pt]
+          {\Large \textbf{(FinNews Tracker)}}\par
+          \vfill
+          \begin{flushleft}
+          \hspace{1.2cm}\begin{tabular}{@{}l l l@{}}
+          \textbf{Supervisor:} & \multicolumn{2}{l}{Thân Quang Khoát} \\[10pt]
+          \textbf{Group:} & \multicolumn{2}{l}{13} \\[10pt]
+          \textbf{Students:} & Full name & Student ID \\[2pt]
+           & Bùi Doãn Khang (team leader) & 20235950 \\[3pt]
+           & Lê Kế Đức & 20235912 \\[3pt]
+           & Nguyễn Hoàng Trung Kiên & 20235960 \\[3pt]
+           & Đặng Hoàng Sơn & 20235994 \\[3pt]
+           & Ngô Đức Huy & 20235946
+          \end{tabular}
+          \end{flushleft}
+          \vfill
+          {\large \textbf{Hanoi, December 2026}}%
+          \begin{tikzpicture}[remember picture,overlay]
+          \draw[line width=1.6pt] ([xshift=2.4cm,yshift=-1.7cm]current page.north west) rectangle ([xshift=-1.4cm,yshift=1.7cm]current page.south east);
+          \draw[line width=0.5pt] ([xshift=2.55cm,yshift=-1.85cm]current page.north west) rectangle ([xshift=-1.55cm,yshift=1.85cm]current page.south east);
+          \end{tikzpicture}
+          \end{titlepage}
+          \pagenumbering{roman}
+          \pagestyle{plain}
+          \setcounter{tocdepth}{1}
+crossref:
+  fig-title: "Figure"
+  tbl-title: "Table"
+  fig-prefix: "Figure"
+  tbl-prefix: "Table"
+  sec-prefix: "Section"
+  chapters: false
+---
+
+\chapter*{Abstract}
+\pdfbookmark[0]{Abstract}{tomtat}
+
+FinNews Tracker is an end-to-end data system for Vietnamese financial news. It collects articles from four news sites (Vietstock, Stockbiz, Báo Đầu tư and Dân trí), cleans them, links each article to the listed company it is about, and scores its sentiment on five levels (positive, slightly positive, neutral, slightly negative, negative) with a PhoBERT model. The data is stored on Neon (PostgreSQL) and Cloudflare R2 and shown to market watchers through a FastAPI web application with a plain JavaScript interface. An "Update" button on the web page re-runs the whole processing chain for new articles on GitHub Actions.
+
+The corpus holds 412,114 articles published from 01/2010 to the end of 2025. A rule-based ticker tagger (1,945 tickers, with former names, brand names and short names) sorts articles into six types; 257,619 articles are kept as company-related news (equity news), of which 194,409 have exactly one subject company. The sentiment model is PhoBERT with domain-adaptive pretraining on 255,508 stock-market articles, fine-tuned on 2,031 hand-labelled articles; it outputs five-level probabilities and a continuous score from −1 to +1. On this labelled set, 5-fold cross-validation gives a five-level macro-F1 of 0.671.
+
+The scope of the project is news sentiment analysis to help investors follow information about each company. The project does not study the effect of news on stock prices, does not forecast prices and does not give investment advice.
+
+\vspace{0.4cm}
+\noindent\textbf{Keywords:} sentiment analysis, financial news, PhoBERT, company recognition, Vietnamese stock market, data pipeline.
+
+```{=latex}
+\clearpage
+\renewcommand{\contentsname}{CONTENTS}
+\pdfbookmark[0]{Contents}{mucluc}
+\begingroup\setstretch{1.0}
+\tableofcontents
+\endgroup
+\clearpage
+\pagenumbering{arabic}
+\kieutrangchinh
+```
+
+# Introduction
+
+## Background {#sec-boicanh}
+
+The Vietnamese stock market has more than 1,500 stocks listed or registered for trading on three exchanges: HOSE, HNX and UPCoM. Every day, financial news sites publish hundreds of articles on business results, dividends, share issues, insider trading, lawsuits and management changes. An individual investor can hardly read all of them, and it is even harder to answer simple questions such as: what did the press say about HPG last month, was it mostly good or mostly bad; which tickers have unusually many news items this week.
+
+Quantitative finance studies abroad show that the content of news about each company is related to its accounting earnings and stock price movements [1]. These studies rest on two basic steps: linking each news item to the right company, and keeping only the items where the company is the subject rather than a passing mention. For Vietnamese, the team has not found any public work that performs both steps for stock-market news; the Vietnamese studies found mainly classify sentiment at article level with PhoBERT [2].
+
+## Problem and objectives
+
+The problem of the project is: for each Vietnamese financial news article, determine (a) whether it is news about a listed company, (b) which company, and (c) whether the article is positive or negative, strongly or mildly, for that company; then aggregate the results by ticker and by day so that users can look them up. The system must run end to end: from collection and cleaning, company tagging and sentiment scoring, to storage, one-click updates and presentation to users (@sec-dongop). Everything runs within free service tiers, and every result is shown together with its sample size and a disclaimer.
+
+## Main contributions {#sec-dongop}
+
+1. **A corpus** of 412,114 articles from four sites, 2010–2025, with resumable crawlers, a shared rate limit and a new-articles-only mode (Chapter [-@sec-thuthap]).
+2. **Site-specific cleaning rules**, each threshold measured on the corpus before being applied (Chapter [-@sec-lamsach]).
+3. **A rule-based ticker tagger and article classifier** for Vietnamese: it handles tickers that coincide with common words, abbreviations, former names, brand names, subsidiaries and tickers reassigned over time, and picks the subject company with criteria taken from Tetlock et al. (Chapter [-@sec-ganma]).
+4. **A five-level sentiment model** based on PhoBERT: domain-adaptive pretraining (DAPT), full fine-tuning, sentence-based windows for long articles, and evaluation by cross-validation, repeated seeds and a fixed Holdout set (Chapter [-@sec-mohinh]).
+5. **Storage and update infrastructure**: Neon for metadata, R2 for content, and an Update button running on GitHub Actions with stable keys and rule/model "fingerprints" for safe incremental runs (Chapters [-@sec-luutru] and [-@sec-capnhat]).
+6. **A web application for market watchers**: a home page with 7-day indicators, hot spots, ticker rankings, company pages and a watchlist stored in the browser (Chapter [-@sec-web]).
+
+## Report structure
+
+The report follows the data flow: Chapter II describes the overall architecture; Chapters III–VI cover collection, cleaning, company tagging and the model; VII–IX cover storage, automatic updates, the backend and the web; X–XII cover experiments, limitations and conclusions. The report ends with the task assignment and the references.
+
+# Overall architecture and data flow {#sec-kientruc}
+
+## Overall architecture
+
+The system is split into blocks connected through files with a fixed format (data "contracts"), so team members could develop in parallel without waiting for each other (@fig-kientruc).
+
+![Overall architecture and data flow of FinNews Tracker](hinh/en/kien_truc.png){#fig-kientruc width=95%}
+
+**The data processing layer** has four consecutive steps, run in batch on the corpus or only on new articles:
+
+- a crawler for each site writes a raw data file;
+- the cleaning step applies each site's own rule set and writes a clean data file;
+- the ticker tagging and article classification step produces an article–ticker pair table and an article table (one row per article, with its type and subject ticker);
+- the sentiment scoring step: PhoBERT scores the equity articles.
+
+**The storage layer.** Metadata (articles, companies, article–company pairs, sentiment scores) is loaded into PostgreSQL on Neon in one transaction; article content and leads (sapo) are pushed to Cloudflare R2 as parquet files per site and month. The two sides are joined by the article key.
+
+**The serving layer.** A FastAPI API only reads Neon (and reads the lead from R2 when a single article is opened) and returns JSON to a static web interface. The "Update" button on the web triggers a GitHub Actions workflow that re-runs collection, cleaning, tagging and scoring for new articles, and writes its progress to Neon so the web page can follow it.
+
+## Components and technologies
+
+| Component | Technology | Main role |
+|:-----------------|:---------------------|:--------------------------------------------|
+| Crawler | Python, requests, lxml, multithreading | Collect articles from 4 sites, shared rate limit, retries, resume from the latest date |
+| Cleaning | Jupyter, pandas, regex, papermill | Unicode normalisation, remove signatures, junk and reposted articles |
+| Ticker tagging | Python, ProcessPool | Tag stock tickers, classify 6 article types, choose the subject company |
+| Sentiment model | PyTorch, transformers, PhoBERT, scikit-learn | Domain-adaptive pretraining, fine-tuning, 5-level scoring of equity articles |
+| Database | PostgreSQL 18 (Neon) | Articles, companies, ticker history, article–company pairs, scores of several models, run status |
+| Content store | Cloudflare R2, parquet | Content and leads per site–month, models, state; backups |
+| Backend | FastAPI, psycopg 3 | Read-only API: company search, news counts by label, article lists, rankings, market indicators |
+| Web | HTML, CSS, plain JavaScript | Home, company, rankings and news pages |
+| Automatic update | GitHub Actions, papermill | Run 7 steps for new articles, write progress to Neon |
+
+: Components and technologies used {#tbl-thanhphan}
+
+## Article identifier {#sec-khoa}
+
+A decision used throughout the system is the article key: the first 16 hex characters of the SHA1 hash of the article's link. The link is unique in the corpus and does not change when the corpus is merged or reordered.
+
+This key is stable across all runs and is shared by the tagging step, the sentiment score table, Neon and R2. In addition, a SHA1 hash of the title, lead and content tells whether an article's content has changed; this is the basis of every incremental mode in the following chapters.
+
+# Data collection {#sec-thuthap}
+
+## Data sources
+
+The system collects news from four sites: Vietstock, Stockbiz, Báo Đầu tư and Dân trí (@tbl-nguon).
+
+```{=latex}
+\Needspace{10\baselineskip}
+```
+
+| Site | Earliest article in the corpus | Last date used for training |
+|:--------------|:----------------|:----------------|
+| Vietstock | 01/2010 | 31/12/2025 |
+| Dân trí | 01/2010 | 31/12/2025 |
+| Báo Đầu tư | 08/2012 | 31/12/2025 |
+| Stockbiz | 09/2021 | 31/12/2025 |
+
+: Earliest article of each site and last publication date of the articles used to train the model {#tbl-nguon}
+
+Only part of the corpus is used to train the model: equity articles published up to 31/12/2025 are used for domain-adaptive pretraining, and 2,031 articles labelled on five levels are used for fine-tuning (@sec-thoigian). Articles published from 01/2026 onwards, and all articles collected later through the Update button, only go through the processing chain (cleaning, tagging, scoring); they are not used for training and are not counted in the statistics of this report.
+
+## Collection tools
+
+Each site has its own crawler, but all crawlers share the code for downloading pages, handling errors and saving files (@tbl-congcu-crawl).
+
+| Tool | Used for |
+|:----------------------|:---------------------------------------------------------------|
+| requests | Sending HTTP requests, keeping one session per site, setting the User-Agent |
+| lxml (XPath) | Parsing the HTML of list pages and article pages; reading the XML sitemap of Dân trí |
+| ThreadPoolExecutor | Downloading several articles in parallel with multiple threads |
+| pandas, parquet | Collecting articles into a table and writing each site's raw file as parquet |
+
+: Tools used by the crawlers {#tbl-congcu-crawl}
+
+## Raw data format
+
+Each site has one raw file with the columns: link (unique key), domain, section, title, lead, keywords set by the site, publication date and year (Vietnam time), and content (one paragraph per line). Raw row counts for articles published up to the end of 2025: Vietstock 162,947, Stockbiz 100,386, Dân trí 104,922, Báo Đầu tư 44,273.
+
+## Collection volume
+
+The number of articles rises clearly from 2021 because Stockbiz news starts in 09/2021, and again in 2023–2025 because Stockbiz published far more articles (@fig-baitheonam).
+
+![Number of articles per year and per site (cleaned corpus, articles published up to the end of 2025)](hinh/en/bai_theo_nam.png){#fig-baitheonam width=90%}
+
+Coverage across sites is uneven: before 2021 there are only three sites, and Stockbiz accounts for about two thirds of the articles in 2024–2025.
+
+# Data cleaning {#sec-lamsach}
+
+## Principles
+
+Each site has its own dataset and its own rule set, and sites are never merged: the input is the site's raw file and the output is a clean file (9 columns, sorted by publication date, keyed by link). Only the title, lead and content columns are modified. Every rule is measured on the corpus before it is added; a rule that only matches one site's articles is kept specific to that site. The reason for cleaning is that the tagger in the next step runs on this text: author names such as "Phú Long" or "Trần Anh" coincide with company names, so if left in place they would link articles to the wrong company.
+
+## Tools and implementation
+
+Cleaning is done in a Jupyter notebook (@tbl-congcu-lamsach).
+
+| Tool | Used for |
+|:----------------------|:---------------------------------------------------------------|
+| pandas, pyarrow | Reading each site's raw file into a table, filtering and editing by column, writing the clean file as parquet |
+| re (regular expressions) | Writing the rules that detect junk lines, signatures, source prefixes and HTML tags |
+| unicodedata | Normalising Unicode to NFC (the same Vietnamese letter can be typed as several code sequences) |
+| papermill | Running the notebook automatically and passing parameters during updates |
+
+: Tools used for the cleaning step {#tbl-congcu-lamsach}
+
+## Cleaning steps
+
+The cleaning steps consist of common rules applied to all four sites and site-specific rules (@tbl-buoclamsach).
+
+**Common rules** (all four sites):
+
+- drop articles without a publication date;
+- normalise Unicode to NFC, collapse whitespace, cut source prefixes (for example "(Dân trí) – ");
+- remove "You may be interested in" boxes and "Read more here" phrases;
+- remove reposted articles (identical content within 3 days).
+
+```{=latex}
+\Needspace{9\baselineskip}
+```
+
+**Site-specific rules**:
+
+| Site | Specific rules |
+|:-------------|:---------------------------------------------------------------|
+| Vietstock | Remove table-frame lines that could not be crawled; do not filter articles by lead or content length |
+| Stockbiz | Drop articles whose lead has fewer than 5 words and content fewer than 10 words; cut "Original link" at the end of the lead and HTML tags in the lead; remove junk and signature lines (authors, sources, photo captions, masked e-mails) |
+| Báo Đầu tư | Drop articles whose lead has fewer than 5 words and content fewer than 10 words; cut "Original link" at the end of the lead, the "(Baodautu.vn)" prefix and HTML tags in the lead; remove junk and signature lines; remove the author-name line at the end of the article |
+| Dân trí | Drop articles whose lead has fewer than 5 words and content fewer than 10 words; remove junk and signature lines |
+
+: Site-specific cleaning rules {#tbl-buoclamsach}
+
+Vietstock gets minimal intervention: articles with only a title are kept (news with an attached financial statement or resolution file; 5,586 articles have content but no lead), because articles that cannot be tagged with any ticker are dropped in the next step anyway. For Stockbiz, Báo Đầu tư and Dân trí, the combined lead-and-content filter was chosen after measurement: filtering on the lead alone would lose 21 Stockbiz articles with at least 50 words of content; filtering on the content alone would lose 2,308 Stockbiz and 3,952 Dân trí articles with empty content but a real news lead.
+
+From raw to clean files, very few articles are removed: Vietstock 249, Stockbiz 109, Báo Đầu tư 31, Dân trí 25, 414 in total (about 0.10% of the raw rows of articles published up to the end of 2025). Most of the "cleaning" is therefore editing text rather than dropping articles.
+
+### Finding signature lines
+
+Author and source names at the end of an article ("Minh An", "Như Ý (Vietstock)", "Theo TTXVN") are detected by counting across all four sites, since an author often writes for several sites; counting per site would leave 582 articles with the author's name. A line is treated as a signature when it meets two conditions:
+
+- it has at most 6 words;
+- it is the last line of at least 15 articles, or it stands right before a recognised signature in at least 15 articles.
+
+In addition, short lines with familiar forms, such as the suffix "(Vietstock)", "tổng hợp" (compiled), "(Theo ...)" (according to ...) or "Theo" followed by a capitalised source name, are removed anywhere in the article. An exception list keeps bank names such as "SHB" and "Sacombank" that appear as labels in old Dân trí articles (2012–2013), because those are the companies the articles are about.
+
+The threshold of 15 articles was chosen after measuring on 445,506 articles, that is, everything collected at that time, including articles from 2026 (@tbl-nguong).
+
+```{=latex}
+\Needspace{10\baselineskip}
+```
+
+| Threshold (articles) | Measured effect |
+|:----------------|:----------------------------------------------------------|
+| 10 | Wrongly removes the section headings "Sàn HNX:" (157 places mid-article) and "Sàn HOSE:" |
+| **15 (chosen)** | Compared with 20, 342 more lines are removed (180 author names, the source "CNBC", "Hotline" lines); no real content was seen removed |
+| 20 | Threshold used previously |
+| 30 | Misses 344 real signatures (for example "Đức Dũng (TTXVN)") |
+
+: Choice of the article-count threshold for signature lines {#tbl-nguong}
+
+### Removing reposted articles
+
+When two articles from the same site have identical content (at least 50 words) and were published no more than 3 days apart, the earliest copy is kept. The algorithm groups articles by content, sorts them by time, keeps an "anchor" and drops every article within 3 days of the anchor; an article further away becomes a new anchor, so a periodic bulletin with the same content months later is still kept. In new-articles-only mode, recent clean articles from the corpus serve as anchors but are never dropped.
+
+One option was deliberately not taken: automatically removing every long passage repeated across many articles. Measurement showed that this also deletes real templated content (for example the line "Current position of the related person at the listed organisation: Member of the Board of Directors" in insider-trading articles), so only specific lists in each site's rules are removed.
+
+# Company tagging and equity news filtering {#sec-ganma}
+
+## Company catalogue
+
+The company catalogue has 1,945 tickers, with official names, former names before renaming (found in the news corpus and checked on the web), brand names (curated by hand, looked up on the web and filtered on the corpus), common names, exchange and status. Two auxiliary tables are read when available: the renaming history (rules effective by date) and names of unlisted subsidiaries (not assigned a ticker).
+
+```{=latex}
+\Needspace{11\baselineskip}
+```
+
+| Exchange | Tickers | Attribute | Count |
+|:-----------------------|------:|:----------------------------|-------:|
+| UPCoM | 916 | Currently listed | 1,519 |
+| HOSE (HSX) | 431 | Delisted | 426 |
+| HNX | 349 | Tickers with at least 1 former name | 316 |
+| Delisted (exchange unknown) | 235 | Tickers with a brand name | 1,453 |
+| HNX and UPCoM; HSX and UPCoM | 9; 5 | Total tickers | 1,945 |
+
+: Ticker catalogue statistics {#tbl-danhmuc}
+
+\chuthich{counted directly from the company catalogue.}
+
+## Tagger architecture
+
+The tagger reads each article once (title + lead + content, NFC-normalised) through two independent channels that return character positions, then merges the results by position. The classification step then chooses the article type and the subject company (@fig-luongganma).
+
+![Parts of the ticker tagger and the classification step](hinh/en/luong_gan_ma.png){#fig-luongganma width=72%}
+
+### Rules for stock tickers
+
+- **Bare tickers (rule 1.2).** A three-character string of capital letters and digits, starting with a letter, not attached to letters or dots on either side and present in the catalogue; each ticker is then checked against a context of 20 characters before and after.
+- **Confirming context (rule 1.3).** An exchange name right before it ("HOSE:", "HNX:", "UPCoM:") gives the "exchange" type, the strongest evidence. "Chứng khoán" (Securities) or "CTCK" (securities company) right before it is accepted only when the ticker belongs to a securities company ("Chứng khoán VFS"); "CTCK FPT" is FTS, not FPT, so it is rejected.
+- **Non-ticker context (rule 1.4).** "TP. HCM" (Ho Chi Minh City); "VND" after a number or before "/" (exchange rates); document numbers ("64/2010/TT-BTC", "QĐ-"); academic titles "PGS.TS"; the fund "VNM ETF".
+- **Ambiguous tickers (rule 1.1).** A list of tickers that coincide with abbreviations, agencies or other names (USD, CEO, BTC, SBV, TOP...) are tagged as "ambiguous", chosen by a quantitative criterion: the ticker appears bare at least 25 times in the corpus but has an exchange name next to it in less than 5% of cases. Some tickers are ambiguous only per article, when the article contains an organisation name that shares the ticker (VNM with "VNM ETF", BCG with "Boston Consulting", MSB with "Masan Beverage"). An ambiguous ticker is accepted only with extra evidence: an exchange name, a preceding "Chứng khoán", or the company's name in the article.
+- **Subsidiaries and funds (rule 1.5).** A ticker or brand followed by Capital, Finance, Land, Life, Fund, AM... is the name of a subsidiary ("FPT Capital", "SHB Finance") and is not counted for the parent company.
+
+### Rules for company names
+
+- **Name normalisation** (both catalogue and articles): NFC, lower case, "&" becomes "và" (and), tone marks unified to one style ("thuỷ" and "thủy"), abbreviations expanded (tv, tm, dv, xnk, bđs, ctck, tp, hcm...), company types reduced to one form ("công ty cổ phần" (joint-stock company) becomes "ctcp").
+- **Core name and secondary name.** The core name drops the company type ("ctcp tập đoàn hòa phát" becomes "hòa phát") but keeps the words "tổng" (general corporation) and "ngân hàng" (bank) to tell DIG from ING and MSB from MVN; the secondary name drops "tổng", only when it does not coincide with another company's core.
+- **Deduplication.** A name belonging to only one ticker is kept; when several tickers have exactly the same official name (CTCP Nam Việt is both ANV and NAV), it is a shared name that does not produce a ticker on its own; a core shared by differently named companies is dropped rather than guessed.
+- **Matching and blocking.** Scan from left to right, trying the longest pattern first; cancel a match if the name continues ("CTCP Sông Đà 25" is not "CTCP Sông Đà"), if it is immediately followed by brackets with an exchange and another company's ticker ("CTCP Chứng khoán Sài Gòn (HNX: SHS)" is not SSI), or if it follows a blocked word ("Sở Giao dịch Chứng khoán TP.HCM", the Ho Chi Minh City Stock Exchange, is not HCM).
+- **Short names.** An unmatched phrase "company type + consecutive capitalised words" is recognised as the short name of exactly one company if it is that company's official name with words dropped at the right positions and it contains a distinctive word (not among the common words of more than 0.5% of names).
+- **Date-dependent validity.** Some tickers were reassigned to another company or a name changed owner (before 2017 the ticker MSC was Mekong Securities; before 2022 "Camimex" was CMX); the "date rule" rows in the renaming history table tell which company a ticker or name belongs to on the article's publication date.
+
+### Merging results and counting mentions
+
+A ticker span inside a name span belongs to that name: if it is another company's name, the ticker is dropped ("CTCP Viễn thông FPT" is FOX, FPT is not counted); if it is the company's own name, it is the same mention. Spans of the same ticker standing next to each other, separated only by brackets, commas, hyphens or exchange names, count as one mention ("CTCP Sữa Việt Nam (Vinamilk, HOSE: VNM)"). Each ticker is recorded with its match type (ticker, company name, short name, brand name, same company), position (title, lead, content), number of mentions (whole article and body only) and the number of words before the first mention, to apply the "first 25 words" criterion of [1].
+
+## Article classification and subject company selection
+
+The classification step asks a sequence of questions, each looking at one kind of evidence; an article stops at the first question that matches, so each article belongs to exactly one of six types:
+
+1. The content is only a table caption (under 300 characters) or the title advertises a course: *empty content* or *advertisement*.
+2. The article has no ticker: *market and roundup news* if the title or lead contains stock-market words (VN-Index, shares, foreign investors...), otherwise *no listed company*.
+3. The article has a fixed format such as a securities company's market outlook or a news digest ("What to read before trading", "20-hour bulletin"): *market and roundup news*.
+4. The article has one or two subjects: *company news*. A subject is a ticker in the title or lead; if there is none, a ticker mentioned at least 5 times in the content.
+5. The article has 5 or more tickers with none in the opening part, or its title or lead contains market words: *market and roundup news*; otherwise *other news* (tickers only mentioned in passing).
+
+An article is equity news (in the equity scope) when it is *company news* or *market and roundup news*; this rule applies equally to all sites and sections. The parameters of this step and the reasons for choosing them are in @tbl-thamso.
+
+```{=latex}
+\Needspace{17\baselineskip}
+```
+
+| Parameter | Value | Meaning and rationale |
+|:------------------|:-----|:---------------------------------------------------------|
+| Opening part | title, lead | A ticker in the opening part is the subject (a relaxed Tetlock criterion: Vietstock news often repeats the lead) |
+| Mentions in the body | 5 | Article without a ticker in the opening: 2–4 mentions are mostly digests; only from 5 is it a subject |
+| Tickers listed | 5 | 5 or more tickers with none in the opening part means a listing article |
+| Maximum subjects | 2 | Articles with more than 2 subjects are almost always listing or sector articles |
+| Body mentions when many tickers in the opening | 2 | Article with more than 2 tickers in the opening: if more than 2 tickers are mentioned at least twice in the content, it is a listing article |
+| Mentions needed to be a subject when many tickers in the opening | 3 | In that case the subject is a ticker mentioned at least 3 times in the content |
+
+: Parameters of the classification step and their rationale {#tbl-thamso}
+
+\chuthich{recorded in the comments of the classification step.}
+
+### One-subject-company rule {#sec-motchuthe}
+
+Each article is linked to only one subject company. The classification step can find two tickers that both qualify as subjects, and reading samples shows that such articles are of many kinds: transactions between two companies, joint notices for two tickers (dividend record dates, additional listings), securities companies' analysis reports, market articles, and articles about only one company that got an extra wrong ticker because an abbreviation coincides with another ticker (VNG and VNZ, MIC and MIG, "FPT Online" matching both FPT and FOC). Giving both tickers the same label makes at least one of them potentially wrong, so articles with two qualifying tickers go through a subject-selection function, in order, stopping at the first step that matches:
+
+1. The title has the form "TICKER: ..." and TICKER is one of the two, not a securities company: keep TICKER. For securities companies, the prefix is sometimes only the source of an opinion ("SSI: HSG may be removed from the VNM ETF"), so it is ignored.
+2. Both tickers are in the title: the article is about both ("SHS and FLC join the HNX 30"); drop both.
+3. One ticker is mentioned clearly more often (by at least 2 mentions and at least 1.5 times as often): keep that ticker.
+4. Otherwise drop both: the article becomes *market and roundup news* with no subject company.
+
+According to the author of the rule, when tested on 210 hand-read articles (two samples of 110 and 100), the rule keeps the right company in about 70% of articles, picks the wrong company in 1–3% and misses about 10% (articles with one subject where the rule drops both). This is a result on a small sample, not a standard evaluation set.
+
+## Parallel and incremental runs
+
+- The corpus is split into chunks of 5,000 articles; each chunk runs in a separate process (4 workers) and writes a temporary file that is then renamed; after an interruption, a rerun skips the chunks already done.
+- **Incremental runs:** a file records the (article key, content hash) pairs already processed; only new articles or articles whose content changed are tagged and classified. The result is identical to a full run, including row order.
+- **Rule fingerprint:** a SHA1 of the rule file, the three lookup tables, the constants and the classification function. When the rules change, the incremental mode refuses to run, so the corpus never mixes results of two rule sets.
+
+## Results
+
+After tagging and classification, the two equity types (company news, market and roundup news) make up 62.5% of the 412,114 articles in the corpus (@tbl-loaibai); articles with no listed company are excluded from the sentiment step. The share of equity news differs widely between sites (last two rows of @tbl-loaibai).
+
+```{=latex}
+\Needspace{15\baselineskip}
+```
+
+| Article type | Vietstock | Stockbiz | Báo Đầu tư | Dân trí | Total |
+|:--------------------------|-------:|-------:|----------:|-------:|-------:|
+| Company news | 113,396 | 43,161 | 17,919 | 19,933 | 194,409 |
+| Market and roundup news | 40,790 | 5,573 | 9,247 | 7,600 | 63,210 |
+| Other news | 3,094 | 12,976 | 6,259 | 19,568 | 41,897 |
+| No listed company | 5,158 | 38,539 | 10,806 | 57,766 | 112,269 |
+| Advertisement | 259 | 28 | 11 | 30 | 328 |
+| Empty content | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **162,698** | **100,277** | **44,242** | **104,897** | **412,114** |
+| Equity news | 154,186 | 48,734 | 27,166 | 27,533 | 257,619 |
+| Share of equity news | 94.8% | 48.6% | 61.4% | 26.2% | 62.5% |
+
+: Number of articles by type and by site {#tbl-loaibai}
+
+\chuthich{articles published up to the end of 2025; company news counted under the one-subject rule.}
+
+In terms of article–ticker pairs, the corpus has 971,432 pairs, about 2.4 pairs per article on average, and 1,944 of the 1,945 catalogue tickers appear at least once. Only about one fifth of the pairs are subject companies (194,473 pairs, under the one-subject rule); the rest are passing mentions. By match evidence: 84.2% of pairs matched through the ticker (817,968), 9.6% through a brand name (93,317), 6.1% through the company name (59,045), and the rest through a short name (896) or "same company" (206). By position of the first mention: 74.7% in the content, 20.1% in the title, 5.2% in the lead.
+
+# Sentiment analysis model {#sec-mohinh}
+
+## Overview {#sec-thoigian}
+
+![Training and evaluation flow of the five-level sentiment model](hinh/en/luong_train.png){#fig-luongtrain width=88% fig-pos="H"}
+
+The flow goes from top to bottom. The equity news corpus published up to 31/12/2025 (257,619 articles) is sentence-split and word-segmented with underthesea, then used for step E1: PhoBERT continues pretraining on this corpus by masking and predicting words, after removing the articles in the labelled set, to get used to the language of stock-market news (@sec-e1). Step E3 takes the encoder learned in E1, adds a five-level classification head and fine-tunes it on 2,031 hand-labelled articles (@sec-nhan and [-@sec-e3]); long articles are cut into sentence-based windows (@sec-tienxuly). The E3 configuration is evaluated by 5-fold cross-validation, repeated with several seeds and tested on a fixed Holdout set (@sec-danhgia). The model is then retrained once on all 2,031 articles, uploaded to R2 and Neon to replace the running model, and used to score the whole corpus; from each article's five-level probabilities, the system derives a continuous sentiment score and a display level (@sec-chamkho). The model is trained once and then kept fixed to score every article, including articles published after training.
+
+## Tools used
+
+The model part uses PyTorch and the Hugging Face libraries (@tbl-congcu-mohinh).
+
+| Tool | Used for |
+|:----------------------|:---------------------------------------------------------------|
+| PyTorch | Deep learning framework: running the model on GPU, training with bf16 mixed precision |
+| transformers (Hugging Face) | Loading PhoBERT-base-v2 and its tokenizer; the masked language model for E1 and the five-level classifier for E3; the Trainer loop (E3 overrides the loss function to add class weights) |
+| datasets (Hugging Face) | Packing tokenised text windows into datasets for the Trainer |
+| underthesea | Vietnamese sentence splitting and word segmentation before PhoBERT |
+| scikit-learn | Stratified folds for cross-validation and the Holdout split |
+| pandas, NumPy, pyarrow | Reading the corpus and the label file, aggregating window probabilities to article level, writing scores to parquet |
+
+: Tools used for the sentiment model {#tbl-congcu-mohinh}
+
+## Hand-labelled set {#sec-nhan}
+
+**Source and size.** The labelled set has 2,031 articles, all taken from the project's corpus (articles published from 2010 to 2025).
+
+**Labelling procedure.** Labels are assigned at article level. Three annotators work independently, each labelling all 2,031 articles on five levels: negative, slightly negative, neutral, slightly positive, positive. The final label is the majority vote; articles where the three annotators gave three different labels are adjudicated. The label-source column of the label file records the outcome: 1,480 articles by consensus (72.9%), 517 by majority (25.5%), 34 by adjudication (1.7%). Distribution of final labels: negative 477, slightly negative 340, neutral 642, slightly positive 257, positive 315 (@fig-nhantay).
+
+![Five-level label distribution of the 2,031 articles](hinh/en/nhan_tay.png){#fig-nhantay width=55%}
+
+## Preprocessing and long articles {#sec-tienxuly}
+
+PhoBERT accepts at most 256 tokens, but news articles are usually longer. Over the 257,619 scored articles, an article is split into 2.50 windows on average (median 2, maximum 84), and 61.2% of articles need more than one window. Truncating at 256 tokens would discard the later part of more than 60% of articles, so the system splits sentences and segments words (underthesea library), then greedily packs consecutive sentences into windows of at most 254 tokens (leaving room for two special tokens), never cutting a sentence.
+
+Each window is scored separately, and the probabilities are aggregated to article level by a weighted average over the number of words $n_w$ in each window:
+
+$$p_d = \frac{\sum_{w\in d} n_w\, p_w}{\sum_{w\in d} n_w}.$$
+
+During training, each window carries its parent article's label; during evaluation, predictions are always aggregated to one prediction per article. The text used for scoring is the content; an article without content uses its lead, and one without a lead uses its title. In the corpus: 237,064 articles (92.0%) are scored from content, 15,590 (6.1%) from the lead, and 4,965 (1.9%) from the title only.
+
+## E1: domain-adaptive pretraining (DAPT) {#sec-e1}
+
+The starting model is VinAI's PhoBERT-base-v2 [2], which continues pretraining on the domain (domain-adaptive pretraining) [3] before fine-tuning. The pretraining corpus consists of equity articles published up to 31/12/2025 (257,619 articles). So that the model has never "read" the test articles at evaluation time, the labelled articles are removed, together with articles of fewer than 5 words, leaving 255,508 articles. Word-segmented sentences are packed into blocks of at most 256 tokens, without cutting sentences or joining two articles, giving 640,666 blocks, of which 5% (32,034 blocks) are held out to measure perplexity. The objective is masked language modelling with 15% of tokens dynamically masked. Hyperparameters: 3 epochs, batch 8 times gradient accumulation 8 (effective 64), learning rate $5\times10^{-5}$, 5% warmup, weight decay 0.01, bf16; batch 8 fits 8 GB of GPU memory. The run took about 9.5 hours (28,530 steps); perplexity on the held-out set fell from 6.19 to 2.92, meaning the model clearly adapted to the language of stock-market news. The loss drops sharply in the first 500 steps and then decreases slowly and steadily through all three epochs; the train loss stays just above the eval loss, with no sign of overfitting (@fig-dapt). Lower perplexity does not automatically mean better classification: compared with fine-tuning from the original PhoBERT, E1 only raises macro-F1 by about +0.01–0.03, which is not statistically significant (@sec-e3bosung).
+
+![Train loss and eval loss during domain-adaptive pretraining (train loss divided by the number of gradient accumulation steps to be on the same scale as eval loss)](hinh/en/dapt_loss.png){#fig-dapt width=90%}
+
+## E3: full fine-tuning {#sec-e3}
+
+The E1 encoder gets a new five-level classification head and all parameters (about 135 million) are fine-tuned. The loss is cross-entropy with balanced class weights, computed on the number of articles (not windows) in the training set:
+
+$$w_c = \frac{N}{K\,N_c},\qquad \mathcal{L} = -\frac{1}{B}\sum_{i=1}^{B} w_{y_i}\,\log \mathrm{softmax}(z_i)_{y_i},$$
+
+where $N$ is the number of articles, $K=5$ the number of classes and $N_c$ the number of articles in class $c$. Hyperparameters: 5 epochs, batch 16, learning rate $2\times10^{-5}$, weight decay 0.01, seed 42, bf16 when a CUDA GPU is available. The leaning classes (slightly negative, slightly positive) and pure neutral differ only by mild nuance and are the hardest part of the problem.
+
+## Evaluation procedure {#sec-danhgia}
+
+- **Stratified 5-fold cross-validation:** each fold trains a new model and predicts its held-out part; metrics are computed once over all out-of-fold predictions, reporting five-level macro-F1 and accuracy.
+- **Seed variance:** rerun with 5 seeds while keeping the fold split fixed, to separate variance due to initialisation and data order from variance due to the fold split.
+- **Fixed Tune and Holdout sets:** a single 70/30 split stratified by label into a Tune set (1,421 articles) and a Holdout set (610 articles), kept fixed on disk; repeated cross-validation on Tune is used to choose configurations, and Holdout is used only once at the end.
+
+## Evaluation results
+
+```{=latex}
+\Needspace{13\baselineskip}
+```
+
+All measurements in @tbl-ketqua are computed on the 2,031-article labelled set.
+
+| Measurement | Five levels |
+|:------------------------------------------------|:-------------:|
+| Macro-F1, 5-fold CV, out-of-fold predictions (2,031 articles) | 0.671 |
+| Accuracy, same measurement | 0.691 |
+| Macro-F1, 5 seeds (mean $\pm$ standard deviation) | 0.671 $\pm$ 0.003 |
+| Macro-F1 on Holdout (610 articles, single pass) | 0.660 |
+
+: Evaluation results of the five-level E3 model {#tbl-ketqua}
+
+How to read these numbers:
+
+- The standard deviation across seeds is very small (0.003), so differences between configurations below about 0.01 macro-F1 are not reliable.
+- The gap between Holdout (0.660) and CV (0.671) is within the usual variation for a 610-article set. The final model is retrained on all 2,031 articles, so the CV figure is an estimate of that model's performance; there is no separate test set for it.
+
+### Using the model on articles published after training
+
+Since the model is used on articles published after training without retraining (@sec-thoigian), the measurements in @tbl-ketqua have two limitations:
+
+- The cross-validation in @tbl-ketqua uses a stratified random split of 2,031 articles from 2010–2025, not a split by time. There is therefore no measurement yet of how well the model keeps its quality on articles published after 2025.
+- The system has no mechanism to monitor drift (changes in the score distribution over time) and no retraining schedule. If the style or topics of the news change, the model keeps scoring as usual without any warning.
+
+## Additional experiments on Tune and Holdout {#sec-e3bosung}
+
+This section uses exactly the Tune/Holdout split of @sec-danhgia to answer four questions: do E3's hyperparameters matter, does E1 help, how much better is PhoBERT than a classical model, and where are the remaining errors. All configurations use the **same** 5 cross-validation folds on Tune (each fold trains on about 1,137 articles and tests on about 284), so they can be compared pairwise. For each configuration, the number of epochs is the epoch with the highest out-of-fold macro-F1; a model is then retrained on the whole Tune set with exactly that learning rate and number of epochs, and scored on Holdout once. Holdout takes part in no selection.
+
+### Learning rate and number of epochs
+
+The grid has 2 starting points (the E1 encoder, denoted DAPT, and the original PhoBERT-base-v2, denoted base) times 4 learning rates $\{5\times10^{-6}, 10^{-5}, 2\times10^{-5}, 5\times10^{-5}\}$. Each configuration trains for 10 epochs (20 epochs for $5\times10^{-6}$, which learns more slowly) and is scored on the fold's test part after every epoch. Other hyperparameters are as in @sec-e3, on an RTX 3060 12 GB GPU; each configuration takes about 20 minutes for 10 epochs.
+
+![Out-of-fold macro-F1 per epoch for the 8 configurations (shaded band: $\pm 1$ standard deviation across the 5 folds; dot: best epoch)](hinh/en/e3_f1_theo_epoch.png){#fig-e3f1 width=100%}
+
+![Train loss and validation loss per epoch, averaged over 5 folds (dashed line: epoch with the lowest validation loss)](hinh/en/e3_loss_theo_epoch.png){#fig-e3loss width=100%}
+
+All learning rates up to $2\times10^{-5}$ reach the same macro-F1 ceiling of 0.64–0.66 (@fig-e3f1); the validation loss of all 8 configurations bottoms out at about the same level, 0.93–0.99 (@fig-e3loss). The learning rate only decides whether the minimum comes early or late and how fast the model overfits afterwards: from the minimum to the last epoch, validation loss rises from about 0.96 to 1.8 with $5\times10^{-5}$ (train loss near 0 from epoch 6), from 0.93 to 1.22 with $2\times10^{-5}$, but stays almost flat with $10^{-5}$ and $5\times10^{-6}$. Validation loss rises much more than F1 falls (for DAPT $5\times10^{-5}$, validation loss almost doubles while F1 only falls from 0.635 to 0.617): the predicted labels stay almost the same but the probabilities are pushed close to 0 or 1. Since the sentiment score is computed from probabilities (@sec-chamkho), training should stop near the validation-loss minimum. Variation between folds is large (standard deviation 0.03–0.05) because each test fold has only about 284 articles.
+
+```{=latex}
+\Needspace{13\baselineskip}
+```
+
+| Configuration | Macro-F1 Holdout | Accuracy Holdout |
+|:----------------------|:----:|:----:|
+| DAPT, lr 5e-6 | 0.680 | **0.697** |
+| DAPT, lr 1e-5 | 0.665 | 0.680 |
+| DAPT, lr 2e-5 | 0.658 | 0.674 |
+| DAPT, lr 5e-5 | **0.683** | 0.690 |
+| Base, lr 5e-6 | 0.653 | 0.674 |
+| Base, lr 1e-5 | 0.646 | 0.662 |
+| Base, lr 2e-5 | 0.656 | 0.672 |
+| Base, lr 5e-5 | 0.670 | 0.682 |
+
+: Holdout results (610 articles) of the 8 configurations; bold is the highest in each column {#tbl-e3holdout}
+
+The configurations lie within 0.646–0.683 (@tbl-e3holdout), no wider than the noise of one measurement on 610 articles (a confidence interval of about $\pm$ 0.03), so the results are not sensitive to hyperparameters. Only $5\times10^{-5}$ is the best on Holdout for both starting points even though it is the worst in cross-validation (0.635 and 0.639). There are two reasons: "epoch 3" of a 10-epoch run has a learning rate that has not yet decayed to 0, whereas the model scored on Holdout is trained for exactly 3 epochs with a full decay schedule; and the noise of 610 articles.
+
+### Does domain-adaptive pretraining help?
+
+```{=latex}
+\Needspace{10\baselineskip}
+```
+
+| Learning rate | Macro-F1 difference (DAPT − base) | 95% CI | McNemar p |
+|:------:|:-----:|:-------------:|:----:|
+| 5e-6 | +0.027 | [+0.000; +0.054] | 0.11 |
+| 1e-5 | +0.019 | [−0.010; +0.045] | 0.24 |
+| 2e-5 | +0.002 | [−0.032; +0.036] | 1.00 |
+| 5e-5 | +0.012 | [−0.014; +0.039] | 0.63 |
+
+: Holdout difference between the two starting points at the same learning rate. CI: paired bootstrap with 2,000 resamples over articles; McNemar on articles that only one side predicts correctly {#tbl-e3dapt}
+
+DAPT is slightly better at all four learning rates, by +0.002 to +0.027 (@tbl-e3dapt). For three learning rates, the confidence interval contains 0; at $5\times10^{-6}$, the lower bound just touches 0 and McNemar is not significant (p = 0.11). In cross-validation, the best DAPT configuration (0.662) beats the best base configuration (0.647) by +0.015 and wins 4 of 5 folds. The four comparisons share one Holdout set, so they are not four independent pieces of evidence. Conclusion: E1 (about 9.5 GPU hours) gives a consistent but small improvement, around +0.01–0.03 macro-F1, not enough to claim statistical significance at this label-set size.
+
+### Comparison with classical baselines {#sec-baseline}
+
+To see how much fine-tuning PhoBERT is worth, two baselines were tried on exactly the same Tune/Holdout split and the same 5 folds. The first baseline always predicts the majority class (neutral). The second is TF-IDF with logistic regression: word-segmented, lower-cased text; TF-IDF features of unigrams and bigrams, log-scaled term frequency, L2 normalisation; five-class logistic regression with the same class weights $w_c$ as E3. The hyperparameters (n-gram range, minimum document frequency, regularisation coefficient $C$) were chosen among 16 combinations by out-of-fold macro-F1 on Tune; the best is 1–2-grams, appearing in at least 2 articles, $C = 10$. Each training run takes a few seconds on CPU.
+
+```{=latex}
+\Needspace{12\baselineskip}
+```
+
+| Model | Macro-F1 CV | Macro-F1 Holdout | Accuracy Holdout |
+|:-----------------------------------|:-----------:|:-----------:|:-----------:|
+| Majority class | – | 0.100 | 0.333 |
+| TF-IDF + logistic regression | 0.620 | 0.647 | 0.669 |
+| PhoBERT base (4 learning rates) | 0.639–0.647 | 0.646–0.670 | 0.662–0.682 |
+| PhoBERT DAPT (4 learning rates) | 0.635–0.662 | 0.658–0.683 | 0.674–0.697 |
+| Ensemble PhoBERT DAPT lr 1e-5 + TF-IDF | 0.672 | 0.679 | 0.697 |
+
+: Comparison with baselines. Macro-F1 CV: five-level out-of-fold macro-F1 on Tune at the best epoch {#tbl-baseline}
+
+In cross-validation, PhoBERT beats TF-IDF by about 0.02–0.04 (@tbl-baseline). On Holdout, comparing TF-IDF pairwise with each PhoBERT configuration as in @tbl-e3dapt: against the 4 base configurations, the difference ranges from −0.024 to +0.001; against the 4 DAPT configurations, TF-IDF is 0.012–0.036 lower. The confidence intervals of all 8 comparisons contain 0 and all McNemar tests have p > 0.14. In other words, PhoBERT is only a few percentage points better than a classical baseline, and on Holdout the advantage is not statistically significant.
+
+**Ensembling the two models.** Taking a weighted average of the probabilities, $p = w\,p_\text{PhoBERT} + (1-w)\,p_\text{TF-IDF}$, with $w$ chosen by cross-validation, gives $w = 0.5$. Results: cross-validation 0.672 (+0.011 over PhoBERT DAPT lr $10^{-5}$ alone), Holdout 0.679 (+0.014; 95% CI [−0.009; +0.037]; McNemar p = 0.18). The gain is consistent in both measurements but not statistically significant. The two models complement each other because they make mistakes on different kinds of articles (@sec-phantichloi).
+
+### Error analysis {#sec-phantichloi}
+
+Comparing PhoBERT DAPT lr $10^{-5}$ with TF-IDF on the 610 Holdout articles: both models are right on 352 articles, only PhoBERT is right on 63, only TF-IDF on 56, and both are wrong on 139. They give different labels on 174 articles: the 63 and 56 above, plus 55 where both are wrong but in different ways. Reading the articles where they disagree shows three patterns.
+
+- **PhoBERT wins when the meaning lies in the whole phrase.** TF-IDF scores word by word, so "lãi" (profit) pushes it towards positive and "giảm" (decrease), "lỗ" (loss), "nợ" (debt) towards negative. For example, TF-IDF predicts positive for "Q1 consolidated profit under VND 2 billion, down 25% year on year" and "9-month net profit only 11% of the same period last year" (labelled negative), and negative for "Potentially irrecoverable debt down 46%" and "After many controversies, OGC made a profit in Q3, borrowings fell significantly" (labelled positive); PhoBERT gets all four right. This advantage is concentrated at the two extreme levels: for negative labels, only PhoBERT is right on 21 articles versus only TF-IDF on 13; for positive labels, 16 versus 8.
+- **TF-IDF wins at the neutral level**: only TF-IDF is right on 31 articles, only PhoBERT on 6. PhoBERT often assigns slightly positive or slightly negative to procedural news such as transactions by related persons, approval of an offering, bond conversion or a postponed shareholders' meeting. A likely cause is the class weights: the neutral level has a weight of only about 0.65, so the model is reluctant to predict neutral. A side experiment supports this explanation: dividing PhoBERT's probabilities by $w_c$ and renormalising (removing the effect of the class weights) raises this configuration's Holdout macro-F1 from 0.665 to 0.681.
+- **TF-IDF wins on long commentary articles.** Market outlook articles have vague titles and long content: the median length of the group where only TF-IDF is right is 256 words, versus 181 words where only PhoBERT is right. PhoBERT cuts an article into several windows and averages them (@sec-tienxuly), so scattered sentiment signals may be diluted; TF-IDF counts words over the whole article.
+
+```{=latex}
+\Needspace{10\baselineskip}
+```
+
+| Label source | Articles | Both right | Both wrong | Accuracy PhoBERT | Accuracy TF-IDF |
+|:----------------------|:----:|:----:|:----:|:----:|:----:|
+| Consensus | 447 | 66% | 17% | 0.74 | 0.74 |
+| Majority | 151 | 35% | 39% | 0.49 | 0.47 |
+| Adjudicated | 12 | 17% | 33% | – | – |
+
+: Holdout results by label source (@sec-nhan), PhoBERT DAPT lr 1e-5 and TF-IDF; the adjudicated group is too small to compute accuracy {#tbl-nguonnhan}
+
+**The difficulty lies in the labels.** On articles where the annotators did not agree, both models are right only about half the time and both are wrong on as many as 39% (@tbl-nguonnhan). Nine very different models (TF-IDF and 8 PhoBERT configurations) all converge to a macro-F1 of 0.65–0.68, which suggests the results are hitting a ceiling set by label consistency rather than by the model. With the current labels, the main signal lies in keywords; PhoBERT adds value on comparisons and negations, but these are only a small part of the data.
+
+### Effect of the amount of labelled data
+
+PhoBERT DAPT lr $10^{-5}$ was trained for 8 epochs on 50% and 75% of Tune (3 random subsets per fraction, stratified by the five levels) and scored on the same Holdout, to see how much more labels could still help.
+
+```{=latex}
+\Needspace{9\baselineskip}
+```
+
+| Fraction of Tune | Articles | Macro-F1 Holdout (mean; min–max of 3 subsets) |
+|:----:|:----:|:----:|
+| 50% | 710 | 0.643; 0.637–0.652 |
+| 75% | 1,065 | 0.679; 0.677–0.683 |
+| 100% | 1,421 | 0.665 (1 run) |
+
+: Holdout macro-F1 by amount of training data (PhoBERT DAPT, lr 1e-5, 8 epochs) {#tbl-e3lc}
+
+Going from 50% to 75% gives a clear gain of about +0.036, larger than the variation between subsets (@tbl-e3lc). Going from 75% to 100% gives no further gain: the 100% level (0.665) is even lower than all three 75% subsets, but it is a single run and the 0.014 gap is smaller than the Holdout noise, so it should not be read as "more data makes it worse". The curve seems to flatten from about 1,000 articles: with the current labelling process, labelling a few hundred more articles is unlikely to help much.
+
+## Scoring the news corpus {#sec-chamkho}
+
+The trained E3 model (@sec-e3) scores every equity article in the corpus; the scores are saved in the sentiment score table and pushed to Neon. New articles collected through the Update button are scored with exactly the same model (Chapter [-@sec-capnhat]).
+
+From the five-level probabilities, the system derives two quantities:
+
+- **Continuous score** in $[-1,+1]$:
+$$s = P(\text{positive}) - P(\text{negative}) + 0.5\,\big(P(\text{slightly positive}) - P(\text{slightly negative})\big).$$
+- **Display level**: the level with the highest probability among the five, except for the post-processing rule in @sec-lui.
+
+### Extreme-level back-off rule {#sec-lui}
+
+When the level with the highest probability is used, some articles get an extreme level (positive or negative) that wins with only a low probability, because the neutral probability is split across three levels: an extreme level at 0.35 still beats three neutral-ish levels at 0.2 each. A typical example is a Becamex article about paying dividends in shares, with a score of $-0.08$ (almost neutral) but labelled "negative". The finalisation step therefore applies a post-processing rule: an extreme level (positive or negative) is kept only when the score magnitude $|s|\ge$ 0.30; weaker ones step back one level to the corresponding leaning level. The rule changes 12,945 articles (5.02%): 7,386 from positive to slightly positive and 5,559 from negative to slightly negative; positive articles fall from 76,180 to 68,794 and negative ones from 43,947 to 38,388.
+
+## Sentiment distribution in the corpus
+
+Over 257,619 articles, the mean score $s$ is 0.076 (standard deviation 0.526; @fig-histdiem). The model's highest probability has a median of 0.837 and a mean of 0.783, so the model is usually quite "confident" about the label it picks (these probabilities are not calibrated; see Chapter [-@sec-hanche]).
+
+```{=latex}
+\Needspace{11\baselineskip}
+```
+
+| Display level | Articles | Share |
+|:-----------------|-------:|------:|
+| Positive | 68,794 | 26.7% |
+| Slightly positive | 43,325 | 16.8% |
+| Neutral | 53,714 | 20.9% |
+| Slightly negative | 53,398 | 20.7% |
+| Negative | 38,388 | 14.9% |
+| **Total** | **257,619** | 100% |
+
+: Number of articles by display level {#tbl-muc}
+
+\chuthich{sentiment score table, articles published up to the end of 2025.}
+
+![Distribution of sentiment scores of equity articles, coloured by display level; the dashed lines are the $|s|=0.30$ threshold of the back-off rule](hinh/en/hist_diem.png){#fig-histdiem width=85% fig-scap="Distribution of sentiment scores of equity articles by display level"}
+
+# Data storage {#sec-luutru}
+
+## Choice of storage architecture
+
+Data is split between two stores by how it is used (@tbl-luutru): the part the web queries constantly lives in the database, and the large part that is rarely read item by item lives in object storage.
+
+| Store | Data | Reason |
+|:--------------|:------------------------|:----------------------------------------------|
+| Neon (PostgreSQL) | Metadata: articles, companies, article–ticker pairs, sentiment scores | Queried constantly by the web, so it needs indexes, joins, transactions and constraints (such as non-overlapping date ranges per ticker, accent-insensitive search); each row is short, so the database stays compact |
+| Cloudflare R2 | Article content and leads, models, run state | Takes most of the space but is only read in batches for cleaning, tagging, training and scoring; keeping it in the database would make it bloated and slow |
+
+: The two stores and the reason for the split {#tbl-luutru}
+
+## Database schema on Neon
+
+The database schema can be re-run any number of times; the database time zone is set to Vietnam time (@fig-schema). The article table does not contain the content or the lead.
+
+![Database schema on Neon: main tables, keys and relationships (row counts of the data tables computed on the dataset up to the end of 2025)](hinh/en/neon_er.png){#fig-schema width=100% fig-pos="H" fig-scap="Database schema on Neon"}
+
+\chuthich[Notation]{PK is a primary key, FK a foreign key; at the ends of a line, two bars mean “exactly one”, a circle with a crow's foot means “zero or many”, and a circle with one bar means “zero or one”.}
+
+| Table | Role and notable constraints |
+|:---------------------|:--------------------------------------------------------------|
+| Sites (4 rows) | The four source sites |
+| Companies (1,944) | One row per company; a search column with the ticker and all names, lower case, without accents |
+| Ticker history (1,947) | A database constraint forbids one ticker from having two overlapping validity ranges |
+| Company names (4,805) | All names of a company (official, brand, common, former, short), with validity range, basis, source link and confidence |
+| Subsidiary names (3,509) | Names of unlisted subsidiaries, not assigned a ticker |
+| Articles (412,114) | Articles, with a format check on the article key; article type and equity flag |
+| Article–company pairs (971,432) | Article–company pairs found by the tagger; subject-company flag, position and number of mentions; a dedicated index for subject companies |
+| Sentiment scores (194,473) | Scores of several models side by side by model version; five-level probabilities, display level, continuous score and confidence |
+| Runs | One row per load or update; status of each step, last log lines and heartbeat |
+| App settings | Data version (last load, last date with data, model being displayed...) |
+
+: Main tables and row counts {#tbl-bang}
+
+\chuthich[Note]{data tables counted on the dataset up to the end of 2025; the actual tables on Neon also contain articles updated later.}
+
+The primary key of the score table is made of the article key, the company and the model version, so several models can coexist, and switching the displayed model only means changing one value in the settings table.
+
+## Loading data into Neon
+
+The load step compares with the current database version by key, then inserts, updates and deletes within one transaction, so the web keeps reading the old version until the load finishes. Only content hashes are sent, not the content itself. The load refuses to run if the number of deleted articles (or of one model's scores) exceeds 10%, unless a deliberate forced deletion is requested. The article's label is assigned to every subject company of the article (under the one-subject rule, each article has only one company). The new-part-only mode (used by the Update button) only inserts or updates the articles passed in. Each run writes one row to the runs table.
+
+## Content on Cloudflare R2
+
+Article content is stored as parquet files, one file per site per month, containing the article key, link, content hash, lead and content, sorted by article key. Grouping by site and month keeps the number of files small: fetching the whole corpus for training or backup only requires reading a few hundred files instead of hundreds of thousands if each article were a file, and after re-cleaning only the files whose content changed (different hash) need to be rewritten. A manifest file lists the files and their hashes and is always written last, so a reader never sees a set of files that is half uploaded. Besides article content, R2 also holds the model files and the state used by the Update button (signatures, lookup tables, rule and model fingerprints).
+
+
+# Automatic updates with GitHub Actions {#sec-capnhat}
+
+## Objective
+
+The Update button must be able to run on any machine, without the corpus on the team's computers: Neon and R2 are the source of truth; the runner only uses a temporary folder and only processes new articles. Each day there are about 120 new raw articles and about 75 equity articles to score, small enough to score on CPU.
+
+## The seven steps of an update
+
+An update runs in one GitHub Actions workflow (@fig-capnhat).
+
+![Steps of an update run](hinh/en/luong_cap_nhat.png){#fig-capnhat width=92%}
+
+1. **prepare:** download the state (signatures, lookup tables, rule and model fingerprints) and the model from R2 (with caching); build from Neon, for each site, the existing links and the latest publication date, so the crawler can work out where to continue.
+2. **crawl:** use the existing crawlers unchanged, keeping only articles whose links are not yet on Neon.
+3. **clean:** run the cleaning notebook in "these articles only" mode, filtering reposts by comparing with existing articles from 4 days before the earliest publication date of the new articles (content fetched from R2).
+4. **extract:** the tagging and classification notebook in incremental mode.
+5. **score:** score only the new articles on CPU.
+6. **r2:** merge into the existing monthly files, deleting nothing.
+7. **neon:** only insert or update these articles, in one transaction.
+
+Estimated duration of one run on a 2-vCPU GitHub runner: fetching the state and model the first time 1–2 minutes, crawling four sites 5–15 minutes (Dân trí waits 6 seconds per request), cleaning and tagging about 120 articles under 1 minute, scoring about 75 articles 1–2 minutes, pushing to R2 and Neon under 1 minute; about 10–20 minutes in total.
+
+## Running and monitoring on the web and on GitHub
+
+The user clicks the Update button on the web page's menu bar; a dialog opens on the right side of the screen (@fig-ui-capnhat). The dialog shows whether the latest update has finished or is still running, the progress of the seven steps with the time and result of each step (articles crawled per site, articles left after cleaning, equity articles, articles scored, files pushed to R2, articles loaded into Neon), the number of new articles per site, the last 40 log lines and a link to the full log on GitHub. Below are the list of sites to fetch from and a "Start update" button. While a run is in progress, the menu button shows the number of steps completed; closing the page does not stop the workflow, and reopening it shows the progress.
+
+![The Update dialog on the web after a successful run: seven steps, the time and result of each step (the interface is in Vietnamese)](hinh/ui/cap_nhat.jpg){#fig-ui-capnhat width=95% fig-pos="H"}
+
+Each click creates a run of the "Cập nhật tin" (Update news) workflow on GitHub Actions (@fig-ui-ghalist). The page of a run (@fig-ui-gharun) shows who triggered it, the commit used, its status, total duration and the artifacts produced; the detailed log of each step is in the `update` job.
+
+![List of runs of the "Cập nhật tin" workflow on GitHub Actions](hinh/ui/gha_list.jpg){#fig-ui-ghalist width=95% fig-pos="H"}
+
+![Summary page of a workflow run on GitHub Actions](hinh/ui/gha_run.jpg){#fig-ui-gharun width=95% fig-pos="H"}
+
+## Safeguards
+
+- **Write order:** push the content files to R2, write the R2 manifest last, and only then load Neon in one transaction. A failed run leaves no partial data on the web; the next run crawls again (articles not yet on Neon are still within the 3-day look-back), so no article is lost.
+- **Fingerprints:** the extract and score steps only run if the rules and model match the fingerprints stored on R2; otherwise they stop. Incremental runs are only safe while "the result equals a full run" holds; the fingerprint is how a violation is detected. This is also why the whole corpus must be reloaded and rescored when the model or the tagging rules change.
+- **Monitoring:** each run writes a row to the runs table with the status of each step, the last 40 log lines, the link to the GitHub run and a heartbeat at least every 30 seconds; a run whose heartbeat is missing for more than 5 minutes is considered dead. Only one run at a time is allowed (enforced by the workflow and by a check in Neon).
+- **Time limits:** crawling stops by itself after 2 hours and merges the articles downloaded; the workflow is limited to 180 minutes.
+- **Per-site settings when running in the cloud:** Stockbiz runs 2 threads 1 second apart, tries each article twice and skips a section after 8 consecutive articles fail to download (some articles never respond); Báo Đầu tư receives the list of all links already on Neon so it can stop at the right point.
+
+## Access control and security
+
+- **Secrets:** the Neon connection string of a role that can only write the necessary tables and an R2 token for that bucket only are kept in GitHub Secrets; the backend uses a read-only role; the fine-grained GitHub token only has Actions permission on the repository; input typed by the user goes through environment variables rather than being inserted directly into shell commands; local files containing secrets are not committed to git.
+
+# Backend and web interface {#sec-web}
+
+## FastAPI backend
+
+The backend is a FastAPI application that only reads the database on Neon and returns JSON to the web interface. The deployment only needs a few web libraries and does not pull in PyTorch or pandas from the model part (@tbl-backend-congcu).
+
+| Tool | Used for |
+|:----------------------|:---------------------------------------------------------------|
+| FastAPI, Uvicorn | Declaring the APIs; Uvicorn is the server that runs the application; FastAPI also serves the web files at "/" and generates the API documentation page |
+| Pydantic, pydantic-settings | Declaring the input/output data shapes of each API (parameter validation, documentation); reading the configuration and connection string from environment variables |
+| psycopg 3, psycopg-pool | Connecting to PostgreSQL on Neon and keeping a pool of connections for reuse |
+| Python standard library (`urllib`) | Calling the GitHub API for the Update button |
+
+: Tools used for the backend {#tbl-backend-congcu}
+
+Key points of the backend implementation (API groups in @tbl-endpoint):
+
+- **Reading Neon:** a pool of 1–5 connections opened at start-up; each query takes a single round trip, limited to 8 seconds.
+- **Precomputed figures:** article–company pairs of the last 1,100 days are grouped and kept in memory, so rankings and time series are computed in a few milliseconds instead of querying Neon every time.
+- **Cache:** API results are cached for 10 minutes and cleared automatically when new data arrives.
+- **Common handling:** a limit of 120 requests per minute per IP, gzip compression, and errors returned in a single JSON format with a Vietnamese message.
+- **Update button:** the backend calls GitHub to run the update workflow (Chapter [-@sec-capnhat]) and reads the progress from Neon.
+
+| API group | Path | Function |
+|:----------------|:------------------------------|:----------------------------------------|
+| General | `/api/health`, `/api/meta` | Server check; last date with data, sources, article types, model being displayed |
+| Companies | `/api/companies`, `/api/companies/{ticker}` | Search companies by ticker or name (typing without accents still works, "hoa phat" gives HPG); company information, ticker history, names |
+| | `…/{ticker}/summary`, `…/{ticker}/timeseries`, `…/{ticker}/articles` | News counts by label, source and article type; counts per day, week, month; the company's article list, filtered by label or level |
+| Market information | `…/{ticker}/insights`, `/api/market/overview`, `/api/market/movers`, `/api/market/signals` | Comparison with the previous period, coverage level and highlighted news of a ticker; market overview, movers, highlighted positive or negative news |
+| Rankings | `/api/rankings` | Ranking of tickers by news |
+| Articles | `/api/articles`, `/api/articles/counts` | Browse articles by type, source, date, ticker, title; number of articles of each type |
+| Update | `/api/update…` | Trigger, monitor and cancel updates |
+
+: API groups of the backend {#tbl-endpoint}
+
+## Indicators on the web
+
+The web indicators only use pairs where the company is the subject of the article. Every time window is counted back from the last date with data rather than from today, because the latest news may not have been updated yet.
+
+The basic indicator is the sentiment score of a group of news items, equal to the mean score $s$ of the scored items, between $-1$ and $+1$. When comparing with the previous period, the team uses the immediately preceding period of the same length. If a group has fewer than 5 scored items, the web still shows the score but marks it as "small sample" so viewers know the number can still fluctuate.
+
+To tell whether a ticker is getting unusual press attention, the team takes the average number of news items per day over the 30 days before the period being viewed as the baseline. A ticker is considered to have a news spike when its daily number of news items in the period is at least twice the baseline and it has at least 3 items.
+
+The home page uses two more aggregate indicators. Movers are the tickers whose mean score changed the most compared with the previous period, provided both periods have enough news. The strong-signal news section lists the articles with the highest and lowest scores in the last few days.
+
+## Ranking tickers by news {#sec-xephang}
+
+For each ticker, within a window of $N$ days counted back from the last date with data, only scored subject-company pairs are considered:
+
+$$\text{rank\_score} = \frac{n_{\text{positive}} - n_{\text{negative}}}{n_{\text{scored}} + 5}.$$
+
+The constant 5 pulls the score of tickers with few news items towards 0: a ticker with 1 positive article gets $1/6 \approx 0.17$, while a ticker with 20 articles, 15 positive and none negative, gets $15/25 = 0.6$. Only tickers with a minimum number of scored items are ranked, and the score must have the right sign (the "positive" table needs a score above 0, the "negative" table below 0). Since the whole corpus has only about 70 tagged news items per day, this threshold decreases with the window length: 1 item for 1–2 days, 2 items for 3–6 days, 3 items for 7–13 days and 5 items from 14 days. The ranking also includes the rank in the preceding window of the same length to compute rank changes.
+
+If the 5-item threshold were kept for every window, the one- to three-day tables would be almost empty, which is why the threshold decreases with the window length as above.
+
+## Web interface
+
+The web interface is written in plain HTML, CSS and JavaScript ES modules, with no build step, and is served by FastAPI itself at "/"; charts are drawn by hand in SVG. All filters are in the URL, so sending a link opens exactly the same screen. The web has four main pages (home, news, rankings, company); the screenshots below are taken from the web running on real data. The interface is in Vietnamese.
+
+The watchlist is stored in the user's browser (no login, nothing sent to the server). The page footer always states: positive or negative labels are assigned automatically by a model on the news content, for reference only, and are not investment advice.
+
+**Common menu bar.** Every page has the same menu bar: links to the home, news and rankings pages; a company search box (shortcut "/"); the last date with data; a light/dark mode switch; the Update button (Chapter [-@sec-capnhat]). Below the menu is a scrolling "Most mentioned · 7 days" strip, each ticker with its number of news items and a five-level distribution bar. The search box suggests results while typing, even without accents; each suggestion shows the ticker, name, exchange, listing status and number of articles in the corpus (@fig-ui-timkiem).
+
+![Company search box: typing "hoa phat" gives HPG and companies with similar names](hinh/ui/tim_kiem.jpg){#fig-ui-timkiem width=95% fig-pos="H"}
+
+### Home page
+
+The home page gives an overview of company news in the most recent days (@fig-ui-trangchu1, @fig-ui-trangchu2, @fig-ui-trangchu3):
+
+- **Three 7-day indicators:** the number of equity news items (with the change from the previous 7 days), the positive/negative ratio with a five-level bar, and the number of tickers with a news spike.
+- **Market over 30 days:** a line chart of the mean sentiment score per day; hovering over a day shows its score and number of items, and days with few items are drawn faded.
+- **Watchlist:** users add tickers to their own list to see bursts of news, sentiment changes and the latest news of those tickers.
+- **Hot spots:** two columns, improving sentiment and weakening sentiment; the last day, 3 days or 7 days can be chosen; a "How it is computed" section explains the indicator.
+- **Strong-signal news:** the most negative and most positive news of the last 3 days, with score, ticker, source and publication time.
+- **Best / worst rated:** the top five tickers in each direction over 7 days, with number of items, five-level distribution and rank change; a link to the full ranking.
+- **Company news feed:** the latest news by hour, grouped by day, filterable by source, with a "More news" button.
+
+![Home page (top): three 7-day indicators, 30-day market, watchlist](hinh/ui/trang_chu_1.jpg){#fig-ui-trangchu1 width=95% fig-pos="H"}
+
+![Home page (middle): hot spots and strong-signal news](hinh/ui/trang_chu_2.jpg){#fig-ui-trangchu2 width=95% fig-pos="H"}
+
+![Home page (bottom): best and worst rated tickers and the company news feed](hinh/ui/trang_chu_3.jpg){#fig-ui-trangchu3 width=95% fig-pos="H"}
+
+### Company page
+
+The company page opens when a ticker is chosen from the search box or clicked anywhere on the web (@fig-ui-congty1, @fig-ui-congty2):
+
+- **Header:** name, ticker, exchange, a "Follow" button (adds it to the watchlist) and a donut chart of the share of news by level.
+- **Recent news rhythm:** the number of news items over 7 days compared with the usual daily level of the previous 30 days, the 7-day sentiment score and a chart of daily news counts, with a short explanation of the calculation.
+- **Filters:** quick date ranges (1 month, 3 months, 1 year, all) or custom dates, source selection, and a switch "Include articles that only mention the company" (by default only articles where the company is the subject are counted).
+- **Five news-count cards by level** (positive, slightly positive, neutral, slightly negative, negative); clicking a card filters the news list.
+- **Weekly news-count chart** (or daily or monthly depending on the date range), with bars split by level, by positive/negative or by source.
+- **News list** about the company, sorted by newest, most positive or most negative; each item has its label, source, date and a link to the original article; alongside are the highlighted news of the last 30 days and the number of items per source.
+
+![FPT company page: header, recent news rhythm, filters and the five news-count cards](hinh/ui/cong_ty_1.jpg){#fig-ui-congty1 width=95% fig-pos="H"}
+
+![FPT company page: weekly news-count chart, news list and highlighted news of the last 30 days](hinh/ui/cong_ty_2.jpg){#fig-ui-congty2 width=95% fig-pos="H"}
+
+### Rankings page
+
+The rankings page shows the ranking of tickers by news (Section [-@sec-xephang]) with six tabs: most positive, most negative, most news, news spikes, improving sentiment and weakening sentiment. The window can be 1, 3, 7, 30 or 90 days or typed in up to 365 days (up to 90 days for the change tabs), and can be filtered by source. The positive/negative tables (@fig-ui-xephang1) show the five-level distribution, number of items, ranking score, score change and rank change compared with the preceding window ("New" if the ticker was not ranked in the previous period). The news-spike tab (@fig-ui-xephang2) shows the number of items in the period, the usual daily level, the multiple and the mean score.
+
+![Rankings page, most positive tab, 30-day window](hinh/ui/xep_hang_1.jpg){#fig-ui-xephang1 width=95% fig-pos="H"}
+
+![Rankings page, news spike tab](hinh/ui/xep_hang_2.jpg){#fig-ui-xephang2 width=95% fig-pos="H"}
+
+### News page
+
+The news page browses all news in the corpus (@fig-ui-tintuc). The left column filters by news type (company news, market and roundup, general economy, other news, advertisements, all), by the five sentiment levels and by source. Above the list are a title search box, quick date ranges (last day, 3, 7, 30 days) and the sort order. News is grouped by day; each item has its company tickers coloured by sentiment, source, publication time and a link to the original article.
+
+![News page with filters for news type, sentiment and source](hinh/ui/tin_tuc.jpg){#fig-ui-tintuc width=95% fig-pos="H"}
+
+# Experiments and data analysis {#sec-thucnghiem}
+
+## Data size
+
+```{=latex}
+\Needspace{12\baselineskip}
+```
+
+| Item | Count | Source |
+|:----------------------------------------|-------------:|:-------------------------|
+| Articles | 412,114 | tagged article table, articles published up to the end of 2025 |
+| Equity articles | 257,619 | tagged article table |
+| Articles with a five-level sentiment score | 257,619 | sentiment score table |
+| Article–company pairs | 971,432 | article–ticker pair table |
+| Subject-company pairs (one-subject rule) | 194,473 | tagged article table |
+| Distinct subject tickers | 1,908 | tagged article table |
+| Subject tickers with at least 30 items | 1,044 | tagged article table |
+
+: Data size {#tbl-quymo}
+
+\chuthich[Note]{there are 64 more subject-company pairs than company news articles (194,409) because one company has two tickers, and its articles are linked to both.}
+
+## Sentiment by site {#sec-sactheotrang}
+
+The five-level distribution shows a large and consistent difference between sites (@fig-mucnguon): at Vietstock, 16% of articles are "positive", 26% "neutral" and 25% "slightly negative"; at Stockbiz, Báo Đầu tư and Dân trí, "positive" makes up 38% to 44% and "neutral" only 11–17%. The corresponding mean scores are 0.003 for Vietstock, 0.133 for Dân trí, 0.188 for Stockbiz and 0.229 for Báo Đầu tư.
+
+![Distribution of the five display levels by site (equity articles)](hinh/en/muc_theo_nguon.png){#fig-mucnguon width=92%}
+
+This difference may have two causes acting together, and the current data is not enough to separate them: (a) it may be real, because the sites differ in style and article types (Vietstock publishes many procedural items such as shareholder meeting notices, record dates and insider trades, which are neutral by nature; the other sites publish more analysis and corporate promotion pieces, which lean towards favourable language); (b) it may be a model bias, because the model has only been tested on the style of the labelled set. Only more hand labels for each site's articles can answer this. This is why the limitations section lists it near the top.
+
+## Sentiment over time
+
+The mean score per year varies clearly (@fig-diemnam). For Vietstock, the site with continuous data since 2010, the mean score goes from $+0.063$ (2010) down to its lowest at $-0.096$ (2012) and $-0.091$ (2013), up to $+0.115$ (2021), down to $-0.034$ (2023) and up to $+0.138$ (2025). Stockbiz and Báo Đầu tư also bottom out in 2023 (about 0.05) and recover to about 0.30 in 2025; Dân trí does not show this dip: it rises from its lowest at $-0.155$ (2012) to 0.18 in 2023 and 0.33 in 2025.
+
+![Mean sentiment score per year by site (only years with at least 300 equity articles)](hinh/en/diem_theo_nam.png){#fig-diemnam width=90%}
+
+The report does **not** claim that these fluctuations reflect market conditions, because the composition of articles also changes from year to year (share of article types, sections crawled). It can only be said that the mean score per year varies clearly and moves in the same direction across sites in some years.
+
+# Known limitations {#sec-hanche}
+
+This chapter lists what the system does not do yet or has not been able to verify, ordered by how much it affects the reliability of the conclusions. Each limitation states its evidence.
+
+## Labels and model
+
+1. **Small labelled set.** 2,031 articles published in 2010–2025, while the model is used to score 257,619 articles. All F1 figures only describe the style of the labelled set; for the rest of the corpus, there are no labels to tell how accurate the model is.
+2. **Unexplained difference in sentiment distribution between sites** (@fig-mucnguon, @sec-sactheotrang). Rankings and aggregate indicators mix articles from all sites, so a ticker covered mostly by "positive-leaning" sites may score higher because of style rather than content.
+3. **The extreme-level back-off rule has only been checked on the labelled set** (@sec-lui): on the 2,031 hand-labelled articles, the rule changes 2.6% of articles and has no significant effect on quality (CV macro-F1 from 0.671 to 0.669, Holdout from 0.660 to 0.663). On the whole corpus, the rule changes 12,945 articles (5.0%), a higher rate than on the labelled set, so its effect on the rest of the corpus has not been measured.
+4. **Article-level labels, not per company.** An article about two companies (for example "VietinBank divests from SGB") can be good for one and bad for the other, but the model gives one score for the whole article. The one-subject rule reduces this problem (keeping only one company or dropping both) but does not solve it: about 10% of two-subject articles miss the real subject (measured on 210 articles). Per-company sentiment on the passages about each company has not been done.
+5. **Probabilities are not calibrated.** The highest probability has a median of 0.837, but there is no measurement of the corresponding accuracy; it should not be read as a true confidence.
+6. **Results are hitting the label ceiling, and PhoBERT is only slightly better than a classical baseline** (@sec-baseline, @sec-phantichloi). TF-IDF with logistic regression reaches a Holdout macro-F1 of 0.647, on par with the original PhoBERT and not significantly below PhoBERT DAPT; on articles where annotators disagree, every model is right only about half the time. The class weights also make the model reluctant to predict neutral.
+
+## Ticker tagging and classification
+
+7. **Errors from tickers that coincide with common words remain**, for example SJC: most articles tagged with this ticker are about SJC gold prices rather than the company with ticker SJC (delisted).
+8. **No standard evaluation set for the tagger** on the current corpus (about 300 articles planned). The only measurement is a small sample of 210 articles for the subject rule; the tagger and the equity news filter have no accuracy measurement. Two criteria of Tetlock et al. [1], articles of at least 50 words and the official name within the first 25 words, have not been applied literally.
+
+## Data and system
+
+9. **Uneven coverage, not real-time.** Stockbiz only starts in 09/2021; the statistics in this report use articles published up to the end of 2025; updates only happen when someone clicks the button (the daily schedule is not enabled).
+10. **Rankings only count articles.** The ranking formula counts positive minus negative articles and does not yet use the continuous score or the strength of the news; the "movers" signals use the mean score.
+
+# Conclusions and future work {#sec-ketluan}
+
+## Conclusions
+
+The project has built a working end-to-end data pipeline for Vietnamese financial news: four resumable crawlers, site-specific cleaning rules, a rule-based ticker tagger that handles most of the hard cases (tickers that coincide with abbreviations, short names, former names, brand names, subsidiaries, tickers reassigned over time), a five-level PhoBERT model with domain-adaptive pretraining and disciplined evaluation (cross-validation, seed variance, fixed Holdout), and a web system that can update itself with one click.
+
+With 412,114 articles, nearly one million article–ticker pairs and 257,619 scored equity articles, the system answers the question "what is the press saying about a company" for nearly two thousand tickers, with comparisons to the previous period and unusual coverage levels. The infrastructure (stable keys, several models stored side by side, incremental runs with fingerprints) makes it possible to replace the model or the rules without rebuilding the system.
+
+In terms of quality, the model reaches a five-level macro-F1 of 0.671 in cross-validation on the 2,031-article labelled set; this figure is only valid for the style of the labelled set. The additional experiments show that the results are not very sensitive to hyperparameters, domain-adaptive pretraining helps only slightly, and PhoBERT is only a few percentage points better than a TF-IDF baseline: the main limit now lies in label consistency rather than in the model. Accuracy on the rest of the corpus and on articles after 2025 needs further verification.
+
+## Future work {#sec-huongphattrien}
+
+### Data and labels
+
+- Label a sample of Stockbiz, Báo Đầu tư and Dân trí articles (about 300–500) to measure the model's accuracy on these sites and calibrate the extreme-level back-off rule.
+- Build an evaluation set of about 300 articles for the tagger alone (precision and recall per article–company pair and per subject) on the current corpus.
+- Make labels more consistent before adding more: write clear guidelines on the boundary between neutral and the two leaning levels, relabel the articles without consensus, and measure inter-annotator agreement per level (@sec-phantichloi).
+
+### Tagging and model
+
+- Per-company sentiment: a "targeted" input made of the ticker or company name joined with the sentences that mention that company, using the match positions already returned by the tagger; stored side by side under a new model version to compare with the article-level model.
+- Try removing or reducing the class weights, and ensembling PhoBERT with TF-IDF (@sec-e3bosung); both changes slightly raise Holdout macro-F1 at almost no extra cost.
+
+### Evaluation and product
+
+- Rank by a weighted mean of the continuous score instead of counting labels, together with a "usual level" for each ticker so that the ranking shows change rather than only level.
+- Add a "Method and limitations" page to the web.
+
+### System
+
+- Write automated tests for the API and the rules; update the repository's documentation; save the evaluation results of each training run in a tracked folder.
+- Enable the daily schedule after confirming that the GitHub runners are not blocked by the sites.
+
+\chapter*{Task assignment}
+\addcontentsline{toc}{chapter}{Task assignment}
+\markboth{Task assignment}{}
+
+```{=latex}
+\begingroup\small\renewcommand{\arraystretch}{1.25}
+\noindent\begin{tabularx}{\textwidth}{@{}>{\centering\arraybackslash}p{0.7cm} >{\raggedright\arraybackslash}p{4.3cm} >{\centering\arraybackslash}p{1.7cm} >{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{No.} & \textbf{Full name} & \textbf{Student ID} & \textbf{Task} & \textbf{Main deliverables} \\
+\midrule
+1 & Bùi Doãn Khang\newline{\footnotesize (team leader)} & 20235950 & Company tagging and equity news filtering & Company catalogue, ticker tagger, subject-company rules (Chapter V) \\
+\addlinespace[4pt]
+2 & Nguyễn Hoàng Trung Kiên & 20235960 & Data collection and cleaning & Crawlers for four sites, article key, cleaning steps (Chapters III, IV) \\
+\addlinespace[4pt]
+3 & Ngô Đức Huy & 20235946 & Backend, web and data analysis & FastAPI API, web interface, ticker ranking, sentiment analysis (Chapters IX, X) \\
+\addlinespace[4pt]
+4 & Lê Kế Đức & 20235912 & Storage and automatic updates & Neon schema, content on R2, Update button on GitHub Actions (Chapters VII, VIII) \\
+\addlinespace[4pt]
+5 & Đặng Hoàng Sơn & 20235994 & Sentiment analysis model & Hand-labelled set, E1 and E3 models, evaluation, corpus scoring (Chapter VI) \\
+\bottomrule
+\end{tabularx}
+\endgroup
+```
+
+\chapter*{References}
+\addcontentsline{toc}{chapter}{References}
+\markboth{References}{}
+
+```{=latex}
+\begingroup\small
+\begin{list}{}{\setlength{\leftmargin}{2.4em}\setlength{\labelwidth}{2.0em}\setlength{\labelsep}{0.4em}\setlength{\itemsep}{4pt}\setlength{\parsep}{0pt}}
+\item[{[1]}] Tetlock, P. C., Saar-Tsechansky, M., \& Macskassy, S. (2008). More Than Words: Quantifying Language to Measure Firms' Fundamentals. \textit{The Journal of Finance}, 63(3).
+\item[{[2]}] Nguyen, D. Q., \& Nguyen, A. T. (2020). PhoBERT: Pre-trained Language Models for Vietnamese. \textit{Findings of EMNLP 2020}, 1037--1042.
+\item[{[3]}] Gururangan, S., Marasović, A., Swayamdipta, S., Lo, K., Beltagy, I., Downey, D., \& Smith, N. A. (2020). Don't Stop Pretraining: Adapt Language Models to Domains and Tasks. \textit{ACL 2020}, 8342--8360.
+\end{list}
+\endgroup
+```

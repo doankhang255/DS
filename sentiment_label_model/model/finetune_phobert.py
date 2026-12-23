@@ -113,8 +113,7 @@ WEIGHT_DECAY = 0.01
 
 
 def output_paths(n_labels: int) -> tuple[Path, Path, Path]:
-    """metrics / predictions / confusion CSVs. 3 labels keep the old names; 5 labels
-    get a ``phobert_finetuned5_`` prefix so the 3-class results are not overwritten."""
+    """Đường dẫn các file kết quả theo số nhãn."""
     stem = "phobert_finetuned" if n_labels == 3 else f"phobert_finetuned{n_labels}"
     return (
         DATA_DIR / f"{stem}_metrics.csv",
@@ -124,7 +123,7 @@ def output_paths(n_labels: int) -> tuple[Path, Path, Path]:
 
 
 def label_scheme(n_labels: int) -> tuple[list[str], dict[str, str], dict[str, float]]:
-    """(label list, label -> 3-class label, label -> score weight) for --labels."""
+    """Trả bộ nhãn, cách gộp về 3 lớp và trọng số tính điểm."""
     if n_labels == 5:
         return FINE_LABELS, FINE_TO_COARSE, FINE_SCORE_WEIGHTS
     return (
@@ -135,7 +134,7 @@ def label_scheme(n_labels: int) -> tuple[list[str], dict[str, str], dict[str, fl
 
 
 def collapse_to_coarse(probabilities: np.ndarray, label_list: list[str], to_coarse: dict[str, str]) -> np.ndarray:
-    """Sum fine-label probabilities into the 3 VALID_LABELS columns."""
+    """Cộng xác suất 5 mức thành 3 lớp."""
     out = np.zeros((probabilities.shape[0], len(VALID_LABELS)), dtype=np.float64)
     for label_id, label in enumerate(label_list):
         out[:, VALID_LABELS.index(to_coarse[label])] += probabilities[:, label_id]
@@ -143,12 +142,12 @@ def collapse_to_coarse(probabilities: np.ndarray, label_list: list[str], to_coar
 
 
 def coarse_ids(pred: np.ndarray, label_list: list[str], to_coarse: dict[str, str]) -> np.ndarray:
-    """Predicted label ids -> VALID_LABELS ids (neutral_* -> neutral): the rule
-    inference/score_equity_news.py uses for the web label, so label and level never disagree."""
+    """Đổi mức dự đoán thành lớp trong 3 lớp."""
     return np.array([VALID_LABELS.index(to_coarse[label_list[i]]) for i in pred], dtype=int)
 
 
 def _schemes(y, pred, y3, label_list, to_coarse) -> list[tuple[str, list[str], np.ndarray, np.ndarray]]:
+    """Chuẩn bị các cách đánh giá: 5 mức và 3 lớp gộp."""
     schemes = [(str(len(label_list)), label_list, np.asarray(y), np.asarray(pred))]
     if len(label_list) != len(VALID_LABELS):
         schemes.append(("3_collapsed", VALID_LABELS, np.asarray(y3), coarse_ids(pred, label_list, to_coarse)))
@@ -158,9 +157,7 @@ def _schemes(y, pred, y3, label_list, to_coarse) -> list[tuple[str, list[str], n
 def evaluation_tables(
     y: np.ndarray, pred: np.ndarray, y3: np.ndarray, label_list: list[str], to_coarse: dict[str, str]
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(metrics, confusion) with a ``scheme`` column: "<N>" = the trained labels; for a
-    5-level run also "3_collapsed" = predicted level mapped to 3 classes against the
-    original 3-class labels (y3), comparable to the old 3-class E3."""
+    """Tạo bảng chỉ số và ma trận nhầm lẫn cho từng cách đánh giá."""
     schemes = _schemes(y, pred, y3, label_list, to_coarse)
     metrics_df = pd.concat(
         [compute_metrics_table(true, p, names).assign(scheme=name) for name, names, true, p in schemes],
@@ -184,9 +181,7 @@ def evaluation_tables(
 def summary_row(
     y: np.ndarray, pred: np.ndarray, y3: np.ndarray, label_list: list[str], to_coarse: dict[str, str]
 ) -> dict:
-    """macro_f1 / accuracy / f1_<label> of the trained labels (3 labels: the same keys as
-    Traditional_ML's repeated-CV summaries); a 5-level run adds macro_f1_3 / accuracy_3 /
-    f1_3_<label> of the 3_collapsed scheme."""
+    """Tóm tắt 1 lần chạy thành 1 dòng (macro-F1, accuracy, F1 từng nhãn)."""
     row = {}
     for name, names, true, p in _schemes(y, pred, y3, label_list, to_coarse):
         suffix = "" if name == str(len(label_list)) else "_3"
@@ -208,10 +203,7 @@ def build_prediction_frame(
     to_coarse: dict[str, str],
     score_weights: dict[str, float],
 ) -> pd.DataFrame:
-    """Per-article predictions: PREDICTION_ID_COLUMNS, predicted_label; a 5-level run adds
-    ground_truth_label_3, predicted_label_3 and prob5_<level>. prob_negative / prob_neutral /
-    prob_positive are always the 3 summed classes (same columns as the DB);
-    sentiment_score_ml = probability-weighted score (5 levels: same formula as the DB score)."""
+    """Tạo bảng dự đoán từng bài: nhãn, xác suất, điểm, đúng hay sai."""
     out = frame[PREDICTION_ID_COLUMNS].copy()
     out["predicted_label"] = [label_list[index] for index in pred]
     if len(label_list) != len(VALID_LABELS):
@@ -228,7 +220,7 @@ def build_prediction_frame(
 
 
 def print_overall(metrics_df: pd.DataFrame, prefix: str) -> None:
-    """'<prefix> macro F1 [scheme]' + accuracy lines for every scheme in an evaluation_tables() metrics table."""
+    """In macro-F1 và accuracy."""
     for name in metrics_df["scheme"].unique():
         overall = metrics_df.loc[metrics_df["scheme"].eq(name) & metrics_df["metric_scope"].eq("overall")].iloc[0]
         print(f"{prefix} macro F1 [{name}] : {overall['f1']:.4f}")
@@ -236,6 +228,7 @@ def print_overall(metrics_df: pd.DataFrame, prefix: str) -> None:
 
 
 def parse_args() -> argparse.Namespace:
+    """Khai báo tham số huấn luyện."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--labels",
@@ -263,6 +256,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def compute_balanced_class_weights(labels: list[int], num_classes: int) -> torch.Tensor:
+    """Tính trọng số lớp, lớp ít bài được trọng số cao hơn."""
     label_counts = pd.Series(labels).value_counts().sort_index()
     missing_labels = set(range(num_classes)).difference(label_counts.index)
     if missing_labels:
@@ -278,10 +272,12 @@ def compute_balanced_class_weights(labels: list[int], num_classes: int) -> torch
 
 class WeightedLossTrainer(Trainer):
     def __init__(self, *args, class_weights: torch.Tensor, **kwargs):
+        """Tạo bộ huấn luyện có giữ trọng số lớp."""
         super().__init__(*args, **kwargs)
         self.class_weights = class_weights
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        """Tính CrossEntropy có trọng số lớp."""
         labels = inputs.pop("labels")
         outputs = model(**inputs)
         logits = outputs["logits"]
@@ -292,7 +288,9 @@ class WeightedLossTrainer(Trainer):
 
 
 def build_hf_compute_metrics(label_list: list[str]):
+    """Tạo hàm tính accuracy và macro-F1 cho thư viện huấn luyện."""
     def compute_metrics(eval_pred):
+        """Đổi kết quả model thành nhãn rồi tính accuracy và macro-F1."""
         logits, labels = eval_pred
         preds = np.argmax(logits, axis=-1)
         metrics_df = compute_metrics_table(np.asarray(labels), np.asarray(preds), label_list)
@@ -306,13 +304,7 @@ def build_hf_compute_metrics(label_list: list[str]):
 
 
 def build_classifier(label_list: list[str], to_coarse: dict[str, str]) -> AutoModelForSequenceClassification:
-    """A fresh sequence-classification model from the E1 domain-adapted encoder.
-
-    ``ignore_mismatched_sizes=True`` drops the incoming MLM head and randomly
-    initializes the N-way classifier head - the intended behaviour here. The
-    label -> 3-class map is stored in config.json (``label_to_coarse``) so a later
-    scorer can collapse 5-level probabilities the same way this script does.
-    """
+    """Nạp PhoBERT đã học thêm, gắn đầu phân loại mới."""
     model = AutoModelForSequenceClassification.from_pretrained(
         BASE_MODEL_PATH,
         num_labels=len(label_list),
@@ -326,15 +318,7 @@ def build_classifier(label_list: list[str], to_coarse: dict[str, str]) -> AutoMo
 
 
 def build_chunk_frame(frame: pd.DataFrame, tokenizer) -> pd.DataFrame:
-    """One row per <=MAX_LENGTH-token chunk of every document in `frame`
-    (chunk_sentences_into_windows - never splitting a sentence), carrying the
-    PARENT document's label - a chunk is a weak-label augmentation, not an
-    independently labeled example, since ~1/3 of these rows are longer than
-    MAX_LENGTH and would otherwise be silently truncated to their first
-    window. `doc_position` (0-based row order in `frame`) and `chunk_weight`
-    (word count) let the caller pool per-chunk predictions back into one
-    prediction per document with pool_chunks_by_weight.
-    """
+    """Chia bài dài thành nhiều đoạn, mỗi đoạn mang nhãn của bài."""
     rows = []
     for doc_position, (sentences, label) in enumerate(
         zip(frame[SENTENCES_COLUMN], frame["label"])
@@ -355,11 +339,7 @@ def build_chunk_frame(frame: pd.DataFrame, tokenizer) -> pd.DataFrame:
 def predict_pooled_probabilities(
     trainer: Trainer, chunk_frame: pd.DataFrame, chunk_dataset: Dataset, n_docs: int
 ) -> np.ndarray:
-    """Run the model on every chunk, then weighted-mean-pool chunk-level
-    probabilities back to one probability vector per document (matching the
-    pooling inference/score_equity_news.py applies to the equity articles), so
-    CV metrics stay comparable to the pre-chunking protocol - one prediction
-    per document, not per chunk."""
+    """Dự đoán từng đoạn rồi gộp thành xác suất của cả bài."""
     chunk_logits = trainer.predict(chunk_dataset).predictions
     chunk_probabilities = torch.softmax(torch.tensor(chunk_logits), dim=-1).numpy()
     doc_probabilities = pool_chunks_by_weight(
@@ -375,7 +355,9 @@ def predict_pooled_probabilities(
 
 
 def make_dataset(frame: pd.DataFrame, tokenizer) -> Dataset:
+    """Mã hóa chữ thành dữ liệu đầu vào cho model."""
     def tokenize_batch(batch):
+        """Mã hóa 1 lô văn bản, cắt ở độ dài tối đa."""
         return tokenizer(batch[TEXT_COLUMN], truncation=True, max_length=MAX_LENGTH)
 
     dataset = Dataset.from_pandas(frame[[TEXT_COLUMN, "label"]], preserve_index=False)
@@ -390,6 +372,7 @@ def make_training_args(
     use_fp16: bool,
     on_cuda: bool,
 ) -> TrainingArguments:
+    """Tạo cấu hình huấn luyện."""
     return TrainingArguments(
         output_dir=str(output_dir),
         eval_strategy="no",
@@ -403,8 +386,6 @@ def make_training_args(
         weight_decay=WEIGHT_DECAY,
         bf16=use_bf16,
         fp16=use_fp16,
-        # 0 on purpose: on Windows, DataLoader worker processes (spawn + pickle
-        # the Arrow dataset) add far more overhead than they save at this data size.
         dataloader_num_workers=0,
         dataloader_pin_memory=on_cuda,
         report_to="none",
@@ -413,6 +394,7 @@ def make_training_args(
 
 
 def main() -> None:
+    """Chạy cross-validation 5 fold để đo chất lượng, rồi huấn luyện model cuối trên toàn bộ nhãn và lưu lại."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -422,7 +404,6 @@ def main() -> None:
 
     on_cuda = torch.cuda.is_available()
     if on_cuda:
-        # Blackwell has fast TF32 matmul; free, accuracy-neutral speedup.
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
 
@@ -464,9 +445,6 @@ def main() -> None:
 
     data_collator = DataCollatorWithPadding(tokenizer=tokenizer)
 
-    # ------------------------------------------------------------------
-    # 5-fold stratified CV -> out-of-fold probabilities for every row
-    # ------------------------------------------------------------------
     skf = StratifiedKFold(
         n_splits=args.folds, shuffle=True, random_state=RANDOM_SEED
     )
@@ -485,9 +463,6 @@ def main() -> None:
             train_frame = ground_truth_df.iloc[train_idx].reset_index(drop=True)
             val_frame = ground_truth_df.iloc[val_idx].reset_index(drop=True)
 
-            # Class weights from DOCUMENT-level counts (not chunk counts) so a
-            # class whose articles happen to run longer doesn't get extra
-            # implicit weight just from producing more chunks.
             class_weights = compute_balanced_class_weights(train_frame["label"].tolist(), num_classes)
             train_chunk_frame = build_chunk_frame(train_frame, tokenizer)
             val_chunk_frame = build_chunk_frame(val_frame, tokenizer)
@@ -529,11 +504,6 @@ def main() -> None:
         raise AssertionError("Some rows were never assigned to a validation fold.")
     cv_wall = time.perf_counter() - cv_start
 
-    # ------------------------------------------------------------------
-    # Metrics / outputs from the pooled out-of-fold predictions
-    # ------------------------------------------------------------------
-    # scheme "<N>": the trained labels; scheme "3_collapsed" (5-level run only): the predicted
-    # 5-level label mapped to its 3-class label, scored against the original 3-class labels.
     metrics_df, confusion_df = evaluation_tables(y, oof_pred, y3, label_list, to_coarse)
     prediction_df = build_prediction_frame(ground_truth_df, oof_proba, oof_pred, label_list, to_coarse, score_weights)
     prediction_df["fold"] = fold_of_row
@@ -543,9 +513,6 @@ def main() -> None:
     prediction_df.to_csv(predictions_path, index=False, encoding="utf-8-sig")
     confusion_df.to_csv(confusion_path, index=False, encoding="utf-8-sig")
 
-    # ------------------------------------------------------------------
-    # Final model: retrain on ALL rows, save as the downstream artifact
-    # ------------------------------------------------------------------
     print(f"\nTraining final model on all {n_rows} rows ...")
     final_weights = compute_balanced_class_weights(ground_truth_df["label"].tolist(), num_classes)
     final_chunk_frame = build_chunk_frame(ground_truth_df, tokenizer)
@@ -567,8 +534,6 @@ def main() -> None:
         final_trainer.train()
 
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        # Drop stale checkpoint dirs from earlier (single-split) runs of this
-        # script so the saved artifact is just the model + tokenizer.
         for stale in OUTPUT_DIR.glob("checkpoint-*"):
             if stale.is_dir():
                 shutil.rmtree(stale, ignore_errors=True)

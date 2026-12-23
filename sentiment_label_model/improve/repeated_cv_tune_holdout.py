@@ -94,10 +94,10 @@ N_REPEATS = 10  # matches Traditional_ML/improve/repeated_cv.py
 
 
 def parse_args() -> argparse.Namespace:
+    """Khai báo tham số dòng lệnh."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    # Only "finetune" is left (E2 "frozen" removed); kept so old command lines still work.
     parser.add_argument("--method", choices=["finetune"], default="finetune")
     parser.add_argument("--labels", type=int, choices=[3, 5], default=5,
                         help="5 levels (default, like E3) or the old 3 classes")
@@ -112,8 +112,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def summarize_repeats(per_repeat_df: pd.DataFrame, model_name: str) -> pd.DataFrame:
-    """3 labels: same column layout as Traditional_ML/improve/repeated_cv_summary.csv;
-    5 levels add the per-level F1 and the _3 (3-class view) columns."""
+    """Tính trung bình và độ lệch chuẩn qua các lần lặp."""
     row = {"model": model_name}
     for column in [c for c in per_repeat_df.columns if c != "repeat"]:
         row[f"{column}_mean"] = float(per_repeat_df[column].mean())
@@ -124,8 +123,7 @@ def summarize_repeats(per_repeat_df: pd.DataFrame, model_name: str) -> pd.DataFr
 def write_holdout_outputs(
     method: str, prediction_df: pd.DataFrame, metrics_df: pd.DataFrame, confusion_df: pd.DataFrame, n_holdout: int
 ) -> None:
-    """3 labels: the same 3 files as before (finetune_holdout_*.csv; plus a scheme column);
-    5 levels: method finetune5, schemes 5 and 3_collapsed."""
+    """Ghi và in kết quả trên tập Holdout."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     metrics_df.to_csv(DATA_DIR / f"{method}_holdout_metrics.csv", index=False, encoding="utf-8-sig")
     prediction_df.to_csv(
@@ -149,6 +147,7 @@ def write_holdout_outputs(
 
 
 def run_finetune(args: argparse.Namespace) -> None:
+    """Lặp cross-validation nhiều lần trên Tune, rồi huấn luyện trên cả Tune và kiểm tra Holdout đúng 1 lần."""
     torch.manual_seed(0)
     np.random.seed(0)
 
@@ -192,8 +191,6 @@ def run_finetune(args: argparse.Namespace) -> None:
             ):
                 train_frame = tune_df.iloc[train_idx].reset_index(drop=True)
                 val_frame = tune_df.iloc[val_idx].reset_index(drop=True)
-                # Class weights from DOCUMENT-level counts (not chunk counts),
-                # same reasoning as model/finetune_phobert.py::main.
                 class_weights = compute_balanced_class_weights(train_frame["label"].tolist(), num_classes)
                 train_chunk_frame = build_chunk_frame(train_frame, tokenizer)
                 val_chunk_frame = build_chunk_frame(val_frame, tokenizer)
@@ -272,6 +269,7 @@ def run_finetune(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    """Chạy run_finetune."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     run_finetune(parse_args())

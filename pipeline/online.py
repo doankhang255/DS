@@ -98,10 +98,12 @@ class Cancelled(Exception):
 
 
 def now() -> str:
+    """Giờ hiện tại theo giờ Việt Nam."""
     return datetime.now(TZ).isoformat(timespec="seconds")
 
 
 def db_connect():
+    """Kết nối Neon."""
     import psycopg
 
     url = os.environ.get(URL_ENV)
@@ -117,8 +119,8 @@ def db_connect():
 
 class NeonStatus:
     def create(self, status: dict) -> None:
+        """Tạo dòng theo dõi lần chạy trên Neon; đang có lần khác chạy thì từ chối."""
         with db_connect() as conn:
-            # Lần chạy cũ mất nhịp tim (job bị kill) -> failed, để web không hiện "đang chạy" mãi
             conn.execute("""UPDATE pipeline_runs SET status = 'failed', finished_at = updated_at,
                               error = 'mất nhịp tim: máy chạy dừng đột ngột'
                             WHERE kind = 'update' AND status = 'running'
@@ -136,6 +138,7 @@ class NeonStatus:
                  status["run_url"], status["run_id"])).fetchone()[0]
 
     def save(self, status: dict, log_tail: str) -> None:
+        """Cập nhật tiến độ, cảnh báo và log lên Neon."""
         finished = status["finished_at"] is not None
         with db_connect() as conn:
             conn.execute(
@@ -150,12 +153,15 @@ class NeonStatus:
 
 class FileStatus:
     def __init__(self, path: Path):
+        """Lưu tiến độ ra file thay vì Neon, để chạy thử trên máy."""
         self.path = path
 
     def create(self, status: dict) -> None:
+        """Tạo file tiến độ."""
         self.save(status, "")
 
     def save(self, status: dict, log_tail: str) -> None:
+        """Ghi lại file tiến độ."""
         steps.write_json_atomic(self.path, {**status, "log_tail": log_tail})
 
 
@@ -167,6 +173,7 @@ class OnlineRun:
     """Trạng thái + log; cùng giao diện mà steps.run_script / steps.run_notebook dùng (dir, log, children)."""
 
     def __init__(self, run_id: str, work: Path, sites: list[str], dry_run: bool, trigger: str, writer):
+        """Khởi tạo lần chạy: thư mục log, trạng thái các bước, luồng nhịp tim."""
         self.run_id = run_id
         self.work = work
         self.dir = work / "logs"
@@ -191,13 +198,15 @@ class OnlineRun:
         threading.Thread(target=self._heartbeat, daemon=True).start()
 
     def _heartbeat(self) -> None:
+        """Định kỳ báo "còn đang chạy" để web biết máy chưa chết."""
         while not self._stop.wait(HEARTBEAT_S):
             try:
                 self.save(force=True)
-            except Exception as exc:  # noqa: BLE001 - mất mạng tạm thời không làm hỏng lần chạy
+            except Exception as exc:  # noqa: BLE001
                 print(f"(không ghi được nhịp tim: {exc})", flush=True)
 
     def save(self, force: bool = False) -> None:
+        """Lưu trạng thái, tối đa 3 giây 1 lần."""
         with self.lock:
             if not force and time.monotonic() - self.last_save < 3:
                 return
@@ -205,6 +214,7 @@ class OnlineRun:
             self.writer.save(self.status, "\n".join(self.tail))
 
     def log(self, message: str) -> None:
+        """Ghi log ra file, màn hình và phần log hiện trên web."""
         stamp = datetime.now(TZ).strftime("%H:%M:%S")
         with self.lock:
             for line in str(message).splitlines() or [""]:
@@ -215,13 +225,16 @@ class OnlineRun:
         self.save()
 
     def warn(self, message: str) -> None:
+        """Thêm 1 cảnh báo."""
         self.status["warnings"].append(message)
         self.log(f"CẢNH BÁO: {message}")
 
     def step(self, key: str) -> dict:
+        """Lấy thông tin 1 bước."""
         return next(s for s in self.status["steps"] if s["key"] == key)
 
     def start(self, key: str) -> None:
+        """Đánh dấu bước bắt đầu."""
         step = self.step(key)
         step.update(state="running", started_at=now())
         self.status["step"] = key
@@ -229,10 +242,12 @@ class OnlineRun:
         self.save(force=True)
 
     def detail(self, key: str, text: str) -> None:
+        """Cập nhật chi tiết của bước đang chạy."""
         self.step(key)["detail"] = text
         self.save()
 
     def finish(self, key: str, state: str = "done", detail: str | None = None) -> None:
+        """Đánh dấu bước kết thúc."""
         step = self.step(key)
         step["started_at"] = step["started_at"] or now()
         step.update(state=state, finished_at=now())
@@ -243,12 +258,14 @@ class OnlineRun:
         self.save(force=True)
 
     def skip_rest(self, reason: str) -> None:
+        """Bỏ qua các bước còn lại, vd khi không có bài mới."""
         for step in self.status["steps"]:
             if step["state"] == "pending":
                 step.update(state="skipped", detail=reason, started_at=now(), finished_at=now())
         self.save(force=True)
 
     def end(self, state: str, error: str | None = None) -> None:
+        """Kết thúc lần chạy, ghi thành công hoặc lỗi."""
         self._stop.set()
         if error:
             key = self.status["step"]
@@ -261,6 +278,7 @@ class OnlineRun:
         self._log.close()
 
     def stop_children(self, timeout: float = 60) -> None:
+        """Dừng các tiến trình con đang chạy."""
         alive = [proc for proc in self.children if proc.poll() is None]
         for proc in alive:
             proc.send_signal(signal.SIGINT)
@@ -278,6 +296,7 @@ class OnlineRun:
 
 
 def sha256_file(path: Path) -> str:
+    """Tính sha256 của 1 file."""
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
@@ -289,7 +308,7 @@ STATE_FROM: Path | None = None  # --state-from: đọc state/v1 + model từ th�
 
 
 def fetch_prefix(prefix: str, dest: Path) -> int:
-    """Tải mọi file trong manifest của `prefix` về `dest`, kiểm sha256; file đã có cùng sha256 thì giữ (cache)."""
+    """Tải file trạng thái hoặc model từ R2, kiểm sha256; file đã có đúng bản thì không tải lại."""
     store = pc.open_store(prefix, STATE_FROM)
     if store is None:
         raise StepError("thiếu biến R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / R2_BUCKET")
@@ -336,11 +355,7 @@ WHERE s.domain = %(domain)s AND a.publication_date >= %(since)s
 
 
 def build_known(conn, work: Path, sites: list[str]) -> dict[str, int]:
-    """W/raw/<trang>_news.parquet: link đã có trên Neon quanh ngày mới nhất của từng mục (+ cả tháng hiện tại),
-    để crawler tính ngày crawl tiếp và bỏ qua link đã có. vietstock tính theo channel_id (Neon không có): lấy từ
-    URL (/<slug>-<kênh>-<id>.htm) nếu là kênh crawler quét, không thì để trống (kênh không có dòng nào crawl tiếp từ
-    ngày mới nhất của cả trang). Thử 07/12: 11/13 kênh ra đúng ngày như file thô trên Mac, 2 kênh sớm hơn vài ngày.
-    Trang trong SKIP_ALL_KNOWN có thêm W/skip/<trang>_links.parquet: mọi link của trang trên Neon (cho --skip-links)."""
+    """Lấy các link đã có trên Neon, để crawler biết crawl tiếp từ đâu."""
     rows = conn.execute(KNOWN_SQL, {"margin": KNOWN_MARGIN_DAYS}).fetchall()
     known = pd.DataFrame(rows, columns=["domain", "link", "category", "publication_date"])
     (work / "raw").mkdir(parents=True, exist_ok=True)
@@ -366,9 +381,7 @@ def build_known(conn, work: Path, sites: list[str]) -> dict[str, int]:
 
 
 def build_context(conn, work: Path, sites: list[str]) -> dict[str, int]:
-    """W/recent/<trang>_recent.parquet (link, publication_date giờ VN naive, content sạch; RECENT_DIR của notebook làm
-    sạch): bài đã có của mỗi trang từ (ngày đăng sớm nhất của bài mới - CONTEXT_MARGIN_DAYS). Neon cho ngày đăng, R2
-    content/v1 cho content. Ghi đủ file cho mọi trang (kể cả 0 bài)."""
+    """Lấy bài gần đây (ngày từ Neon, nội dung từ R2) để lọc bài đăng lại."""
     store = pc.open_store(pc.DEFAULT_PREFIX)
     if store is None:
         raise StepError("thiếu biến R2_* (cần content trên R2 để lọc bài đăng lại)")
@@ -398,7 +411,7 @@ def build_context(conn, work: Path, sites: list[str]) -> dict[str, int]:
 
 
 def place_lookups(run: "OnlineRun") -> None:
-    """3 bảng tra cứu của notebook gắn mã (đọc cố định ở data_news/): xem LOOKUP_FILES."""
+    """Chép bảng tra cứu vào chỗ notebook gắn mã cần đọc."""
     for name in LOOKUP_FILES:
         source, target = run.work / "state" / name, ROOT / "data_news" / name
         if ON_ACTIONS or not target.exists():
@@ -410,6 +423,7 @@ def place_lookups(run: "OnlineRun") -> None:
 
 
 def prepare(run: OnlineRun, sites: list[str], model_dir: Path) -> None:
+    """Bước 1: tải trạng thái, model và danh sách link đã có."""
     work = run.work
     steps.check_notebook(steps.CLEAN_NB, CLEAN_PARAMS)
     steps.check_notebook(steps.EXTRACT_NB, EXTRACT_PARAMS)
@@ -428,7 +442,7 @@ def prepare(run: OnlineRun, sites: list[str], model_dir: Path) -> None:
 
 
 def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
-    """Crawler hiện có, --out-dir W/raw. Bài mới = link chưa có trên Neon -> W/new_raw/<trang>_news.parquet."""
+    """Bước 2: chạy song song 4 crawler, lọc ra bài chưa có trên Neon."""
     raw_dir, new_dir = run.work / "raw", run.work / "new_raw"
     new_dir.mkdir(parents=True, exist_ok=True)
     seeded = {site: set(pd.read_parquet(raw_dir / f"{site}_news.parquet", columns=["link"])["link"]) for site in sites}
@@ -438,7 +452,7 @@ def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
                *ONLINE_CRAWL_ARGS.get(site, [])]
         skip = run.work / "skip" / f"{site}_links.parquet"
         if skip.exists():
-            cmd += ["--skip-links", str(skip)]  # nargs="+": để cuối lệnh
+            cmd += ["--skip-links", str(skip)]
         log_path = run.dir / f"crawl_{site}.log"
         run.log(f"$ {' '.join(cmd[1:])}  (log: {log_path.name})")
         with open(log_path, "w", encoding="utf-8") as log:
@@ -459,7 +473,6 @@ def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
         run.detail("crawl", "đang crawl: " + ", ".join(running))
         time.sleep(3)
 
-    # Crawler ghi lại W/raw/<trang>_news.parquet = dòng mồi dựng từ Neon + bài vừa tải (trùng link giữ dòng mồi).
     new: dict[str, int] = {}
     failed = []
     with db_connect() as conn:
@@ -475,7 +488,6 @@ def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
                 fresh.to_parquet(new_dir / f"{site}_news.parquet", index=False)
             new[site] = len(fresh)
             run.log(f"{site}: +{new[site]} bài mới, mã thoát {proc.returncode}")
-            # Crawler gặp NetworkDown thì in "[dung] ..." (bỏ mục: "[bo muc] ...") rồi vẫn thoát 0: báo lên web
             log_text = (run.dir / f"crawl_{site}.log").read_text(encoding="utf-8", errors="replace")
             for line in log_text.splitlines():
                 if line.startswith("[dung]") and proc.returncode == 0:
@@ -498,8 +510,7 @@ def crawl(run: OnlineRun, sites: list[str]) -> dict[str, int]:
 
 
 def clean(run: OnlineRun, sites: list[str]) -> tuple[int, str]:
-    """(số bài còn lại, chi tiết theo trang). Notebook ghi W/clean/<trang>_clean.parquet cho mọi trang được giao
-    (kể cả 0 bài) + clean_report.json."""
+    """Bước 3: chạy notebook làm sạch trên các bài mới."""
     work = run.work
     with db_connect() as conn:
         context = build_context(conn, work, sites)
@@ -518,12 +529,13 @@ def clean(run: OnlineRun, sites: list[str]) -> tuple[int, str]:
 
 
 def clean_files(run: OnlineRun) -> list[Path]:
-    """Các W/clean/<trang>_clean.parquet có ít nhất 1 bài."""
+    """Liệt kê file sạch có ít nhất 1 bài."""
     return [path for path in sorted((run.work / "clean").glob("*_clean.parquet"))
             if pd.read_parquet(path, columns=["link"]).shape[0]]
 
 
 def extract(run: OnlineRun) -> str:
+    """Bước 4: chạy notebook gắn mã công ty."""
     work = run.work
     params = {"ARTICLES_PATH": str(work / "clean_new.parquet"), "ONLY_OUT_DIR": str(work / "firm"),
               "RULES_STATE": str(work / "state" / "tagged_rules.json"), "RUN_ID": run.run_id,
@@ -535,7 +547,7 @@ def extract(run: OnlineRun) -> str:
 
 
 def score(run: OnlineRun) -> str:
-    """Model lấy từ SENTIMENT_MODEL_PATH (main đặt = --model-dir)."""
+    """Bước 5: chấm sentiment bằng CPU."""
     work = run.work
     lines = steps.run_script(run, "score", [
         steps.rel(steps.SCORE_SCRIPT), "--only", "--equity-path", str(work / "firm" / "equity_news_articles.csv"),
@@ -545,6 +557,7 @@ def score(run: OnlineRun) -> str:
 
 
 def push_r2(run: OnlineRun, dry_run: bool) -> str:
+    """Bước 6: đẩy nội dung lên R2."""
     files = [str(p) for p in clean_files(run)]
     lines = steps.run_script(run, "r2", ["db/push_content.py", "--merge", "--corpus", *files,
                                          *(["--dry-run"] if dry_run else [])])
@@ -552,6 +565,7 @@ def push_r2(run: OnlineRun, dry_run: bool) -> str:
 
 
 def load_neon(run: OnlineRun, dry_run: bool) -> str:
+    """Bước 7: nạp bài, mã và điểm lên Neon."""
     work = run.work
     files = [str(p) for p in clean_files(run)]
     lines = steps.run_script(run, "neon", [
@@ -569,6 +583,7 @@ def load_neon(run: OnlineRun, dry_run: bool) -> str:
 
 
 def eval_changes(line: str) -> dict | None:
+    """Đọc dòng thống kê thay đổi từ output của bước nạp."""
     import ast
 
     try:
@@ -578,6 +593,7 @@ def eval_changes(line: str) -> dict | None:
 
 
 def execute(run: OnlineRun, sites: list[str], dry_run: bool, model_dir: Path) -> None:
+    """Chạy 7 bước theo thứ tự; không có bài mới thì dừng sớm."""
     run.start("prepare")
     prepare(run, sites, model_dir)
     run.finish("prepare", detail="đã tải trạng thái từ Neon + R2")
@@ -604,13 +620,14 @@ def execute(run: OnlineRun, sites: list[str], dry_run: bool, model_dir: Path) ->
     run.start("score")
     run.finish("score", detail=score(run))
 
-    run.start("r2")   # R2 trước Neon: bài nào lên web cũng đã có content
+    run.start("r2")
     run.finish("r2", detail=push_r2(run, dry_run))
     run.start("neon")
     run.finish("neon", detail=load_neon(run, dry_run))
 
 
 def main() -> int:
+    """Đọc tham số, chạy pipeline, xử lý lỗi hoặc hủy, xóa thư mục tạm."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run-id", help="YYYYMMDD-HHMMSS (giờ VN); bỏ trống thì lấy giờ hiện tại")
     parser.add_argument("--sites", nargs="+", choices=SITES, default=list(SITES))
@@ -628,9 +645,7 @@ def main() -> int:
 
     from dotenv import load_dotenv
 
-    load_dotenv(ROOT / ".env")  # trên GitHub Actions không có .env: biến lấy từ secrets
-    # Secret dán kèm dấu xuống dòng / dấu cách (08/12: "invalid channel_binding value: require\n"): cắt bỏ, và ghi
-    # lại vào os.environ để load_data / push_content (tiến trình con) cũng nhận bản đã cắt.
+    load_dotenv(ROOT / ".env")
     for name in ("DATABASE_URL_DIRECT", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"):
         if name in os.environ:
             os.environ[name] = os.environ[name].strip()
@@ -638,11 +653,11 @@ def main() -> int:
     sites = [site for site in SITES if site in args.sites]
     work = args.work_dir or Path(tempfile.mkdtemp(prefix=f"finnews-{run_id}-"))
     work.mkdir(parents=True, exist_ok=True)
-    # Chạy nền thì SIGINT có thể bị bỏ qua (SIG_IGN) và tiến trình con thừa hưởng: đặt lại để Ctrl+C dừng được crawler
     signal.signal(signal.SIGINT, signal.default_int_handler)
-    os.environ["SENTIMENT_MODEL_PATH"] = str(args.model_dir.resolve())  # script chấm (tiến trình con) đọc biến này
+    os.environ["SENTIMENT_MODEL_PATH"] = str(args.model_dir.resolve())
 
     def on_term(signum, frame):
+        """Nhận tín hiệu dừng từ hệ thống và báo hủy lần chạy."""
         raise Cancelled()
 
     signal.signal(signal.SIGTERM, on_term)
@@ -665,14 +680,13 @@ def main() -> int:
         run.end("failed", str(exc))
         return 1
     except (Cancelled, KeyboardInterrupt):
-        # GitHub huỷ: Ctrl+C, ~7 s sau SIGTERM, rồi kill. Ghi "đã huỷ" lên Neon trước, sau đó mới dừng tiến trình con.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         if run:
             run.end("failed", "đã huỷ")
             run.stop_children(timeout=5)
         return 1
-    except Exception as exc:  # noqa: BLE001 - mọi lỗi khác cũng phải hiện trên web
+    except Exception as exc:  # noqa: BLE001
         if run is None:
             traceback.print_exc()
             return 1

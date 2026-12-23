@@ -28,7 +28,7 @@ LEVEL = Query(None, description="chỉ bài có ít nhất 1 mã chủ thể ở
 LevelKey = Literal["positive", "positive-neutral", "neutral", "neutral-negative", "negative"]
 
 def filters_sql(native_level: bool) -> str:
-    """Điều kiện lọc dùng chung. native_level: model ghi sẵn cột level thì so thẳng sp.level (không tính CASE)."""
+    """Tạo điều kiện lọc SQL: nguồn, ngày, tiêu đề, mã, mức."""
     level_expr = "sp.level::text" if native_level else level_sql("sp")
     return f"""
   (%(sid)s::smallint IS NULL OR a.source_id = %(sid)s)
@@ -50,6 +50,7 @@ def filters_sql(native_level: bool) -> str:
 
 def _filters(source: str, d_from: date | None, d_to: date | None, q: str | None, symbol: str | None,
              level: str | None = None) -> dict:
+    """Kiểm tra và chuẩn hóa các tham số lọc."""
     src = lookups.resolve_source(source)
     rng = date_range(d_from, d_to, lookups.data_through(src), default_days=None) if (d_from or d_to) else None
     folded = fold(q or "")
@@ -64,7 +65,7 @@ def _filters(source: str, d_from: date | None, d_to: date | None, q: str | None,
 
 
 def _fast_counts(params: dict) -> dict[str, int] | None:
-    """Số bài theo loại từ facts khi chỉ lọc theo nguồn / ngày (không tiêu đề, mã, mức); None = phải hỏi SQL."""
+    """Đếm bài từ bộ nhớ khi chỉ lọc theo nguồn và ngày."""
     if params["pat"] or params["cid"] or params["level"]:
         return None
     rng = params["_range"]
@@ -72,6 +73,7 @@ def _fast_counts(params: dict) -> dict[str, int] | None:
 
 
 def _sql_params(params: dict) -> dict:
+    """Bỏ các tham số nội bộ trước khi gửi SQL."""
     return {k: v for k, v in params.items() if not k.startswith("_")}
 
 
@@ -81,6 +83,7 @@ def list_articles(type: str = Query("tin_cong_ty", description="khoá loại bà
                   q: str | None = Q, symbol: str | None = SYMBOL, level: LevelKey | None = LEVEL,
                   sort: Literal["date_desc", "date_asc"] = "date_desc",
                   page: int = Query(1, ge=1, le=10000), page_size: int = Query(20, ge=1, le=100)):
+    """API danh sách bài có lọc, sắp xếp, phân trang."""
     t = article_type(type)
     raw = _filters(source, d_from, d_to, q, symbol, level)
     params = {**_sql_params(raw), "type": t["value"] if t else None,
@@ -92,9 +95,10 @@ def list_articles(type: str = Query("tin_cong_ty", description="khoá loại bà
     cols = "a.article_id, a.title, a.link, a.source_id, a.category, a.article_type, a.publication_date"
 
     def load() -> dict:
+        """Lấy tổng số bài và các bài của trang đang xem."""
         fast = _fast_counts(raw)
         total = None
-        if fast is not None:                                     # đường nhanh: tổng lấy từ facts, chỉ hỏi SQL trang bài
+        if fast is not None:
             total = sum(fast.values()) if t is None else fast.get(t["value"], 0)
             if total == 0:
                 return {"total": 0, "page": page, "page_size": page_size, "items": []}
@@ -102,8 +106,6 @@ def list_articles(type: str = Query("tin_cong_ty", description="khoá loại bà
                 f"SELECT {cols} FROM articles a WHERE {where} ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s",
                 outer), params)
         elif params["pat"] and not params["level"]:
-            # Tìm theo tiêu đề quét cả bảng: đếm ngay trong lượt quét của trang (count(*) OVER) thay vì quét 2 lần
-            # (1,65 giây -> 0,7 giây). Không dùng cho lọc theo mức: planner chọn quét ngược theo ngày, chậm hơn.
             rows = db.fetch_all(enrich.with_subjects(
                 f"""SELECT {cols}, count(*) OVER () AS total_n FROM articles a WHERE {where}
                     ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s""", outer), params)
@@ -115,7 +117,7 @@ def list_articles(type: str = Query("tin_cong_ty", description="khoá loại bà
                     f"SELECT {cols} FROM articles a WHERE {where} ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s",
                     outer), params)])
             total = count_rows[0]["n"]
-        if total is None:                                        # trang quá cuối (không còn dòng nào): đếm riêng
+        if total is None:
             total = db.fetch_one(f"SELECT count(*) AS n FROM articles a WHERE {where}", params)["n"]
         return {"total": total, "page": page, "page_size": page_size,
                 "items": enrich.article_items(rows, params["model"] is not None)}
@@ -125,11 +127,13 @@ def list_articles(type: str = Query("tin_cong_ty", description="khoá loại bà
 @router.get("/counts", response_model=ArticleCountsOut, summary="Số bài của từng loại (cho các tab)")
 def counts(source: str = SOURCE, d_from: date | None = FROM, d_to: date | None = TO,
            q: str | None = Q, symbol: str | None = SYMBOL, level: LevelKey | None = LEVEL):
+    """API đếm số bài theo loại."""
     raw = _filters(source, d_from, d_to, q, symbol, level)
     params = _sql_params(raw)
     where = filters_sql(lookups.model_has_levels(params["model"]))
 
     def load() -> dict:
+        """Đếm bài theo loại: lấy từ bộ nhớ nếu được, không thì hỏi Neon."""
         by_value = _fast_counts(raw)
         if by_value is None:
             rows = db.fetch_all(f"""SELECT a.article_type, count(*) AS n FROM articles a
@@ -143,13 +147,13 @@ def counts(source: str = SOURCE, d_from: date | None = FROM, d_to: date | None =
 
 @router.get("/{article_id}", response_model=ArticleDetail, summary="Chi tiết 1 bài: các công ty, nhãn, sapo")
 def article(article_id: str = Path(..., pattern="^[0-9a-f]{16}$")):
-    """Sapo đọc từ R2 (không lưu trong database). R2 lỗi hay quá hạn: trả bài kèm `snippet = null`,
-    `snippet_status = "unavailable"` (không lỗi 500); 30 giây sau mới thử lại R2."""
+    """API chi tiết 1 bài: thông tin từ Neon, sapo từ R2."""
     model = lookups.active_model()
     strong = get_settings().sentiment_strong_threshold
     params = {"id": article_id, "model": model, "strong": strong}
 
     def load() -> dict:
+        """Đọc thông tin bài và các công ty liên quan từ Neon."""
         rows, companies = db.fetch_batch([
             (enrich.with_subjects("""SELECT article_id, title, link, source_id, category, article_type, publication_date
                                      FROM articles WHERE article_id = %(id)s""", "article_id"), params),

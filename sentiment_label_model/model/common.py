@@ -113,12 +113,14 @@ HOLDOUT_FRACTION = 0.3  # chia Tune / Holdout 70 / 30 theo nhãn
 
 
 def normalize_label(value: object) -> str | None:
+    """Đổi nhãn viết tay về 3 lớp chuẩn."""
     if pd.isna(value):
         return None
     return LABEL_ALIASES.get(str(value).strip().casefold())
 
 
 def normalize_fine_label(value: object) -> str | None:
+    """Đổi nhãn viết tay về 5 mức chuẩn."""
     if pd.isna(value):
         return None
     return FINE_LABEL_ALIASES.get(str(value).strip().casefold())
@@ -128,8 +130,7 @@ def normalize_fine_label(value: object) -> str | None:
 
 
 def segment_text(text: str) -> list[list[str]]:
-    """1 văn bản -> list câu, mỗi câu là list từ. Cùng cách tách với inference/score_equity_news.py::prepare_article
-    (underthesea sent_tokenize rồi word_tokenize(format="text")), để lúc train và lúc chấm thấy cùng một kiểu chữ."""
+    """Tách câu rồi tách từ bằng underthesea."""
     from underthesea import sent_tokenize, word_tokenize
 
     sentences = []
@@ -141,7 +142,7 @@ def segment_text(text: str) -> list[list[str]]:
 
 
 def segment_texts(texts: list[str], workers: int = 1) -> list[list[list[str]]]:
-    """segment_text cho nhiều văn bản; workers > 1 thì chạy song song nhiều tiến trình."""
+    """Tách từ cho nhiều bài, chạy song song."""
     texts = list(texts)
     if workers <= 1 or len(texts) < 100:
         return [segment_text(text) for text in texts]
@@ -152,6 +153,7 @@ def segment_texts(texts: list[str], workers: int = 1) -> list[list[list[str]]]:
 
 
 def underthesea_version() -> str:
+    """Lấy phiên bản thư viện tách từ."""
     return metadata.version("underthesea")
 
 
@@ -162,8 +164,7 @@ _SCORER = None
 
 
 def scorer():
-    """inference/score_equity_news.py (nạp 1 lần theo đường dẫn): dùng lại đúng cách chọn bài equity + văn bản của
-    bước chấm (load_articles, choose_text) thay vì chép lại."""
+    """Nạp file chấm điểm để dùng chung cách chọn bài và văn bản."""
     global _SCORER
     if _SCORER is None:
         spec = importlib.util.spec_from_file_location("sentiment_scorer", SENTIMENT_DIR / "inference" / "score_equity_news.py")
@@ -173,16 +174,17 @@ def scorer():
 
 
 def clean_files() -> list[Path]:
+    """Danh sách 4 file sạch."""
     return [CLEAN_DIR / f"{site}_clean.parquet" for site in CLEAN_SITES]
 
 
 def title_key(title: object) -> str:
-    """Tiêu đề để so khớp: chuẩn Unicode NFC, gộp khoảng trắng, chữ thường."""
+    """Chuẩn hóa tiêu đề để so khớp."""
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(title))).strip().casefold()
 
 
 def read_store(columns: list[str], links: set[str] | None = None) -> pd.DataFrame:
-    """Các cột của 4 file sạch (lọc theo links nếu có), 1 dòng mỗi link."""
+    """Đọc các cột cần thiết từ kho sạch, mỗi link 1 dòng."""
     frames = []
     for path in clean_files():
         frame = pd.read_parquet(path, columns=columns)
@@ -194,6 +196,7 @@ def read_store(columns: list[str], links: set[str] | None = None) -> pd.DataFram
 
 
 def _require_ground_truth(path: Path) -> None:
+    """Báo lỗi nếu chưa có file nhãn tay."""
     if not Path(path).exists():
         raise FileNotFoundError(
             f"Chưa có file nhãn {path}: đặt file nhãn tay (cột sentiment, title; có link hoặc domain_norm càng tốt) "
@@ -202,10 +205,7 @@ def _require_ground_truth(path: Path) -> None:
 
 
 def _read_ground_truth(path: Path, fine: bool = False) -> pd.DataFrame:
-    """File nhãn -> các dòng có nhãn hợp lệ, thêm ground_truth_label, ground_truth_label_3 và gt_key.
-
-    fine=False (mặc định, mọi script 3 lớp): ground_truth_label 3 lớp, lấy từ cột sentiment_3 nếu file có, không thì
-    từ cột sentiment. fine=True (E3 5 mức): ground_truth_label theo FINE_LABELS lấy từ cột sentiment."""
+    """Đọc file nhãn tay, bỏ dòng nhãn trống hoặc lạ; lấy nhãn 3 lớp hoặc 5 mức."""
     _require_ground_truth(path)
     raw = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
     missing = {LABEL_COLUMN, "title"}.difference(raw.columns)
@@ -237,8 +237,7 @@ def _read_ground_truth(path: Path, fine: bool = False) -> pd.DataFrame:
 
 
 def match_ground_truth(gt: pd.DataFrame) -> pd.Series:
-    """Link trong kho của từng dòng nhãn ("" nếu không thấy): theo cột link nếu file nhãn có, còn lại theo
-    (domain_norm, tiêu đề) nếu có cột domain_norm, không thì chỉ theo tiêu đề (trùng tiêu đề: lấy bài đầu tiên)."""
+    """Nối từng bài có nhãn với bài trong kho, theo link rồi theo tiêu đề."""
     store = read_store(["link", "domain_norm", "title"])
     link = pd.Series("", index=gt.index, dtype=object)
     if "link" in gt.columns:
@@ -256,7 +255,7 @@ def match_ground_truth(gt: pd.DataFrame) -> pd.Series:
 
 
 def _ground_truth_cache_path(path: Path) -> Path:
-    """Tên file đệm theo nội dung file nhãn + bản underthesea + kích thước / giờ sửa của 4 file sạch."""
+    """Đặt tên file đệm theo nội dung nhãn và kho, để đổi dữ liệu thì tách từ lại."""
     digest = hashlib.sha1(Path(path).read_bytes())
     digest.update(underthesea_version().encode())
     for clean in clean_files():
@@ -266,12 +265,7 @@ def _ground_truth_cache_path(path: Path) -> Path:
 
 
 def load_ground_truth(path: Path = GROUND_TRUTH_PATH, workers: int = 4, fine: bool = False) -> pd.DataFrame:
-    """Nhãn tay + văn bản đã tách từ (TEXT_COLUMN phẳng, SENTENCES_COLUMN theo câu) cho mỗi dòng nhãn.
-
-    Văn bản: bài nối được vào kho thì lấy từ kho (cùng cách chọn với bước chấm), không thì lấy title / description /
-    content trong file nhãn. Phần tách từ được lưu đệm trong TRAIN_DIR (tách lại khi file nhãn hoặc kho đổi).
-    fine=True: ground_truth_label theo FINE_LABELS (5 mức), xem _read_ground_truth.
-    """
+    """Trả bài có nhãn kèm văn bản đã tách từ; lưu đệm để lần sau nhanh hơn."""
     gt = _read_ground_truth(path, fine=fine)
     gt[KEY_COLUMN] = match_ground_truth(gt)
     matched = gt[KEY_COLUMN].ne("")
@@ -309,8 +303,7 @@ def load_ground_truth(path: Path = GROUND_TRUTH_PATH, workers: int = 4, fine: bo
 
 
 def ground_truth_links(path: Path = GROUND_TRUTH_PATH) -> set[str]:
-    """Link trong kho của các bài có nhãn (để loại khỏi dữ liệu E1). Chưa có file
-    nhãn thì trả tập rỗng và báo."""
+    """Lấy link các bài có nhãn, để loại khỏi dữ liệu học tiếp (tránh rò rỉ)."""
     if not Path(path).exists():
         print(f"(chưa có file nhãn {path}: không loại được bài có nhãn)")
         return set()
@@ -321,9 +314,7 @@ def ground_truth_links(path: Path = GROUND_TRUTH_PATH) -> set[str]:
 
 def load_ground_truth_tune_holdout(path: Path = GROUND_TRUTH_PATH,
                                    fine: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Chia load_ground_truth() thành Tune / Holdout cố định (theo gt_key, lưu ở TUNE_HOLDOUT_DIR). Chưa có file chia
-    thì tạo: 70 / 30 phân tầng theo nhãn 3 lớp, seed RANDOM_SEED. File nhãn đổi mà file chia cũ không khớp thì báo lỗi.
-    fine=True: nhãn 5 mức (như load_ground_truth), cùng một chia với 3 lớp nên kết quả 2 cách so được trên cùng bài."""
+    """Chia cố định 70% Tune / 30% Holdout, phân tầng theo nhãn."""
     full = load_ground_truth(path, fine=fine)
     if not TUNE_SPLIT_PATH.exists() or not HOLDOUT_SPLIT_PATH.exists():
         from sklearn.model_selection import train_test_split
@@ -340,6 +331,7 @@ def load_ground_truth_tune_holdout(path: Path = GROUND_TRUTH_PATH,
               "cho các lần sau")
 
     def keys(split: Path) -> set[str]:
+        """Đọc tập khóa bài trong 1 file chia."""
         return set(pd.read_csv(split, encoding="utf-8-sig", dtype=str, keep_default_na=False)[GT_KEY_COLUMN])
 
     tune_ids, holdout_ids = keys(TUNE_SPLIT_PATH), keys(HOLDOUT_SPLIT_PATH)
@@ -358,10 +350,7 @@ def load_ground_truth_tune_holdout(path: Path = GROUND_TRUTH_PATH,
 
 
 def build_sentence_strings(sentences) -> list[str]:
-    """One article's ``Tokenize_content_sentences`` value -> list of
-    space-joined sentence strings (VNCoreNLP tokens), dropping empty
-    sentences. Same cleanup pretrain/domain_adaptive_pretrain.py's
-    ``load_corpus_sentences`` does per article."""
+    """Ghép các từ thành câu, bỏ câu rỗng."""
     if sentences is None:
         return []
     cleaned = []
@@ -375,36 +364,22 @@ def build_sentence_strings(sentences) -> list[str]:
 def pack_sentences_by_length(
     sentence_strings: list[str], sentence_lengths: list[int], max_length: int = MAX_LENGTH
 ) -> list[str]:
-    """Greedily pack one article's sentences into <= max_length BPE-token
-    windows without splitting a sentence, given PRE-COMPUTED per-sentence BPE
-    lengths - the same packing rule pretrain/domain_adaptive_pretrain.py uses
-    for MLM blocks, applied to a single article's sentences instead of the
-    whole corpus. Takes lengths as an argument (rather than tokenizing
-    inside) so a caller processing many articles can BPE-tokenize every
-    sentence in the corpus once, in large batches, instead of once per
-    article - see chunk_sentences_into_windows for the single-article
-    convenience wrapper that does that tokenization call itself.
-    """
+    """Xếp câu vào các cửa sổ không vượt độ dài tối đa, không cắt giữa câu."""
     if not sentence_strings:
         return []
 
-    content_len = max_length - 2  # room for the model's bos/eos special tokens
+    content_len = max_length - 2
     chunks: list[str] = []
     buffer: list[str] = []
     buffer_len = 0
 
     def flush() -> None:
+        """Đóng cửa sổ đang gom, thêm vào danh sách kết quả."""
         if buffer:
             chunks.append(" ".join(buffer))
 
     for sentence_text, sentence_len in zip(sentence_strings, sentence_lengths):
         if sentence_len > content_len:
-            # Rare (~1 in 80k, per the pretrain script's own count): a single
-            # sentence alone exceeds a window. Hard-split by whitespace token
-            # - an under-estimate of the true BPE-token count since PhoBERT's
-            # BPE only ever splits a word into MORE pieces, so every piece
-            # still fits; truncation=True at the call site is still the
-            # final safety net regardless.
             flush()
             buffer, buffer_len = [], 0
             words = sentence_text.split(" ")
@@ -424,18 +399,7 @@ def pack_sentences_by_length(
 def chunk_sentences_into_windows(
     sentence_strings: list[str], tokenizer, max_length: int = MAX_LENGTH
 ) -> list[str]:
-    """~1/3 of both the 126k corpus and the ground-truth rows exceed
-    MAX_LENGTH BPE tokens (median ~150-165, but mean ~260-295 and max in the
-    thousands), so scoring or training on only
-    ``tokenizer(text, truncation=True, max_length=...)`` silently drops
-    everything past the first window for those articles. This BPE-tokenizes
-    one article's sentences and packs them into <= max_length windows (see
-    pack_sentences_by_length) so every window can be scored, then the caller
-    pools the per-chunk results back into one article-level result. For many
-    articles at once, prefer calling the tokenizer yourself and using
-    pack_sentences_by_length directly - see
-    inference/score_equity_news.py::prepare_article.
-    """
+    """Đo độ dài từng câu rồi chia bài dài thành nhiều cửa sổ."""
     if not sentence_strings:
         return []
     sentence_lengths = [
@@ -447,13 +411,7 @@ def chunk_sentences_into_windows(
 def pool_chunks_by_weight(
     chunk_values: np.ndarray, chunk_doc_index: np.ndarray, chunk_weights: np.ndarray, n_docs: int
 ) -> np.ndarray:
-    """Weighted mean of per-chunk vectors (probabilities or embeddings - any
-    fixed-width vector) back into one vector per document, weight = chunk
-    length in words (a longer chunk represents a bigger share of the
-    article). A document with zero chunks gets an all-NaN row - the caller
-    decides the fallback (e.g. a uniform label distribution for
-    probabilities, since there is no principled default for an embedding).
-    """
+    """Gộp kết quả các cửa sổ thành 1 kết quả cho cả bài, cửa sổ dài có trọng số lớn hơn."""
     n_dims = chunk_values.shape[1]
     weighted_sum = np.zeros((n_docs, n_dims), dtype=np.float64)
     weight_sum = np.zeros(n_docs, dtype=np.float64)
@@ -464,11 +422,13 @@ def pool_chunks_by_weight(
 
 
 def encode_labels(labels: pd.Series, label_list: list[str] = VALID_LABELS) -> list[int]:
+    """Đổi nhãn chữ thành số."""
     label_to_id = {label: index for index, label in enumerate(label_list)}
     return labels.map(label_to_id).tolist()
 
 
 def confusion_matrix(y_true: np.ndarray, y_pred: np.ndarray, label_list: list[str] = VALID_LABELS) -> np.ndarray:
+    """Lập ma trận nhầm lẫn."""
     matrix = np.zeros((len(label_list), len(label_list)), dtype=int)
     for true_label, pred_label in zip(y_true, y_pred, strict=False):
         matrix[true_label, pred_label] += 1
@@ -477,12 +437,7 @@ def confusion_matrix(y_true: np.ndarray, y_pred: np.ndarray, label_list: list[st
 
 def compute_metrics_table(y_true: np.ndarray, y_pred: np.ndarray,
                           label_list: list[str] = VALID_LABELS) -> pd.DataFrame:
-    """Same precision/recall/f1/accuracy layout as
-    Traditional_ML/model/common.py's compute_metrics, kept as a separate
-    copy here (rather than imported) so Transfer_Learning stays a
-    self-contained method branch, consistent with Lexicon_based and
-    Traditional_ML each owning their own evaluation code.
-    """
+    """Tính precision, recall, F1 từng lớp, macro-F1 và accuracy."""
     rows = []
     f1_values = []
     for label_id, label in enumerate(label_list):

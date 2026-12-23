@@ -69,8 +69,7 @@ _memo: tuple[float, dict | None] | None = None
 # ---------------------------------------------------------------- GitHub
 
 def _ssl_context() -> ssl.SSLContext:
-    """Python bản python.org trên macOS không có kho chứng chỉ gốc (lỗi CERTIFICATE_VERIFY_FAILED): dùng certifi
-    (đi kèm requests) khi có, không thì kho mặc định của hệ thống."""
+    """Chọn bộ chứng chỉ để gọi HTTPS."""
     try:
         import certifi
         return ssl.create_default_context(cafile=certifi.where())
@@ -79,6 +78,7 @@ def _ssl_context() -> ssl.SSLContext:
 
 
 def _gh(method: str, path: str, body: dict | None = None) -> tuple[int, dict | None]:
+    """Gọi API của GitHub."""
     settings = get_settings()
     request = urllib.request.Request(
         f"{settings.update_gh_api.rstrip('/')}{path}", method=method,
@@ -101,6 +101,7 @@ def _gh(method: str, path: str, body: dict | None = None) -> tuple[int, dict | N
 
 
 def _gh_error(status: int, data: dict | None) -> ApiError:
+    """Đổi lỗi GitHub thành thông báo tiếng Việt."""
     settings = get_settings()
     msg = (data or {}).get("message") if isinstance(data, dict) else None
     text = {
@@ -113,6 +114,7 @@ def _gh_error(status: int, data: dict | None) -> ApiError:
 
 
 def _repo_path() -> str:
+    """Đường dẫn repo trên API GitHub."""
     return f"/repos/{get_settings().update_gh_repo}"
 
 
@@ -123,6 +125,7 @@ COLUMNS = """run_key, trigger, dry_run, sites, steps, current_step, new_articles
 
 
 def _fetch_one(sql: str, params: dict | None = None) -> dict | None:
+    """Đọc 1 dòng từ Neon; báo rõ nếu lược đồ database còn cũ."""
     try:
         return db.fetch_one(sql, params)
     except psycopg.errors.UndefinedColumn as exc:
@@ -131,13 +134,14 @@ def _fetch_one(sql: str, params: dict | None = None) -> dict | None:
 
 
 def _latest_row(run_key: str | None = None) -> dict | None:
+    """Lấy lần cập nhật mới nhất."""
     where = "kind = 'update'" + (" AND run_key = %(k)s" if run_key else "")
     return _fetch_one(f"SELECT {COLUMNS} FROM pipeline_runs WHERE {where} ORDER BY started_at DESC LIMIT 1",
                       {"k": run_key})
 
 
 def _status_row() -> dict | None:
-    """Dòng mới nhất cho khung tiến độ, dùng lại trong STATUS_MEMO_S giây. Bấm / huỷ thì đọc lại ngay."""
+    """Lấy lần cập nhật mới nhất, nhớ trong vài giây để đỡ hỏi Neon nhiều."""
     global _memo
     now = time.monotonic()
     memo = _memo
@@ -149,10 +153,12 @@ def _status_row() -> dict | None:
 
 
 def _now() -> datetime:
+    """Giờ hiện tại theo UTC."""
     return datetime.now(timezone.utc)
 
 
 def _is_live(row: dict | None) -> bool:
+    """Kiểm tra lần chạy còn sống không, dựa vào nhịp tim."""
     if not row or row["status"] != "running":
         return False
     beat = row["updated_at"] or row["started_at"]
@@ -160,6 +166,7 @@ def _is_live(row: dict | None) -> bool:
 
 
 def _row_out(row: dict) -> dict:
+    """Đổi dòng database thành trạng thái cho web; mất nhịp tim thì coi là lỗi."""
     state = STATE.get(row["status"], "failed")
     steps = row["steps"] if isinstance(row["steps"], list) else []
     error = row["error"]
@@ -181,6 +188,7 @@ def _row_out(row: dict) -> dict:
 
 
 def _remember_key(run_key: str | None, key: str | None) -> None:
+    """Nhớ khóa hủy của từng lần chạy."""
     if run_key and key:
         _keys[run_key] = key
         while len(_keys) > MAX_KEYS:
@@ -188,13 +196,13 @@ def _remember_key(run_key: str | None, key: str | None) -> None:
 
 
 def _pending_view(row: dict | None) -> dict | None:
-    """Lần bấm chưa có dòng trên Neon: trạng thái "queued" (hoặc lỗi nếu chờ quá lâu / đã huỷ). None nếu đã có dòng."""
+    """Trạng thái khi đã bấm mà máy GitHub chưa khởi động."""
     global _pending
     if _pending is None:
         return None
     if row is not None and row["started_at"] >= _pending["at"] - MATCH_SKEW:
         _remember_key(row["run_key"], _pending.get("key"))
-        _pending = None                  # máy GitHub đã ghi dòng của lần bấm này
+        _pending = None
         return None
     base = {"run_id": None, "mode": "github", "dry_run": _pending["dry_run"], "sites": _pending["sites"],
             "requested_at": _pending["at"], "started_at": _pending["at"], "steps": [], "log_tail": [],
@@ -212,9 +220,7 @@ def _pending_view(row: dict | None) -> dict | None:
 
 
 def _cooldown_until(waiting: dict | None) -> datetime | None:
-    """Khách bấm lại được từ lúc nào: lần chạy thật gần nhất kết thúc + update_cooldown_minutes. None = bấm được ngay.
-
-    Tính cả lần bấm chưa kịp có dòng mà đã huỷ / chờ quá lâu (waiting), để không bấm rồi huỷ liên tục được."""
+    """Tính lúc khách được bấm lại."""
     minutes = get_settings().update_cooldown_minutes
     if minutes <= 0:
         return None
@@ -234,12 +240,13 @@ def _cooldown_until(waiting: dict | None) -> datetime | None:
 # ---------------------------------------------------------------- ai đang gọi
 
 def _is_admin(request: Request) -> bool:
+    """Cho biết người gọi có phải admin không."""
     token = auth.bearer(request)
     return bool(token and auth.token_expiry(token))
 
 
 def viewer(request: Request) -> bool:
-    """Dependency: True nếu là admin. UPDATE_PUBLIC=0 thì khách bị 401."""
+    """Cho khách hoặc admin vào, tùy cấu hình."""
     if _is_admin(request):
         return True
     if not get_settings().update_public:
@@ -248,7 +255,7 @@ def viewer(request: Request) -> bool:
 
 
 def _owns(request: Request, run_key: str | None) -> bool:
-    """Request mang khoá huỷ của lần chạy này (run_key None = lần bấm đang chờ máy GitHub)."""
+    """Cho biết người gọi có phải người đã bấm lần chạy này không."""
     key = request.headers.get(KEY_HEADER, "")
     want = (_pending or {}).get("key") if run_key is None else _keys.get(run_key)
     return bool(key and want) and hmac.compare_digest(key, want)
@@ -262,6 +269,7 @@ class LoginIn(BaseModel):
 
 @router.post("/login", summary="Đăng nhập quản trị")
 def login(body: LoginIn, request: Request):
+    """API đăng nhập admin, trả token."""
     if not get_settings().admin_password_hash:
         raise ApiError(404, "login_disabled", "Server chưa đặt mật khẩu quản trị (ADMIN_PASSWORD_HASH).")
     auth.check_login(request.client.host if request.client else "?", body.password)
@@ -271,6 +279,7 @@ def login(body: LoginIn, request: Request):
 
 @router.get("/session", summary="Token hiện tại còn hiệu lực không")
 def session(request: Request):
+    """API cho biết trạng thái đăng nhập."""
     settings = get_settings()
     token = auth.bearer(request)
     exp = auth.token_expiry(token) if token else None
@@ -289,6 +298,7 @@ class UpdateIn(BaseModel):
 
 @router.post("", status_code=202, summary="Gọi GitHub Actions chạy cập nhật")
 def start_update(body: UpdateIn, admin: bool = Depends(viewer)):
+    """API bấm Cập nhật: chặn khi đang chạy hoặc vừa chạy xong, rồi gọi GitHub Actions."""
     global _pending, _memo
     sites = list(dict.fromkeys(body.sites))
     if not admin and (body.dry_run or set(sites) != set(SITES)):
@@ -332,6 +342,7 @@ NOT_OWNER = "Chỉ người bấm lần cập nhật này (trên trình duyệt 
 
 @router.post("/cancel", status_code=202, summary="Huỷ lần cập nhật trên GitHub")
 def cancel_update(request: Request, body: CancelIn | None = None, admin: bool = Depends(viewer)):
+    """API hủy lần chạy; chỉ admin hoặc người đã bấm."""
     global _memo
     with _lock:
         _memo = None
@@ -340,7 +351,6 @@ def cancel_update(request: Request, body: CancelIn | None = None, admin: bool = 
         if waiting and waiting["state"] == "queued":
             if not (admin or _owns(request, None)):
                 raise ApiError(403, "not_owner", NOT_OWNER)
-            # Chưa có dòng trên Neon: tìm lần chạy workflow_dispatch vừa tạo (đang xếp hàng / vừa chạy) để huỷ.
             settings = get_settings()
             status, data = _gh("GET", f"{_repo_path()}/actions/workflows/{settings.update_gh_workflow}/runs"
                                       "?event=workflow_dispatch&per_page=10")
@@ -373,6 +383,7 @@ def cancel_update(request: Request, body: CancelIn | None = None, admin: bool = 
 
 
 def _parse_time(value: str | None) -> datetime:
+    """Đọc thời gian GitHub trả về."""
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
@@ -382,10 +393,7 @@ def _parse_time(value: str | None) -> datetime:
 @router.get("/status", summary="Tiến độ lần cập nhật mới nhất (hoặc theo run_id)")
 def update_status(request: Request, admin: bool = Depends(viewer),
                   run_id: str | None = Query(None, pattern=r"^\d{8}-\d{6}$")):
-    """Đọc từ Neon. Chưa có lần chạy nào: state "idle". Lần chạy thật xong lần đầu thấy thì xoá cache API.
-
-    Thêm: admin (người gọi là admin), can_cancel (người gọi huỷ được lần đang chạy), next_at (khách bấm lại được từ
-    lúc này; null = bấm được ngay)."""
+    """API tiến độ cập nhật; chạy xong thì xóa cache để web hiện dữ liệu mới."""
     row = _latest_row(run_id) if run_id else _status_row()
     out = None
     if run_id is None:

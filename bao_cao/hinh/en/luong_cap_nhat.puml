@@ -1,0 +1,31 @@
+@startuml luong_cap_nhat
+!pragma layout smetana
+skinparam dpi 150
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam defaultTextAlignment center
+skinparam ArrowColor #555555
+skinparam ArrowThickness 1.2
+skinparam rectangle {
+  RoundCorner 22
+  BorderColor #777777
+  BackgroundColor #FFFFFF
+}
+left to right direction
+skinparam nodesep 20
+skinparam ranksep 30
+rectangle "1. prepare\nload state + model\nfrom R2; build existing\nlinks from Neon" as a #F2F6FC
+rectangle "2. crawl\nkeep only\nnew links" as b #F2F6FC
+rectangle "3. clean\nnotebook,\nnew-articles-only\nmode" as c #F2F6FC
+rectangle "4. extract\nticker tagging +\nclassification" as d #F2F6FC
+rectangle "5. score\nPhoBERT\non CPU" as e #F2F6FC
+rectangle "6. r2\nmerge into\nmonthly files" as f #F2F6FC
+rectangle "7. neon\nload new part\nin 1 transaction" as g #EAF5EA
+a --> b
+b --> c
+c --> d
+d --> e
+e --> f
+f --> g
+@enduml

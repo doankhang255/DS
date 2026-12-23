@@ -40,10 +40,12 @@ class StepError(Exception):
 
 
 def rel(path: Path) -> str:
+    """Rút gọn đường dẫn để in ra."""
     return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
 
 
 def write_json_atomic(path: Path, data) -> None:
+    """Ghi file JSON an toàn."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -51,6 +53,7 @@ def write_json_atomic(path: Path, data) -> None:
 
 
 def tail(path: Path, n: int = 15) -> str:
+    """Đọc vài dòng cuối của file log."""
     try:
         return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-n:])
     except FileNotFoundError:
@@ -58,7 +61,7 @@ def tail(path: Path, n: int = 15) -> str:
 
 
 def notebook_params(path: Path) -> set[str]:
-    """Tên biến gán trong ô có tag "parameters" của notebook (rỗng nếu chưa có ô đó)."""
+    """Lấy tên các tham số mà notebook nhận."""
     nb = json.loads(path.read_text(encoding="utf-8"))
     for cell in nb["cells"]:
         if "parameters" in cell.get("metadata", {}).get("tags", []):
@@ -71,6 +74,7 @@ def notebook_params(path: Path) -> set[str]:
 
 
 def check_notebook(path: Path, names: tuple[str, ...]) -> None:
+    """Báo lỗi nếu notebook thiếu tham số cần truyền."""
     missing = [name for name in names if name not in notebook_params(path)]
     if missing:
         raise StepError(f"{rel(path)} chưa có ô tham số (tag 'parameters') với {', '.join(missing)}")
@@ -78,17 +82,19 @@ def check_notebook(path: Path, names: tuple[str, ...]) -> None:
 
 class _LogToRun(logging.Handler):
     def __init__(self, run):
+        """Nối log của papermill vào lần chạy."""
         super().__init__()
         self.run = run
 
     def emit(self, record: logging.LogRecord) -> None:
+        """Chuyển từng dòng log sang log của lần chạy."""
         message = record.getMessage().rstrip()
         if message:
             self.run.log(message)
 
 
 def run_notebook(run, path: Path, parameters: dict) -> None:
-    """Chạy notebook không giao diện, cwd = thư mục notebook; bản đã chạy (có output) lưu vào thư mục lần chạy."""
+    """Chạy notebook bằng papermill, lưu bản đã chạy; lỗi thì báo ô nào lỗi."""
     import papermill as pm
 
     output = run.dir / path.name
@@ -107,8 +113,7 @@ def run_notebook(run, path: Path, parameters: dict) -> None:
 
 
 def run_script(run, step: str, args: list[str]) -> list[str]:
-    """Chạy 1 script Python (đường dẫn tính từ gốc repo), chép output vào update.log và <step>.log; trả các dòng
-    output. Mã thoát khác 0 thì StepError với dòng cuối của output."""
+    """Chạy script Python con, chép output vào log; mã thoát khác 0 thì báo lỗi."""
     cmd = [PY, *args]
     log_path = run.dir / f"{step}.log"
     run.log(f"$ {' '.join(args)}")

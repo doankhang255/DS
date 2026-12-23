@@ -36,26 +36,28 @@ _version_lock = threading.Lock()
 
 
 def data_version() -> tuple | None:
+    """Phiên bản dữ liệu hiện tại."""
     return _version
 
 
 def on_data_change(callback: Callable[[], None]) -> None:
-    """Đăng ký hàm nạp sẵn: chạy nền ngay khi phát hiện dữ liệu mới, để người dùng đầu tiên không phải chờ."""
+    """Đăng ký hàm chạy khi có dữ liệu mới."""
     _on_change.append(callback)
 
 
 def _refresh_version() -> None:
+    """Tối đa 30 giây một lần, hỏi Neon có dữ liệu mới không; có thì xóa cache."""
     global _version, _version_checked
     now = time.monotonic()
     if now - _version_checked < _VERSION_EVERY_S or not _version_lock.acquire(blocking=False):
         return
     try:
-        _version_checked = now          # lỗi thì cũng chờ tới kỳ sau, không hỏi dồn
-        from . import db                # nhập muộn: db không phụ thuộc cache
+        _version_checked = now
+        from . import db
 
         try:
             rows = db.fetch_all("SELECT key, value, updated_at FROM app_settings ORDER BY key")
-        except Exception as exc:        # DB đang ngủ / lỗi: giữ cache hiện có
+        except Exception as exc:
             log.warning("Không đọc được app_settings để kiểm tra phiên bản dữ liệu: %s", type(exc).__name__)
             return
         token = tuple((r["key"], r["value"], r["updated_at"]) for r in rows)
@@ -70,6 +72,7 @@ def _refresh_version() -> None:
 
 
 def cached(key: Any, compute: Callable[[], Any], ttl: int | None = None) -> Any:
+    """Trả kết quả đã lưu nếu còn hạn, không thì tính lại. Nhiều request cùng lúc chỉ tính 1 lần."""
     _refresh_version()
     ttl = get_settings().cache_ttl_seconds if ttl is None else ttl
     stale = None
@@ -85,10 +88,10 @@ def cached(key: Any, compute: Callable[[], Any], ttl: int | None = None) -> Any:
             if waiting is None:
                 _inflight[key] = threading.Event()
         if waiting is None:
-            break                       # request này tự tính
-        waiting.wait(_WAIT_S)           # request khác đang tính cùng khoá: chờ rồi đọc lại cache
+            break
+        waiting.wait(_WAIT_S)
         with _lock:
-            if _inflight.get(key) is waiting:   # quá hạn chờ mà vẫn chưa xong: tính luôn, không treo mãi
+            if _inflight.get(key) is waiting:
                 _inflight.pop(key, None)
                 break
     try:
@@ -104,7 +107,7 @@ def cached(key: Any, compute: Callable[[], Any], ttl: int | None = None) -> Any:
             log.warning("Database lỗi (%s): trả bản cũ của %s", exc.code, key[0] if isinstance(key, tuple) else key)
             return stale[1]
         raise
-    finally:                            # lưu xong mới đánh thức người chờ
+    finally:
         with _lock:
             event = _inflight.pop(key, None)
         if event is not None:
@@ -112,5 +115,6 @@ def cached(key: Any, compute: Callable[[], Any], ttl: int | None = None) -> Any:
 
 
 def clear() -> None:
+    """Xóa toàn bộ cache."""
     with _lock:
         _store.clear()

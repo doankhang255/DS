@@ -51,6 +51,7 @@ TRAIN_UNTIL = "2025-12-31"
 
 
 def parse_args() -> argparse.Namespace:
+    """Khai báo tham số dòng lệnh."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, default=CORPUS_PATH)
     parser.add_argument("--limit", type=int, default=None, help="chỉ lấy chừng này bài mỗi trang (chạy thử)")
@@ -59,15 +60,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--until", default=TRAIN_UNTIL,
                         help="chỉ lấy bài có publication_date tới hết ngày này, dạng YYYY-MM-DD (mặc định %(default)s)")
     args = parser.parse_args()
-    pd.Timestamp(args.until)  # sai định dạng ngày thì dừng luôn
+    pd.Timestamp(args.until)
     if len(args.until) != 10:
         parser.error("--until phải có dạng YYYY-MM-DD")
     return args
 
 
 def select_articles(limit: int | None, until: str) -> pd.DataFrame:
-    """Bài is_equity (văn bản như bước chấm) có publication_date tới hết ngày `until`, giữ thứ tự của
-    equity_news_articles.csv, kèm cột publication_date."""
+    """Lấy bài equity đăng tới hết 2025; bài từ 2026 để dành cho backtest."""
     sc = scorer()
     articles = sc.load_articles(limit, EQUITY_PATH, sc.clean_files(CLEAN_DIR))
     dates = pd.read_csv(EQUITY_PATH, encoding="utf-8-sig", dtype=str, keep_default_na=False,
@@ -84,6 +84,7 @@ def select_articles(limit: int | None, until: str) -> pd.DataFrame:
 
 
 def main() -> None:
+    """Tách từ toàn bộ kho theo từng phần, gộp thành file dữ liệu để học tiếp (DAPT)."""
     args = parse_args()
     sc = scorer()
     articles = select_articles(args.limit, args.until)

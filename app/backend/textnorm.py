@@ -6,7 +6,7 @@ import unicodedata
 
 
 def fold(text: str) -> str:
-    """Viết thường, bỏ dấu (đ -> d), gộp khoảng trắng: "Hòa Phát" -> "hoa phat"."""
+    """Viết thường và bỏ dấu tiếng Việt để tìm kiếm."""
     text = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
     return " ".join(text.lower().split())

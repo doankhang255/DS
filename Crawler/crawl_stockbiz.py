@@ -56,6 +56,7 @@ LIST_ITEM_XPATH = '//div[contains(@class, "lg:col-span-8")]//article'
 
 
 def add_arguments(parser) -> None:
+    """Thêm tham số riêng: chọn mục, trang danh sách bắt đầu."""
     parser.add_argument(
         "--categories",
         nargs="+",
@@ -72,26 +73,27 @@ def add_arguments(parser) -> None:
 
 
 def configure(args) -> None:
+    """Áp dụng các tham số riêng của stockbiz (mục, trang bắt đầu)."""
     global start_page
     start_page = max(1, args.start_page)
     use_sections(args.categories)
 
 
 def sections() -> list[str]:
-    """Các mục đang chọn. news_common crawl từng mục với Fetcher riêng: mục quá nhiều bài hỏng thì sang mục sau
-    (08/12/2026: Doanh nghiệp dừng giữa chừng làm Kinh tế không bao giờ được crawl)."""
+    """Trả danh sách mục đang chọn, để mỗi mục crawl độc lập (mục này lỗi thì vẫn sang mục sau)."""
     return list(selected_categories)
 
 
 def use_sections(slugs: list[str]) -> None:
-    # Giữ thứ tự CATEGORIES: bài ở nhiều mục lấy mục quét trước
+    """Đặt lại danh sách mục cần crawl."""
     selected_categories.clear()
     selected_categories.update((slug, name) for slug, name in CATEGORIES.items() if slug in slugs)
 
 
 def list_batches(fetcher, start: date, end: date, resume):
+    """Duyệt từng trang danh mục, lấy link bài; dừng khi cả trang cũ hơn ngày bắt đầu."""
     for slug, category in selected_categories.items():
-        start = resume.start_for(category)  # ngày bắt đầu riêng của mục
+        start = resume.start_for(category)
         bad_pages = 0
         for page in range(start_page, MAX_PAGES + 1):
             if fetcher.stop_event.is_set():
@@ -117,7 +119,7 @@ def list_batches(fetcher, start: date, end: date, resume):
             if not published_dates:
                 bad_pages += 1
                 print(f"  [bo qua] {slug} trang {page}: khong doc ra bai nao ({bad_pages}/{MAX_BAD_PAGES})")
-                if bad_pages >= MAX_BAD_PAGES:  # đã quá trang cuối của mục
+                if bad_pages >= MAX_BAD_PAGES:
                     break
                 continue
             bad_pages = 0
@@ -127,6 +129,7 @@ def list_batches(fetcher, start: date, end: date, resume):
 
 
 def parse_article(content: bytes, link: str, category: str) -> dict | None:
+    """Đọc trang bài: ngày đăng từ JSON-LD, nội dung từ .article-body."""
     document = parse_html(content)
     published_raw = ld_json_value(document, "datePublished")
     if not published_raw:

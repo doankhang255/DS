@@ -111,7 +111,7 @@ NON_CONTENT_CLASSES = {"pTitle", "pHead", "pAuthor", "pSource", "pPublishTimeSou
 
 
 def iter_month_windows(start: date, end: date):
-    """(ngày đầu, ngày cuối) của từng tháng, cắt theo start / end."""
+    """Chia khoảng ngày thành từng tháng."""
     for year, month in iter_months(start, end):
         first = date(year, month, 1)
         last = date(year, month, calendar.monthrange(year, month)[1])
@@ -119,16 +119,18 @@ def iter_month_windows(start: date, end: date):
 
 
 def article_id(url: str) -> str:
+    """Lấy mã bài từ link vietstock."""
     match = ARTICLE_URL_PATTERN.search(url)
     return match.group(2) if match else ""
 
 
 def clean_text(node) -> str:
+    """Lấy chữ của một phần tử, gộp khoảng trắng."""
     return " ".join(node.text_content().split())
 
 
 def first_text(node, class_name: str) -> str:
-    """Chữ của <p> đầu tiên có class `class_name`."""
+    """Lấy chữ của <p> đầu tiên có class cho trước (tiêu đề, sapo)."""
     if node is None:
         return ""
     found = node.xpath(f'.//p[contains(concat(" ", normalize-space(@class), " "), " {class_name} ")]')
@@ -136,6 +138,7 @@ def first_text(node, class_name: str) -> str:
 
 
 def parse_article(content: bytes, url: str, list_category: str, channel_id: int) -> dict | None:
+    """Đọc trang bài: ngày đăng, tiêu đề, sapo, nội dung, từ khóa. Không có ngày đăng thì bỏ."""
     parser = lxml_html.HTMLParser(encoding="utf-8")
     document = lxml_html.fromstring(content, parser=parser)
 
@@ -162,7 +165,6 @@ def parse_article(content: bytes, url: str, list_category: str, channel_id: int)
         nodes = detail.xpath(CONTENT_XPATH)
         if not nodes:
             nodes = [p for p in detail.xpath(".//p") if not NON_CONTENT_CLASSES & set((p.get("class") or "").split())]
-        # Bài cũ có 1 <p> cuối lặp lại tiêu đề
         paragraphs = [text for text in map(clean_text, nodes) if text and text != title]
 
     tags = {}
@@ -188,7 +190,7 @@ def parse_article(content: bytes, url: str, list_category: str, channel_id: int)
 
 
 def parse_list_items(fragment: str, year: int) -> tuple[list[dict], int]:
-    """(các bài trên 1 trang danh sách, tổng số bài). `year`: năm của khoảng ngày (danh sách không ghi năm)."""
+    """Đọc 1 trang danh sách: các bài và tổng số bài."""
     total_match = TOTAL_ROWS_PATTERN.search(fragment)
     total_rows = int(total_match.group(1)) if total_match else 0
     if not fragment.strip():
@@ -207,7 +209,6 @@ def parse_list_items(fragment: str, year: int) -> tuple[list[dict], int]:
         items.append({
             "link": urljoin(BASE_URL, hrefs[0]),
             "category": meta[0].get("title", "").strip() if meta else "",
-            # Bị escape 2 lần ("&amp;nbsp;"); sapo bị cắt ngắn
             "title": " ".join(html.unescape(titles[0].text_content()).split()) if titles else "",
             "description": " ".join(html.unescape(summaries[0].text_content()).split()) if summaries else "",
             "publication_date": f"{year}-{time_match[2]}-{time_match[1]} {time_match[3]}:00" if time_match else "",
@@ -221,7 +222,7 @@ def list_channel_window(
     window_start: date,
     window_end: date,
 ) -> tuple[list[dict], bool]:
-    """(các bài của 1 kênh trong 1 khoảng ngày, đã liệt kê hết chưa)."""
+    """Liệt kê hết bài của 1 kênh trong 1 khoảng ngày, qua từng trang danh sách."""
     found: list[dict] = []
     page = 1
     while True:
@@ -232,7 +233,6 @@ def list_channel_window(
                 "channelID": channel_id,
                 "page": page,
                 "fromdate": window_start.isoformat(),
-                # API không tính ngày todate (đo 30/11/2026: 31/10..31/10 ra 0 bài) nên gửi ngày hôm sau
                 "todate": (window_end + timedelta(days=1)).isoformat(),
             },
             headers={"X-Requested-With": "XMLHttpRequest"},
@@ -248,7 +248,7 @@ def list_channel_window(
 
 
 def fetch_article(fetcher: Fetcher, link: str, category: str, channel_id: int) -> tuple[str, dict | None, str]:
-    """(link, bài, lỗi)."""
+    """Tải và đọc 1 bài, trả về bài hoặc lý do lỗi."""
     response = fetcher.request("GET", link)
     if response is None:
         return link, None, "khong tai duoc"
@@ -266,8 +266,7 @@ def fetch_article(fetcher: Fetcher, link: str, category: str, channel_id: int) -
 
 
 def channel_starts(out_dir: Path, channels: list[int], start: date | None) -> dict[int, date]:
-    """Ngày bắt đầu từng kênh: --start; không thì ngày mới nhất của kênh - RECRAWL_DAYS (kênh chưa có bài: của
-    cả file; file trống: DEFAULT_START)."""
+    """Tính ngày bắt đầu của từng kênh: ngày mới nhất lùi 3 ngày."""
     if start is not None:
         return {channel: start for channel in channels}
     latest = latest_dates(out_dir, NAME, key="channel_id")
@@ -279,6 +278,7 @@ def channel_starts(out_dir: Path, channels: list[int], start: date | None) -> di
 
 
 def crawl(args: argparse.Namespace, fetcher: Fetcher) -> None:
+    """Crawl theo từng tháng: liệt kê bài của các kênh, tải song song các bài chưa có."""
     done = load_done_links(args.out_dir, NAME)
     starts = channel_starts(args.out_dir, args.channels, args.start)
     first = min(starts.values())
@@ -293,7 +293,6 @@ def crawl(args: argparse.Namespace, fetcher: Fetcher) -> None:
     pool = ThreadPoolExecutor(max_workers=max(1, args.workers))
     try:
         for window_start, window_end in iter_month_windows(first, args.end):
-            # 1. Liệt kê các kênh song song, mỗi kênh từ ngày bắt đầu của nó
             listings = {
                 pool.submit(list_channel_window, fetcher, channel, max(window_start, starts[channel]), window_end): channel
                 for channel in args.channels
@@ -311,7 +310,6 @@ def crawl(args: argparse.Namespace, fetcher: Fetcher) -> None:
             todo_items = list(todo.items())
             if args.max_articles is not None:
                 todo_items = todo_items[: args.max_articles - new_articles]
-            # 2. Tải bài chưa có
             downloads = [pool.submit(fetch_article, fetcher, link, category, channel) for link, (category, channel) in todo_items]
             month_new = 0
             for future in as_completed(downloads):
@@ -328,11 +326,11 @@ def crawl(args: argparse.Namespace, fetcher: Fetcher) -> None:
             if args.max_articles is not None and new_articles >= args.max_articles:
                 break
     except BaseException:
-        fetcher.stop_event.set()  # Ctrl+C / mất mạng: dừng các luồng ngay
+        fetcher.stop_event.set()
         raise
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-        writer.flush()  # ghi nốt bài đã tải
+        writer.flush()
 
     print(f"Bai moi lan nay: {new_articles} | loi/bo qua: {len(failed)}")
     for link, error in failed[:10]:
@@ -340,6 +338,7 @@ def crawl(args: argparse.Namespace, fetcher: Fetcher) -> None:
 
 
 def parse_args() -> argparse.Namespace:
+    """Khai báo tham số dòng lệnh."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--start", type=date.fromisoformat, default=None,
                         help=f"mac dinh: moi kenh tu ngay moi nhat trong file - {RECRAWL_DAYS} ngay ({DEFAULT_START} neu file trong)")
@@ -358,6 +357,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """Chạy crawler; mất mạng hoặc Ctrl+C vẫn gộp phần đã tải."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -376,7 +376,6 @@ def main() -> None:
         print(f"\n[dung] {error}\nGop part vao {news_file}; chay lai de lam tiep.")
         news_common.export_all(site, args.out_dir)
     except KeyboardInterrupt:
-        # Gộp part rồi thoát ngay, không chờ request đang treo
         print(f"\n[Ctrl+C] Da dung; gop part vao {news_file}, chay lai de lam tiep.", flush=True)
         try:
             news_common.export_all(site, args.out_dir)

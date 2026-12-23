@@ -103,11 +103,9 @@ SEED = 42
 
 
 def parse_args() -> argparse.Namespace:
+    """Khai báo tham số huấn luyện."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--epochs", type=float, default=3.0)
-    # 8 x 8 = batch hiệu dụng 64, như bản 32 x 2 cũ. Trên RTX 5060 8 GB (Windows + trình duyệt đã chiếm ~2 GB), vượt
-    # VRAM thì Windows đẩy phần dư sang RAM thường và train chậm ~8-30 lần. Đo 11/12/2026: batch 32 cần 9.6 GiB, batch 16
-    # 5.8 GiB (chạy thật vẫn đầy VRAM: 7.6 s/bước), batch 8 3.8 GiB ~66 mẫu/giây (gần bằng batch 16 khi không tràn).
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--grad-accum", type=int, default=8)
     parser.add_argument("--learning-rate", type=float, default=5e-5)
@@ -162,6 +160,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def find_latest_checkpoint(output_dir: Path) -> Path | None:
+    """Tìm checkpoint mới nhất để chạy tiếp."""
     checkpoints = sorted(
         output_dir.glob("checkpoint-*"),
         key=lambda p: int(p.name.rsplit("-", 1)[-1]),
@@ -172,10 +171,7 @@ def find_latest_checkpoint(output_dir: Path) -> Path | None:
 def load_corpus_sentences(
     max_docs: int | None, excluded_links: set[str]
 ) -> list[list[str]]:
-    """Return one entry per article: a list of sentence strings (tokens joined
-    by spaces). Articles with fewer than MIN_TOKENS_PER_DOC tokens total, or
-    whose link is in ``excluded_links``, are dropped.
-    """
+    """Đọc kho đã tách từ, bỏ bài quá ngắn và bài có nhãn."""
     if not INPUT_PARQUET.exists():
         raise FileNotFoundError(
             f"Tokenized corpus not found: {INPUT_PARQUET} - run prepare/build_train_corpus.py first"
@@ -221,19 +217,12 @@ def build_block_dataset(
     rebuild_cache: bool,
     cache_tag: str = "",
 ) -> Dataset:
-    """BPE-tokenize every sentence, then greedily pack whole sentences into
-    <= MAX_SEQ_LENGTH blocks without splitting a sentence or crossing an
-    article boundary. Cached to disk keyed by corpus size + sequence length
-    (+ ``cache_tag``, so an excluded-ground-truth run never loads the cache
-    from a run that included it, or vice versa).
-    """
+    """Mã hóa câu và xếp thành các khối huấn luyện, không trộn 2 bài vào 1 khối; lưu đệm ra đĩa."""
     cache_path = CACHE_DIR / f"blocks_sent_{len(articles)}docs_{MAX_SEQ_LENGTH}tok{cache_tag}"
     if cache_path.exists() and not rebuild_cache:
         print(f"Loading cached blocked dataset from {cache_path}")
         return Dataset.load_from_disk(str(cache_path))
 
-    # Flatten sentences (keeping which article each belongs to) so the slow
-    # PhoBERT BPE runs once over one batched dataset instead of per article.
     flat_sentences: list[str] = []
     article_of_sentence: list[int] = []
     for article_idx, sentences in enumerate(articles):
@@ -244,6 +233,7 @@ def build_block_dataset(
     sentence_dataset = Dataset.from_dict({"text": flat_sentences})
 
     def tokenize_fn(batch: dict) -> dict:
+        """Mã hóa 1 lô câu thành mã token."""
         return {"ids": tokenizer(batch["text"], add_special_tokens=False)["input_ids"]}
 
     sentence_dataset = sentence_dataset.map(
@@ -257,7 +247,7 @@ def build_block_dataset(
 
     bos = tokenizer.bos_token_id if tokenizer.bos_token_id is not None else tokenizer.cls_token_id
     eos = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else tokenizer.sep_token_id
-    content_len = MAX_SEQ_LENGTH - 2  # room for the leading bos + trailing eos
+    content_len = MAX_SEQ_LENGTH - 2
 
     input_ids_blocks: list[list[int]] = []
     attention_masks: list[list[int]] = []
@@ -265,6 +255,7 @@ def build_block_dataset(
     current_article = -1
 
     def flush() -> None:
+        """Đóng khối đang gom: thêm token đầu, cuối rồi cất vào danh sách."""
         if buffer:
             sequence = [bos, *buffer, eos]
             input_ids_blocks.append(sequence)
@@ -277,7 +268,6 @@ def build_block_dataset(
             current_article = article_idx
 
         if len(ids) > content_len:
-            # Rare (~1 in 80k): a single sentence longer than a block.
             flush()
             for start in range(0, len(ids), content_len):
                 piece = ids[start : start + content_len]
@@ -302,6 +292,7 @@ def build_block_dataset(
 
 
 def append_eval_row(row: dict) -> None:
+    """Ghi thêm 1 dòng kết quả đánh giá vào CSV."""
     EVAL_CSV.parent.mkdir(parents=True, exist_ok=True)
     write_header = not EVAL_CSV.exists()
     with EVAL_CSV.open("a", newline="", encoding="utf-8-sig") as handle:
@@ -312,6 +303,7 @@ def append_eval_row(row: dict) -> None:
 
 
 def main() -> None:
+    """Huấn luyện dự đoán từ bị che (MLM), so loss trước và sau, lưu model."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -321,7 +313,6 @@ def main() -> None:
 
     on_cuda = torch.cuda.is_available()
     if on_cuda:
-        # Blackwell has fast TF32 matmul; free accuracy-neutral speedup.
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
 
@@ -333,7 +324,6 @@ def main() -> None:
               else "mps" if torch.backends.mps.is_available() else "cpu")
     print("Device     :", device, "| precision:", precision)
 
-    # Local folder -> no network; Hugging Face name -> downloaded to the HF cache on first use
     local_only = Path(BASE_MODEL_PATH).exists()
     tokenizer = AutoTokenizer.from_pretrained(
         BASE_MODEL_PATH,
@@ -380,7 +370,6 @@ def main() -> None:
         logging_strategy="steps",
         logging_steps=50,
         learning_rate=args.learning_rate,
-        # transformers 5 gộp warmup_ratio vào warmup_steps: số thực trong [0, 1) = tỉ lệ trên tổng số bước
         warmup_steps=args.warmup_ratio,
         weight_decay=args.weight_decay,
         per_device_train_batch_size=args.batch_size,
@@ -389,8 +378,6 @@ def main() -> None:
         num_train_epochs=args.epochs,
         bf16=use_bf16,
         fp16=use_fp16,
-        # 0 on purpose: on Windows, DataLoader worker processes (spawn + pickle
-        # the Arrow dataset) add far more overhead than they save here.
         dataloader_num_workers=0,
         dataloader_pin_memory=on_cuda,
         load_best_model_at_end=True,

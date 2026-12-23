@@ -35,7 +35,7 @@ REAL_COLUMNS = {"prob_negative", "prob_neutral", "prob_positive", "prob_neutral_
 
 
 def pull_table(conn, table: str) -> pd.DataFrame:
-    """COPY ... TO STDOUT (CSV) rồi đọc bằng pandas. Ngày '-infinity' (company_symbols) giữ dạng chữ."""
+    """Tải 1 bảng từ Neon về máy, đổi đúng kiểu dữ liệu."""
     buffer = io.BytesIO()
     with conn.cursor().copy(f"COPY (SELECT * FROM {table}) TO STDOUT (FORMAT csv, HEADER)") as copy:
         for block in copy:
@@ -63,6 +63,7 @@ def pull_table(conn, table: str) -> pd.DataFrame:
 
 
 def main() -> None:
+    """Kéo các bảng về db_cache; Neon không có gì mới thì bỏ qua."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tables", nargs="+", default=TABLES, choices=TABLES)
     parser.add_argument("--force", action="store_true")

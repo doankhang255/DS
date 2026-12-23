@@ -9,18 +9,20 @@ from fastapi.responses import JSONResponse
 
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str, retry_after: int | None = None):
+        """Lỗi API gồm mã HTTP, mã lỗi và thông báo."""
         super().__init__(message)
         self.status, self.code, self.message, self.retry_after = status, code, message, retry_after
 
 
 def api_error_handler(_: Request, exc: ApiError) -> JSONResponse:
+    """Trả lỗi API theo một dạng JSON thống nhất."""
     headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
     return JSONResponse({"detail": {"code": exc.code, "message": exc.message}}, status_code=exc.status,
                         headers=headers)
 
 
 def _vi_message(err: dict) -> str:
-    """Thông báo tiếng Việt cho các lỗi tham số thường gặp (pydantic trả tiếng Anh)."""
+    """Dịch lỗi tham số sang tiếng Việt."""
     kind, ctx = err.get("type", ""), err.get("ctx") or {}
     if kind == "missing":
         return "thiếu tham số bắt buộc"
@@ -48,6 +50,7 @@ def _vi_message(err: dict) -> str:
 
 
 def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Trả lỗi 422 khi tham số sai."""
     parts = []
     for err in exc.errors():
         where = ".".join(str(p) for p in err.get("loc", []) if p not in ("query", "path"))

@@ -33,8 +33,7 @@ if not log.handlers:                    # uvicorn chỉ cấu hình log của n�
 
 
 def _warm_up() -> None:
-    """Nạp sẵn bảng tra cứu + facts để người mở web đầu tiên không phải chờ (Neon vừa thức dậy thì mất 3-5 giây).
-    Lỗi thì bỏ qua: request đầu tiên sẽ tự nạp và trả lỗi 503 gọn nếu database vẫn chưa sẵn sàng."""
+    """Nạp sẵn dữ liệu khi khởi động, để người mở đầu tiên không phải chờ."""
     try:
         started = time.perf_counter()
         lookups.company_index()
@@ -50,6 +49,7 @@ cache.on_data_change(_warm_up)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    """Mở kết nối database khi server bật, đóng khi tắt."""
     db.open_pool()
     threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     yield
@@ -69,8 +69,7 @@ app.add_exception_handler(RequestValidationError, validation_error_handler)
 
 @app.exception_handler(Exception)
 async def unhandled_error(request: Request, exc: Exception) -> JSONResponse:
-    # Lỗi không lường trước: ghi log (chỉ loại lỗi + đường dẫn, không in tham số / chuỗi kết nối) và trả JSON cùng dạng
-    # với các lỗi khác để web hiện thông báo thay vì "Internal Server Error".
+    """Trả lỗi 500 gọn cho lỗi không lường trước, không lộ chi tiết."""
     log.error("Lỗi không xử lý %s %s: %s", request.method, request.url.path, type(exc).__name__, exc_info=exc)
     return JSONResponse({"detail": {"code": "internal_error", "message": "Lỗi máy chủ, thử lại sau ít phút."}},
                         status_code=500, headers={"Cache-Control": "no-store"})
@@ -90,28 +89,26 @@ _last_sweep = 0.0
 
 
 def _client_ip(request: Request) -> str:
-    # Không đọc X-Forwarded-For trực tiếp (client tự đặt được để lách giới hạn). Sau proxy của host,
-    # chạy uvicorn với FORWARDED_ALLOW_IPS=<ip proxy> (hoặc "*" nếu proxy là đường vào duy nhất):
-    # uvicorn sẽ tự đặt request.client = IP thật của người dùng.
+    """Lấy IP người gọi."""
     return request.client.host if request.client else "?"
 
 
 @app.middleware("http")
 async def limit_and_cache_headers(request: Request, call_next):
+    """Giới hạn số request mỗi phút theo IP; đặt header bảo mật và cache."""
     global _last_sweep
     path = request.url.path
-    # /api/update cũng tính (khung tiến độ nút Cập nhật hỏi 3 giây/lần = 20 lần/phút, dưới mức 120).
     if path.startswith("/api/") and settings.rate_limit_per_minute > 0:
         ip = _client_ip(request)
         now = time.monotonic()
         with _hits_lock:
-            if now - _last_sweep > 60:          # dọn IP đã im lặng > 1 phút để bảng không phình mãi
+            if now - _last_sweep > 60:
                 for key in [k for k, v in _hits.items() if now - v[-1] >= 60]:
                     del _hits[key]
                 _last_sweep = now
             recent = [t for t in _hits.get(ip, ()) if now - t < 60]
             too_many = len(recent) >= settings.rate_limit_per_minute
-            if not too_many:                    # request bị chặn không ghi lại: danh sách tối đa = giới hạn
+            if not too_many:
                 recent.append(now)
             _hits[ip] = recent
         if too_many:
@@ -125,8 +122,6 @@ async def limit_and_cache_headers(request: Request, call_next):
                      and not path.startswith("/api/update"))
         response.headers.setdefault("Cache-Control", "public, max-age=60" if cacheable else "no-store")
     else:
-        # Web tĩnh: không có header này trình duyệt tự giữ file JS cũ, sửa code xong người xem vẫn chạy bản cũ.
-        # no-cache = luôn hỏi lại server (file không đổi thì server trả 304, rất nhẹ).
         response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
@@ -139,12 +134,14 @@ else:
     @app.api_route("/api/update", methods=["GET", "POST"], include_in_schema=False)
     @app.api_route("/api/update/{rest:path}", methods=["GET", "POST"], include_in_schema=False)
     def update_disabled(rest: str = ""):
+        """Báo nút Cập nhật chưa được bật."""
         raise ApiError(404, "update_disabled", "Nút Cập nhật chưa bật: đặt UPDATE_GH_TOKEN + UPDATE_GH_REPO "
                        "để chạy trên GitHub Actions.")
 
 
 @app.get("/api/{rest:path}", include_in_schema=False)
 def api_not_found(rest: str):
+    """Trả 404 cho đường dẫn API không tồn tại."""
     raise ApiError(404, "not_found", f"Không có endpoint /api/{rest}")
 
 

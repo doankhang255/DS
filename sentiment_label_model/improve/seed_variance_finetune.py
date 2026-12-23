@@ -64,6 +64,7 @@ FOLD_SPLIT_SEED = 42  # CO DINH cho ca 5 lan chay - chi doi seed khoi tao/train
 
 
 def parse_args() -> argparse.Namespace:
+    """Khai báo tham số dòng lệnh."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--labels", type=int, choices=[3, 5], default=5,
                         help="5 muc (mac dinh, nhu E3) hoac 3 lop cu")
@@ -88,12 +89,11 @@ def run_one_seed(
     use_fp16: bool,
     on_cuda: bool,
 ) -> dict:
+    """Chạy cross-validation với 1 seed; cách chia fold giữ nguyên."""
     torch.manual_seed(seed)
     np.random.seed(seed)
     n_rows = len(ground_truth_df)
 
-    # CO DINH random_state cho fold split (khong doi theo seed) - dung 1 phan
-    # chia fold nhu nhau cho ca 5 lan chay, chi doi seed khoi tao/train.
     skf = StratifiedKFold(n_splits=args.folds, shuffle=True, random_state=FOLD_SPLIT_SEED)
     label_list, to_coarse, _ = label_scheme(args.labels)
     oof_proba = np.zeros((n_rows, len(label_list)), dtype=np.float64)
@@ -134,6 +134,7 @@ def run_one_seed(
 
 
 def main() -> None:
+    """Chạy 5 seed, báo cáo trung bình ± độ lệch chuẩn để xem kết quả có ổn định không."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = parse_args()

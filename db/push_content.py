@@ -58,6 +58,7 @@ R2_VARS = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCK
 
 class R2Store:
     def __init__(self, prefix: str):
+        """Kết nối tới bucket R2."""
         import boto3
         from botocore.config import Config
 
@@ -70,9 +71,11 @@ class R2Store:
                           request_checksum_calculation="when_required", response_checksum_validation="when_required"))
 
     def name(self) -> str:
+        """Tên nơi lưu để in ra."""
         return f"r2://{self.bucket}/{self.prefix}"
 
     def read_manifest(self) -> dict | None:
+        """Đọc file manifest (danh sách file và mã kiểm tra)."""
         try:
             body = self.client.get_object(Bucket=self.bucket, Key=f"{self.prefix}/{MANIFEST}")["Body"].read()
         except self.client.exceptions.NoSuchKey:
@@ -80,57 +83,69 @@ class R2Store:
         return json.loads(body)
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
+        """Ghi dữ liệu lên R2."""
         self.client.put_object(Bucket=self.bucket, Key=f"{self.prefix}/{key}", Body=data, ContentType=content_type)
 
     def get(self, key: str) -> bytes | None:
+        """Đọc dữ liệu từ R2, không có thì trả None."""
         try:
             return self.client.get_object(Bucket=self.bucket, Key=f"{self.prefix}/{key}")["Body"].read()
         except self.client.exceptions.NoSuchKey:
             return None
 
     def put_file(self, key: str, path: Path, content_type: str) -> None:
-        """File lớn (model): boto3 tự chia multipart."""
+        """Tải 1 file lớn lên R2."""
         self.client.upload_file(str(path), self.bucket, f"{self.prefix}/{key}", ExtraArgs={"ContentType": content_type})
 
     def get_file(self, key: str, path: Path) -> None:
+        """Tải 1 file từ R2 về."""
         self.client.download_file(self.bucket, f"{self.prefix}/{key}", str(path))
 
     def delete(self, key: str) -> None:
+        """Xóa 1 file trên R2."""
         self.client.delete_object(Bucket=self.bucket, Key=f"{self.prefix}/{key}")
 
 
 class LocalStore:
     def __init__(self, root: Path, prefix: str):
+        """Dùng thư mục trên máy thay cho R2, để chạy thử."""
         self.base = root / prefix
 
     def name(self) -> str:
+        """Tên thư mục lưu."""
         return str(self.base)
 
     def read_manifest(self) -> dict | None:
+        """Đọc manifest trong thư mục."""
         path = self.base / MANIFEST
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
+        """Ghi dữ liệu ra file."""
         path = self.base / key
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
     def get(self, key: str) -> bytes | None:
+        """Đọc dữ liệu từ file."""
         path = self.base / key
         return path.read_bytes() if path.exists() else None
 
     def put_file(self, key: str, path: Path, content_type: str) -> None:
+        """Chép 1 file vào thư mục lưu."""
         self.put(key, path.read_bytes(), content_type)
 
     def get_file(self, key: str, path: Path) -> None:
+        """Chép 1 file từ thư mục lưu ra."""
         path.write_bytes((self.base / key).read_bytes())
 
     def delete(self, key: str) -> None:
+        """Xóa 1 file trong thư mục."""
         (self.base / key).unlink(missing_ok=True)
 
 
 def open_store(prefix: str, local: Path | None = None):
-    """R2 (biến R2_* trong .env / môi trường) hoặc thư mục trên máy. Thiếu biến thì None."""
+    """Chọn nơi lưu: R2 hay thư mục trên máy."""
     if local:
         return LocalStore(local, prefix)
     if all(os.environ.get(name) for name in R2_VARS):
@@ -141,12 +156,13 @@ def open_store(prefix: str, local: Path | None = None):
 # ---------------------------------------------------------------- đọc kho, chia nhóm
 
 def group_hash(ids, hashes) -> str:
-    """sha256 các dòng "article_id:content_hash\\n" sắp theo article_id (Neon tính được giống hệt bằng SQL)."""
+    """Tính mã băm của cả nhóm (trang, tháng) để biết nhóm có đổi không."""
     lines = sorted(f"{a}:{h}\n" for a, h in zip(ids, hashes))
     return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
 
 
 def read_site(path: Path) -> pd.DataFrame:
+    """Đọc file sạch, tính article_id, mã băm, trang và tháng của từng bài."""
     df = pd.read_parquet(path, columns=["link", "publication_date", "domain_norm", "title", "description", "content"])
     unknown = set(df["domain_norm"].unique()) - SITES.keys()
     if unknown:
@@ -161,6 +177,7 @@ def read_site(path: Path) -> pd.DataFrame:
 
 
 def parquet_bytes(part: pd.DataFrame) -> bytes:
+    """Đóng gói bài thành file parquet nén, sắp theo article_id."""
     table = pa.Table.from_pandas(part.sort_values("article_id")[SCHEMA.names], schema=SCHEMA, preserve_index=False)
     buffer = io.BytesIO()
     pq.write_table(table, buffer, compression="zstd", row_group_size=ROW_GROUP)
@@ -168,7 +185,7 @@ def parquet_bytes(part: pd.DataFrame) -> bytes:
 
 
 def plan(corpus: list[Path], old: dict, force: bool) -> tuple[dict, dict, set]:
-    """Lượt 1, chưa ghi gì: group_hash của mọi nhóm -> (file mới của các trang trong lần chạy, việc cần đẩy, trang)."""
+    """So với manifest để biết file nào cần đẩy."""
     files, todo, sites, seen = {}, {}, set(), set()
     for path in corpus:
         df = read_site(path)
@@ -194,18 +211,18 @@ def plan(corpus: list[Path], old: dict, force: bool) -> tuple[dict, dict, set]:
 
 
 def empty_group() -> pd.DataFrame:
+    """Bảng rỗng đúng các cột."""
     return pd.DataFrame({name: pd.Series(dtype="string") for name in SCHEMA.names})
 
 
 def read_group(store, key: str) -> pd.DataFrame:
-    """1 file (trang, tháng) trên R2 -> DataFrame cột SCHEMA (rỗng nếu chưa có)."""
+    """Đọc 1 file tháng từ R2."""
     data = store.get(key)
     return empty_group() if data is None else pq.read_table(io.BytesIO(data)).to_pandas()
 
 
 def merge(store, manifest: dict | None, corpus: list[Path], dry_run: bool, workers: int, prefix: str) -> None:
-    """Gộp bài trong `corpus` (chỉ bài mới / đổi) vào file tháng đang có: bài trùng article_id thì lấy bản mới,
-    bài khác giữ nguyên, không xoá file nào. Manifest ghi sau cùng."""
+    """Gộp bài mới vào file tháng đang có; bài trùng khóa thì lấy bản mới, không xóa bài khác."""
     started = time.time()
     new = pd.concat([read_site(path) for path in corpus], ignore_index=True)
     if new["article_id"].duplicated().any():
@@ -220,13 +237,14 @@ def merge(store, manifest: dict | None, corpus: list[Path], dry_run: bool, worke
         return
 
     def one(item):
+        """Gộp bài mới vào 1 file tháng và đẩy lên nếu có thay đổi."""
         (site, month), part = item
         key = f"{site}/{month}.parquet"
         old = read_group(store, key) if key in files else empty_group()
         merged = pd.concat([old[~old["article_id"].isin(part["article_id"])], part[SCHEMA.names]], ignore_index=True)
         merged_hash = group_hash(merged["article_id"], merged["content_hash"])
         if key in files and files[key].get("group_hash") == merged_hash:
-            return key, files[key], 0, False  # cùng bài, cùng content: không đẩy lại
+            return key, files[key], 0, False
         data = parquet_bytes(merged)
         store.put(key, data, PARQUET_TYPE)
         entry = {"rows": len(merged), "group_hash": merged_hash,
@@ -265,6 +283,7 @@ GROUP BY 1, 2
 
 
 def verify(manifest: dict | None, url_env: str) -> None:
+    """So R2 với Neon xem có khớp không, chỉ đọc."""
     import psycopg
 
     if not manifest:
@@ -292,6 +311,7 @@ def verify(manifest: dict | None, url_env: str) -> None:
 # ---------------------------------------------------------------- chạy
 
 def main() -> None:
+    """Đọc tham số, chạy kiểm tra / gộp / đẩy toàn bộ; manifest ghi sau các file dữ liệu."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--corpus", type=Path, nargs="+", default=[ld.DEFAULT_CORPUS],
                         help="thư mục kho sạch (đủ 4 file <trang>_clean.parquet) hoặc từng file parquet")
@@ -337,7 +357,7 @@ def main() -> None:
     print("Đọc kho:")
     old = (manifest or {}).get("files", {})
     files, todo, sites = plan(corpus, old, args.force)
-    for key, entry in old.items():               # trang không có trong lần chạy: giữ nguyên
+    for key, entry in old.items():
         if key.split("/")[0] not in sites:
             files[key] = entry
     removed = sorted(k for k in old if k.split("/")[0] in sites and k not in files)
@@ -362,7 +382,6 @@ def main() -> None:
         print("Không có gì thay đổi, không ghi.")
         return
 
-    # Lượt 2: đọc lại từng file kho, đẩy các nhóm có thay đổi.
     sent_bytes = 0
     by_path: dict[Path, list[str]] = {}
     for key, path in todo.items():

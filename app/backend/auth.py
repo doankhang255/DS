@@ -36,16 +36,19 @@ _fails_lock = threading.Lock()
 
 
 def _b64(data: bytes) -> str:
+    """Mã hóa base64."""
     return base64.b64encode(data).decode()
 
 
 def hash_password(password: str) -> str:
+    """Băm mật khẩu bằng scrypt."""
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=SCRYPT_LEN)
     return f"scrypt:{SCRYPT_N}:{SCRYPT_R}:{SCRYPT_P}:{_b64(salt)}:{_b64(digest)}"
 
 
 def verify_password(password: str, stored: str) -> bool:
+    """So mật khẩu nhập vào với bản băm."""
     try:
         algo, n, r, p, salt, digest = stored.strip().split(":")
         if algo != "scrypt":
@@ -59,23 +62,25 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def _key() -> bytes:
+    """Tạo khóa ký từ bản băm; đổi mật khẩu thì token cũ mất hiệu lực."""
     stored = get_settings().admin_password_hash or ""
     return hashlib.sha256(b"finnews-admin-token-v1|" + stored.strip().encode()).digest()
 
 
 def _sign(payload: str) -> str:
+    """Ký một chuỗi bằng HMAC."""
     return hmac.new(_key(), payload.encode(), hashlib.sha256).hexdigest()
 
 
 def make_token() -> tuple[str, int]:
-    """(token, hết hạn dạng epoch giây)."""
+    """Tạo token đăng nhập có hạn dùng."""
     exp = int(time.time()) + get_settings().admin_token_hours * 3600
     payload = f"v1.{exp}"
     return f"{payload}.{_sign(payload)}", exp
 
 
 def token_expiry(token: str) -> int | None:
-    """Epoch hết hạn nếu token hợp lệ và còn hạn, ngược lại None."""
+    """Kiểm tra token, trả thời điểm hết hạn nếu hợp lệ."""
     if not get_settings().admin_password_hash:
         return None
     try:
@@ -89,13 +94,14 @@ def token_expiry(token: str) -> int | None:
 
 
 def bearer(request: Request) -> str | None:
+    """Lấy token từ header của request."""
     value = request.headers.get("authorization", "")
     scheme, _, token = value.partition(" ")
     return token.strip() if scheme.lower() == "bearer" and token.strip() else None
 
 
 def require_admin(request: Request) -> int:
-    """Dependency: request phải có token admin còn hạn. Trả epoch hết hạn."""
+    """Chặn request không có token admin hợp lệ."""
     token = bearer(request)
     exp = token_expiry(token) if token else None
     if exp is None:
@@ -104,7 +110,7 @@ def require_admin(request: Request) -> int:
 
 
 def check_login(ip: str, password: str) -> None:
-    """Sai thì ghi lại và báo lỗi; quá số lần thì 429. Đúng thì xoá các lần sai của IP đó."""
+    """Kiểm tra mật khẩu; sai quá nhiều lần thì tạm khóa đăng nhập."""
     now = time.monotonic()
     with _fails_lock:
         for key in list(_fails):

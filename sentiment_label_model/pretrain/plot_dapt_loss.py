@@ -41,6 +41,7 @@ GRID = "#e6e6e6"
 
 
 def latest_trainer_state() -> Path:
+    """Tìm nhật ký huấn luyện của checkpoint cuối."""
     ckpts = sorted(
         MODEL_DIR.glob("checkpoint-*"), key=lambda p: int(p.name.rsplit("-", 1)[-1])
     )
@@ -50,15 +51,18 @@ def latest_trainer_state() -> Path:
 
 
 def last_eval_row() -> dict:
+    """Đọc dòng kết quả đánh giá mới nhất."""
     with EVAL_CSV.open(encoding="utf-8-sig") as handle:
         return list(csv.DictReader(handle))[-1]
 
 
 def vn(x: float, nd: int = 3) -> str:
+    """Đổi số sang cách viết dùng dấu phẩy."""
     return f"{x:.{nd}f}".replace(".", ",")
 
 
 def moving_average(values: list[float], window: int) -> list[float]:
+    """Tính trung bình trượt để đường loss mượt hơn."""
     out, acc = [], 0.0
     for i, v in enumerate(values):
         acc += v
@@ -69,6 +73,7 @@ def moving_average(values: list[float], window: int) -> list[float]:
 
 
 def main() -> None:
+    """Vẽ biểu đồ train loss và eval loss, lưu ảnh cho báo cáo."""
     state = json.loads(latest_trainer_state().read_text(encoding="utf-8"))
     row = last_eval_row()
     grad_accum = int(row["grad_accum"])
@@ -90,7 +95,6 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(8, 4.2), dpi=200)
     fig.patch.set_facecolor("white")
 
-    # epoch boundaries
     for e in range(1, n_epochs):
         x = max_steps * e / n_epochs
         ax.axvline(x, color=GRID, lw=1, zorder=0)
@@ -105,7 +109,6 @@ def main() -> None:
             marker="o", ms=3.5, markeredgecolor="white", markeredgewidth=0.8,
             label="Eval loss (5% khối giữ lại)")
 
-    # annotations: baseline and best checkpoint
     ax.annotate(
         f"Trước DAPT: {vn(baseline)}\n(perplexity {vn(math.exp(baseline), 2)})",
         xy=(0, baseline), xytext=(900, 1.80), color=TEXT, fontsize=9, va="center",

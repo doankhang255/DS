@@ -1,0 +1,117 @@
+@startuml neon_er
+' Figure 7.1 (English report): Neon database schema. Source definition: db/schema.sql.
+' Row counts on the dataset up to the end of 2025.
+' Render: java -jar C:/Users/doank/tools/plantuml/plantuml.jar -charset UTF-8 -tpng bao_cao/hinh/en/neon_er.puml
+!pragma layout smetana
+skinparam dpi 170
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam shadowing false
+skinparam ArrowColor #555555
+skinparam ArrowThickness 1.1
+skinparam nodesep 35
+skinparam ranksep 55
+skinparam class {
+  BorderColor #555555
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #DCE6F5
+  AttributeFontSize 11
+}
+hide circle
+hide empty members
+hide methods
+
+entity "Sites (4)" as sources {
+  **site id** <<PK>>
+  --
+  domain
+  display name
+}
+
+entity "Runs" as runs {
+  **run id** <<PK>>
+  --
+  type, status
+  steps, last 40 log lines
+  GitHub run link
+  heartbeat
+}
+
+entity "App settings" as settings {
+  **key** <<PK>>
+  --
+  value
+  updated at
+}
+
+entity "Articles (412,114)" as articles {
+  **article key** <<PK>>
+  --
+  link (unique)
+  site id <<FK>>
+  section, title, published at
+  content hash
+  first run <<FK>>
+  article type, equity flag
+}
+
+entity "Companies (1,944)" as companies {
+  **company id** <<PK>>
+  --
+  ticker (unique)
+  full name, short name
+  listing status
+  search column (no accents)
+}
+
+entity "Ticker history (1,947)" as symbols {
+  **ticker, start date** <<PK>>
+  --
+  company id <<FK>>
+  exchange, end date
+  no overlapping date ranges
+}
+
+entity "Company names (4,805)" as names {
+  **company id, name, name type** <<PK>>
+  --
+  start date, end date
+  basis, source link, confidence
+}
+
+entity "Subsidiary names (3,509)" as subs {
+  **name** <<PK>>
+  --
+  parent company <<FK>>
+}
+
+entity "Article–company pairs (971,432)" as pairs {
+  **article key, company id** <<PK, FK>>
+  --
+  match type, evidence
+  mentions, mentions in body
+  position, words before first mention
+  is subject company
+}
+
+entity "Sentiment scores (194,473)" as scores #E3F1E3 {
+  **article key, company id,** <<PK, FK>>
+  **model version** <<PK>>
+  --
+  level (five levels)
+  five-level probabilities
+  continuous score, confidence
+  scored at
+}
+
+sources ||--o{ articles
+runs |o--o{ articles
+subs }o--|| companies
+articles ||--o{ pairs
+companies ||--o{ pairs
+pairs ||--o{ scores
+companies ||--o{ symbols
+companies ||--o{ names
+pairs -[hidden]- settings
+
+@enduml

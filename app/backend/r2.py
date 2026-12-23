@@ -31,10 +31,12 @@ _DOWN_FOR_S = 30.0
 
 
 def enabled() -> bool:
+    """Cho biết R2 có được bật không."""
     return get_settings().r2_enabled
 
 
 def _connection():
+    """Mở kết nối DuckDB tới R2, dùng chung."""
     global _conn
     with _lock:
         if _conn is None:
@@ -43,7 +45,6 @@ def _connection():
             s = get_settings()
             conn = duckdb.connect(config={"threads": 1, "memory_limit": "128MB"})
             conn.execute("INSTALL httpfs; LOAD httpfs;")
-            # http_timeout của DuckDB tính bằng GIÂY (r2_timeout_ms trước đây bị truyền thẳng: 8000 ms thành 8000 giây).
             conn.execute(f"SET http_timeout = {max(1, math.ceil(s.r2_timeout_ms / 1000))}")
             conn.execute("SET http_retries = 1")
             conn.execute("CREATE OR REPLACE SECRET r2 (TYPE r2, KEY_ID ?, SECRET ?, ACCOUNT_ID ?)",
@@ -53,13 +54,14 @@ def _connection():
 
 
 def object_path(domain: str, published: datetime) -> str:
+    """Tạo đường dẫn file tháng của 1 bài trên R2."""
     s = get_settings()
     month = published.astimezone(VN).strftime("%Y-%m")
     return f"r2://{s.r2_bucket}/{s.r2_prefix.strip('/')}/{short_key(domain)}/{month}.parquet"
 
 
 def _read(article_id: str, path: str) -> str:
-    """Chạy trong luồng riêng; mỗi lần 1 cursor (kết nối DuckDB dùng chung không an toàn khi nhiều luồng)."""
+    """Đọc sapo của 1 bài từ file parquet."""
     cursor = _connection().cursor()
     try:
         row = cursor.execute("SELECT description FROM read_parquet(?) WHERE article_id = ?",
@@ -70,8 +72,7 @@ def _read(article_id: str, path: str) -> str:
 
 
 def snippet(article_id: str, domain: str, published: datetime) -> tuple[str | None, str]:
-    """(sapo, trạng thái): ok / empty / disabled / unavailable. Lỗi R2 không làm hỏng cả response: quá hạn hoặc lỗi
-    thì trả unavailable ngay, 30 giây sau mới thử lại (không để mỗi lần mở bài lại chờ hết hạn mạng)."""
+    """Trả sapo kèm trạng thái. R2 lỗi thì vẫn trả bài, 30 giây sau mới thử lại."""
     global _down_until
     if not enabled():
         return None, "disabled"
@@ -89,7 +90,7 @@ def snippet(article_id: str, domain: str, published: datetime) -> tuple[str | No
         _down_until = time.monotonic() + _DOWN_FOR_S
         log.warning("R2 quá hạn khi đọc sapo (%s)", path.rsplit("/", 1)[-1])
         return None, "unavailable"
-    except Exception as exc:                # tệp tháng chưa có trên R2, mất mạng, sai khoá: không lộ chi tiết ra ngoài
+    except Exception as exc:
         if "No files found" not in str(exc) and "404" not in str(exc):
             _down_until = time.monotonic() + _DOWN_FOR_S
         log.warning("R2 lỗi khi đọc sapo: %s", type(exc).__name__)
