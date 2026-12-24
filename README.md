@@ -31,7 +31,7 @@ sentiment_label_model/    PhoBERT (train dùng kho trên Mac: 4 file sạch + eq
   prepare/                bước 0 - dựng kho chữ đã tách từ (underthesea) cho train
   pretrain/               E1 - domain-adaptive pretraining
   model/                  E3 (fine-tune), common.py
-  improve/                repeated CV Tune/Holdout, phương sai theo seed
+  improve/                repeated CV Tune/Holdout
   inference/              chấm sentiment các bài equity (score_equity_news.py)
 data_news/                dữ liệu (không đưa lên git, trừ 3 bảng tra cứu nhỏ)
 docs/                     tài liệu kế hoạch

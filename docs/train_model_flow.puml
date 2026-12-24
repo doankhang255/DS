@@ -78,22 +78,15 @@ partition "3. E3 – Fine-tune toàn phần  <color:#777>model/finetune_phobert.
 }
 
 partition "4. Kiểm tra độ tin cậy, không đổi model  <color:#777>improve/</color>" {
-  fork
-    :seed_variance_finetune.py
-    E3 với 5 seed (giữ cố định cách chia fold)
-    → macro-F1 5 mức 0,671 ± 0,003
-    (gộp 3 lớp 0,776 ± 0,004);
-  fork again
-    :repeated_cv_tune_holdout.py
-    chia Tune 1.421 / Holdout 610 bài (tạo lần đầu, giữ cố định),
-    CV lặp trên Tune, kiểm Holdout 1 lần
-    → 1 lượt: Holdout macro-F1 5 mức 0,660;
-    note right
-      Đã thử distill (học thêm xác suất model thầy
-      trên 5.000 bài chưa nhãn): Holdout 0,669,
-      không hơn fine-tune thuần có ý nghĩa → đã bỏ.
-    end note
-  end fork
+  :repeated_cv_tune_holdout.py
+  chia Tune 1.421 / Holdout 610 bài (tạo lần đầu, giữ cố định),
+  CV lặp trên Tune, kiểm Holdout 1 lần
+  → 1 lượt: Holdout macro-F1 5 mức 0,660;
+  note right
+    Đã thử distill (học thêm xác suất model thầy
+    trên 5.000 bài chưa nhãn): Holdout 0,669,
+    không hơn fine-tune thuần có ý nghĩa → đã bỏ.
+  end note
 }
 
 partition "5. Đưa vào chạy" {
