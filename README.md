@@ -94,6 +94,25 @@ Năm mức: tích cực, hơi tích cực, trung lập, hơi tiêu cực, tiêu 
 | Accuracy, cùng phép đo | 0,691 |
 | Macro-F1 trên tập Holdout (610 bài) | 0,660 |
 
+#### Thí nghiệm bổ sung (mục 6.9 của báo cáo)
+
+Code ở `improve/`, các file `e3_*.py`. Mọi thí nghiệm dùng chung một cách chia cố định: tập Tune 1.421 bài để chọn cấu hình
+bằng kiểm định chéo 5 phần, tập Holdout 610 bài chỉ để chấm một lần, không dùng để chọn.
+
+| Câu hỏi | Script | Kết quả (macro-F1 5 mức) |
+|---|---|---|
+| Learning rate và số epoch có quan trọng không? | `e3_lr_sweep.py`, `e3_holdout_eval.py`, `e3_plot_sweep.py` | 8 cấu hình (DAPT hoặc PhoBERT gốc × 4 learning rate): kiểm định chéo 0,635–0,662, Holdout 0,646–0,683; không nhạy với siêu tham số |
+| E1 (DAPT) có giúp không? | `e3_holdout_eval.py` | Hơn PhoBERT gốc ở cả 4 learning rate, từ +0,002 đến +0,027 trên Holdout; chưa có ý nghĩa thống kê |
+| PhoBERT hơn mô hình cổ điển bao nhiêu? | `e3_baseline_tfidf.py` | TF-IDF + hồi quy logistic: kiểm định chéo 0,620, Holdout 0,647; luôn đoán lớp đông nhất: Holdout 0,100 |
+| Gộp PhoBERT với TF-IDF? | `e3_ensemble.py` | Kiểm định chéo 0,672, Holdout 0,679 |
+| Mô hình sai ở đâu? | `e3_error_analysis.py` | Trên 610 bài Holdout: cả hai đúng 352, chỉ PhoBERT đúng 63, chỉ TF-IDF đúng 56, cả hai sai 139 |
+| Thêm nhãn có giúp không? | `e3_learning_curve.py` | Holdout 0,643 với 50% Tune, 0,679 với 75%, 0,665 với 100%: gần như đi ngang từ khoảng 1.000 bài |
+| Bỏ ảnh hưởng của trọng số lớp? | `e3_calibration.py` | Holdout tăng từ 0,665 lên 0,681 |
+
+Các dòng gộp mô hình, phân tích lỗi, thêm nhãn và trọng số lớp dùng cấu hình DAPT, learning rate 1e-5. Kết luận: giới hạn
+chính nằm ở độ nhất quán của nhãn hơn là ở mô hình. Thứ tự chạy và script nào cho bảng nào:
+[E3_THI_NGHIEM_BO_SUNG.md](sentiment_label_model/improve/E3_THI_NGHIEM_BO_SUNG.md).
+
 ### 5. Lưu trữ
 
 - **Neon (PostgreSQL):** bài, công ty, cặp bài – mã, điểm sắc thái, trạng thái các lần chạy. Lược đồ ở `db/schema.sql`, nạp
@@ -159,6 +178,17 @@ python sentiment_label_model/prepare/build_train_corpus.py          # tách từ
 python sentiment_label_model/pretrain/domain_adaptive_pretrain.py   # E1
 python sentiment_label_model/model/finetune_phobert.py              # E3
 python sentiment_label_model/inference/score_equity_news.py         # chấm kho equity
+
+# 4b. Thí nghiệm bổ sung, chạy đúng thứ tự (nên có GPU) -> sentiment_label_model/data/sweep/
+python sentiment_label_model/improve/e3_lr_sweep.py
+python sentiment_label_model/improve/e3_lr_sweep.py --lrs 5e-6 --epochs 20
+python sentiment_label_model/improve/e3_holdout_eval.py
+python sentiment_label_model/improve/e3_plot_sweep.py
+python sentiment_label_model/improve/e3_baseline_tfidf.py
+python sentiment_label_model/improve/e3_ensemble.py
+python sentiment_label_model/improve/e3_error_analysis.py
+python sentiment_label_model/improve/e3_learning_curve.py
+python sentiment_label_model/improve/e3_calibration.py
 
 # 5. Lưu trữ
 python db/push_content.py            # nội dung bài lên R2

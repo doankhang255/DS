@@ -9,9 +9,9 @@ Thứ tự chạy (từ thư mục gốc repo):
 
 | Bước | Lệnh | Cho phần nào của báo cáo |
 |---|---|---|
-| 1 | `python sentiment_label_model/improve/e3_lr_sweep.py` rồi `... e3_lr_sweep.py --lrs 5e-6 --epochs 20` | Dò lr × epoch trên CV (8 cấu hình) |
+| 1 | `python sentiment_label_model/improve/e3_lr_sweep.py` rồi `... e3_lr_sweep.py --lrs 5e-6 --epochs 20` | Bảng macro-F1 CV của 8 cấu hình |
 | 2 | `python sentiment_label_model/improve/e3_holdout_eval.py` | Bảng Holdout 8 cấu hình, bảng DAPT so với base (bootstrap + McNemar) |
-| 3 | `python sentiment_label_model/improve/e3_plot_sweep.py` | Hình macro-F1 theo epoch, hình train/val loss |
+| 3 | `python sentiment_label_model/improve/e3_plot_sweep.py` | Hình train/val loss |
 | 4 | `python sentiment_label_model/improve/e3_baseline_tfidf.py` | Baseline đoán lớp đông nhất và TF-IDF + hồi quy logistic, so cặp với PhoBERT |
 | 5 | `python sentiment_label_model/improve/e3_ensemble.py` | Gộp PhoBERT + TF-IDF |
 | 6 | `python sentiment_label_model/improve/e3_error_analysis.py` | Phân tích lỗi, bảng theo nguồn nhãn |
