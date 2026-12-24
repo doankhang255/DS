@@ -1,106 +1,180 @@
 # FinNews Tracker
 
-Phân tích cảm xúc tin tức tài chính Việt Nam theo từng công ty niêm yết. Hệ thống crawl bài từ
-vietstock.vn, baodautu.vn, stockbiz.vn, dantri.com.vn (backfill lịch sử + cập nhật hằng ngày), gắn mỗi bài
-với các công ty được nhắc tới, rồi phân loại tích cực / tiêu cực / trung lập **đối với từng công ty**.
-Web app cho phép chọn mã + khoảng ngày để xem số bài tích cực, tiêu cực kèm link.
+Hệ thống thu thập tin tài chính Việt Nam và phân tích sắc thái (sentiment) của tin cho từng công ty niêm yết.
+Bài tập lớn học phần IT4142E – Introduction to Data Science, nhóm 13.
 
-Kế hoạch và phân công: [docs/FinNews_Tracker_Ke_hoach_trien_khai.pdf](docs/FinNews_Tracker_Ke_hoach_trien_khai.pdf).
+Bài toán: với mỗi bài tin tài chính, xác định (a) bài có phải tin về công ty niêm yết không, (b) là công ty nào,
+(c) tin tích cực hay tiêu cực, mạnh hay nhẹ, với công ty đó; rồi tổng hợp theo mã và theo ngày để người dùng tra cứu.
+Đề tài không nghiên cứu tác động của tin lên giá cổ phiếu, không dự báo giá và không khuyến nghị đầu tư.
 
-> **Lưu ý:** bộ 126.576 bài (2010–2023) trong `data_news/` chỉ là **dữ liệu thử** để phát triển code.
-> Dữ liệu chính thức sẽ được crawl lại toàn bộ.
+| Quy mô (bài đăng từ 01/2010 đến hết 2025) | Số lượng |
+|---|---:|
+| Bài trong kho, từ 4 trang | 412.114 |
+| Tin liên quan doanh nghiệp (equity news), đều đã chấm sắc thái | 257.619 |
+| Tin công ty: bài có đúng 1 công ty chủ thể | 194.409 |
+| Cặp bài – mã | 971.432 |
+| Mã trong danh mục công ty | 1.945 |
+| Bài gán nhãn tay để huấn luyện mô hình (đăng từ 2010 đến 2025) | 2.031 |
 
-## Cấu trúc
+Mọi số liệu trong file này lấy từ báo cáo và chỉ tính bài đăng đến hết 2025. Bài đăng từ 01/2026 và bài lấy về bằng
+nút Cập nhật chỉ đi qua các bước xử lý, không dùng để huấn luyện.
+
+## Luồng dữ liệu
 
 ```
-Crawler/                  mỗi trang 1 file parquet thô trong Crawler/data/ (<trang>_news.parquet)
-                          crawl_vietstock.py - equity news vietstock (13 kênh con), liệt kê + tải bài 1 lượt
-                          crawl_baodautu.py - baodautu.vn (Sức khỏe doanh nghiệp, Đầu tư tài chính, Thông tin DN)
-                          crawl_stockbiz.py - stockbiz.vn (Doanh nghiệp, Thị trường, Tài chính), từ 09/2021;
-                            robots.txt: ai-train=no - KHÔNG dùng nội dung để train / fine-tune mô hình
-                          crawl_dantri.py - dantri.com.vn (giãn request >= 6 giây, nhanh hơn bị chặn IP)
-                          news_common.py - phần dùng chung: tải trang, ghi part tạm, gộp vào <trang>_news.parquet
-                          (diendandoanhnghiep.vn chặn mọi bot - trả 403 "Access Denied", kể cả bot Common Crawl -
-                            nên đã bỏ nguồn này; bộ dữ liệu thử chỉ có bài 01/2018–12/2023 của trang)
-EDA_clean/                làm sạch dữ liệu thô -> corpus tin doanh nghiệp
-Firm_extractor/           gắn mã công ty vào bài, lọc equity news
-  call_firm_extractor.py  luật tìm mã CK / tên công ty / thương hiệu trong 1 bài
-  extract_firm.ipynb      chạy cho 4 file sạch: gắn mã (firm_symbols.csv) rồi lọc equity news
-                          (equity_news_articles.csv)
-sentiment_label_model/    PhoBERT (train dùng kho trên Mac: 4 file sạch + equity_news_articles.csv)
-  prepare/                bước 0 - dựng kho chữ đã tách từ (underthesea) cho train
-  pretrain/               E1 - domain-adaptive pretraining
-  model/                  E3 (fine-tune), common.py
-  improve/                repeated CV Tune/Holdout
-  inference/              chấm sentiment các bài equity (score_equity_news.py)
-data_news/                dữ liệu (không đưa lên git, trừ 3 bảng tra cứu nhỏ)
-docs/                     tài liệu kế hoạch
+Crawler  ->  Làm sạch  ->  Gắn mã, lọc equity news  ->  Chấm sắc thái  ->  Neon + R2  ->  API + web
+                        (nút Cập nhật chạy lại cả chuỗi này cho bài mới, trên GitHub Actions)
 ```
+
+| Bước | Thư mục | Chương trong báo cáo |
+|---|---|---|
+| 1. Thu thập | `Crawler/` | III |
+| 2. Làm sạch | `EDA_clean/` | IV |
+| 3. Gắn mã công ty, lọc equity news | `Firm_extractor/` | V |
+| 4. Mô hình sắc thái và chấm điểm | `sentiment_label_model/` | VI |
+| 5. Lưu trữ | `db/` | VII |
+| 6. Cập nhật tự động | `pipeline/`, `.github/workflows/update.yml` | VIII |
+| 7. Backend và web | `app/backend/`, `app/web/` | IX |
+
+Khoá bài dùng chung ở mọi bước là 16 ký tự đầu của SHA1 đường link. SHA1 của tiêu đề, sapo và nội dung cho biết bài
+có đổi hay không, nhờ đó các bước sau chỉ phải xử lý bài mới.
+
+### 1. Thu thập
+
+Mỗi trang có 1 crawler riêng và ghi 1 file thô; phần tải trang, xử lý lỗi và ghi file dùng chung ở `news_common.py`.
+
+| Trang | Crawler | Bài sớm nhất | Bài thô | Bài sau làm sạch |
+|---|---|---|---:|---:|
+| Vietstock | `crawl_vietstock.py` | 01/2010 | 162.947 | 162.698 |
+| Dân trí | `crawl_dantri.py` | 01/2010 | 104.922 | 104.897 |
+| Stockbiz | `crawl_stockbiz.py` | 09/2021 | 100.386 | 100.277 |
+| Báo Đầu tư | `crawl_baodautu.py` | 08/2012 | 44.273 | 44.242 |
+
+### 2. Làm sạch
+
+`clean_content.ipynb` xử lý riêng từng trang, không ghép các trang. Luật chung: bỏ bài không có ngày đăng, chuẩn hoá
+Unicode NFC, cắt tiền tố nguồn, bỏ khung "Có thể bạn quan tâm", bỏ bài đăng lại (nội dung giống hệt trong 3 ngày). Ngoài
+ra mỗi trang có luật riêng. Dòng chữ ký tác giả / nguồn được nhận ra khi lặp lại ở ít nhất 15 bài. Cả bước chỉ bỏ 414 bài
+(khoảng 0,10%), chủ yếu là sửa chữ trong bài.
+
+### 3. Gắn mã công ty và lọc equity news
+
+- `call_firm_extractor.py`: tìm mã chứng khoán, tên công ty, tên cũ, tên thương hiệu và tên viết gọn trong bài, theo
+  danh mục 1.945 mã; xử lý mã trùng từ viết tắt, công ty con và mã từng đổi chủ.
+- `extract_firm.ipynb`: chạy bộ gắn mã cho 4 trang, rồi xếp mỗi bài vào đúng 1 trong 6 loại.
+- `subject_rule.py`: mỗi bài chỉ gắn với 1 công ty chủ thể. Bài có 2 mã cùng đủ điều kiện thì chọn 1 hoặc bỏ cả hai.
+  Nhóm thử luật này trên 210 bài do nhóm tự đọc (2 mẫu, 110 và 100 bài): giữ đúng công ty ở khoảng 70% bài, chọn
+  nhầm 1–3%, bỏ sót khoảng 10%.
+
+| Loại bài | Số bài |
+|---|---:|
+| Tin công ty (equity) | 194.409 |
+| Tin tổng hợp và thị trường (equity) | 63.210 |
+| Tin khác | 41.897 |
+| Không có công ty niêm yết | 112.269 |
+| Quảng cáo | 328 |
+| Nội dung rỗng | 1 |
+
+### 4. Mô hình sắc thái 5 mức
+
+Năm mức: tích cực, hơi tích cực, trung lập, hơi tiêu cực, tiêu cực.
+
+- **Bộ nhãn tay:** 2.031 bài lấy từ kho tin của dự án, đăng từ 2010 đến 2025. Ba người gán độc lập trên cả 2.031 bài,
+  nhãn cuối theo đa số; bài có 3 nhãn khác nhau thì phân xử lại.
+- **E1, huấn luyện tiếp theo miền (DAPT)** (`pretrain/`): PhoBERT-base-v2 học tiếp trên 255.508 bài equity, đã bỏ các bài
+  có nhãn; 3 epoch.
+- **E3, tinh chỉnh toàn phần** (`model/`): thêm đầu phân loại 5 mức, 5 epoch, batch 16, learning rate 2e-5, hàm mất mát có
+  trọng số lớp. Bài dài được cắt thành các cửa sổ tối đa 256 token theo ranh giới câu.
+- **Chấm điểm** (`inference/`): chấm 257.619 bài equity. Điểm liên tục từ −1 đến +1:
+  `s = P(tích cực) − P(tiêu cực) + 0,5 × (P(hơi tích cực) − P(hơi tiêu cực))`.
+
+| Phép đo (5 mức) | Kết quả |
+|---|---:|
+| Macro-F1, kiểm định chéo 5 phần trên 2.031 bài | 0,671 |
+| Accuracy, cùng phép đo | 0,691 |
+| Macro-F1 trên tập Holdout (610 bài) | 0,660 |
+
+### 5. Lưu trữ
+
+- **Neon (PostgreSQL):** bài, công ty, cặp bài – mã, điểm sắc thái, trạng thái các lần chạy. Lược đồ ở `db/schema.sql`, nạp
+  bằng `db/load_data.py` trong 1 giao dịch.
+- **Cloudflare R2:** nội dung và sapo của bài, mỗi trang mỗi tháng 1 file parquet (`db/push_content.py`); model và trạng
+  thái cho nút Cập nhật (`db/push_state.py`).
+
+### 6. Cập nhật tự động
+
+Nút Cập nhật trên web gọi workflow GitHub Actions, chạy `pipeline/online.py` gồm 7 bước: prepare, crawl, clean, extract,
+score, r2, neon. Mỗi lần chỉ xử lý bài mới, khoảng 10–20 phút. Bước extract và score chỉ chạy khi luật và model khớp dấu
+vân tay lưu trên R2, để kho không lẫn kết quả của hai bộ luật.
+
+### 7. Backend và web
+
+- `app/backend/`: API FastAPI, chỉ đọc Neon (và đọc sapo từ R2 khi mở 1 bài).
+- `app/web/`: HTML, CSS và JavaScript thuần, gồm 4 trang chính: trang chủ, tin tức, xếp hạng, công ty.
+- Điểm xếp hạng của 1 mã là trung bình Bayes của điểm các bài:
+  `rank_score = (Σ s + k × m) / (n + k)`, với `k = 2`, `n` là số bài của mã, `m` là điểm trung bình của mọi bài của
+  mọi mã trong cùng khoảng ngày.
 
 ## Cài đặt
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt                 # crawl, làm sạch, gắn mã, mô hình, nạp dữ liệu
+pip install -r app/backend/requirements.txt     # backend và web
 ```
 
-Mọi lệnh bên dưới chạy **từ thư mục gốc của repo**; các script tự tìm đường dẫn theo vị trí file,
-không phụ thuộc thư mục đang đứng.
+Mọi lệnh bên dưới chạy từ thư mục gốc của dự án.
 
-## Dữ liệu
-
-Git chỉ chứa `vn_stock_symbols.csv` (mã, tên công ty chính
-thức, tên cũ trước khi đổi tên tìm từ kho tin, tên thương hiệu (tuyển tay và tra trên web, đã lọc trên kho tin), sàn, trạng thái). Các file còn lại lấy từ nơi lưu chung của nhóm rồi đặt đúng chỗ:
+Mã nguồn không kèm dữ liệu, checkpoint mô hình và khoá kết nối. Để chạy đủ các bước cần có:
 
 | File | Dùng cho |
 |---|---|
-| `Crawler/data/<trang>_news.parquet` | bộ dữ liệu thô của từng trang (crawler ghi) |
-| `data_news/clean/<trang>_clean.parquet` | bộ đã làm sạch của từng trang, mỗi trang 1 bộ luật (`EDA_clean/clean_content.ipynb`) |
-| `data_news/GT.csv`, `data_news/Đức_GT.csv` | nhãn tay của 2 người gán |
-| `data_news/GT_final.csv` | nhãn tay dùng để train E3 (cột sentiment, title; có link càng tốt) |
-| `data_news/sentiment/train/equity_corpus_tokenized.parquet` | kho chữ đã tách từ cho E1 / E4 (`prepare/build_train_corpus.py`), chỉ bài đăng tới 31/12/2025: bài 2026 để backtest |
-| `data_news/sentiment/train/tune_holdout/*.csv` | chia Tune/Holdout cho `improve/` (tạo lần đầu, giữ cố định) |
-| `sentiment_label_model/Model_Output/` | checkpoint PhoBERT (E1, model đang chạy, model ứng viên) |
-| `sentiment_label_model/Model_Output/phobert-base-v2/` | PhoBERT gốc cho E1 (trên Hugging Face phải đăng nhập mới tải được: chép từ nơi lưu chung) |
+| `data_news/vn_stock_symbols.csv` | danh mục mã và tên công ty, cho bước gắn mã |
+| `data_news/name_history.csv`, `data_news/subsidiary_names.csv` | lịch sử đổi tên và tên công ty con, cho bước gắn mã |
+| `data_news/GT_final_ver2.csv` | bộ nhãn tay 2.031 bài, cho E3 (E1 dùng để bỏ các bài có nhãn khỏi kho) |
+| `sentiment_label_model/Model_Output/phobert-base-v2/` | PhoBERT gốc, cho E1 |
+
+File `.env` ở thư mục gốc: `DATABASE_URL` (web, chỉ đọc), `DATABASE_URL_DIRECT` (nạp dữ liệu), `R2_ACCOUNT_ID`,
+`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`.
 
 ## Chạy
 
 ```bash
-# Crawl: mỗi trang chỉ 1 file thô (chạy tiếp được khi bị ngắt; trong lúc crawl có file tạm
-# <trang>_parts/part-*.parquet, gộp vào file chính khi dừng). Mặc định crawl tiếp từ ngày đăng mới nhất trong
-# file tới hôm nay: mỗi kênh / mục từ ngày mới nhất của nó (lùi 3 ngày), mục chưa có bài thì từ ngày mới nhất
-# của cả file; baodautu (trang danh mục không ghi ngày) dừng mục khi gặp 2 trang liền toàn bài đã có.
-# --start để crawl bù 1 khoảng cũ / lấy lịch sử mục mới.
-# vietstock -> Crawler/data/vietstock_news.parquet (liệt kê + tải bài 1 lượt)
+# 1. Thu thập -> Crawler/data/<trang>_news.parquet
+#    Mặc định lấy tiếp từ ngày mới nhất đã có; --start / --end để chọn khoảng ngày, --max-articles để chạy thử.
 python Crawler/crawl_vietstock.py --workers 4 --delay 0.5
-python Crawler/crawl_vietstock.py --start 2024-01-01 --end 2024-01-31 --max-articles 20   # chạy thử
-# các trang khác -> Crawler/data/<trang>_news.parquet
 python Crawler/crawl_baodautu.py --workers 4
 python Crawler/crawl_stockbiz.py --workers 4
 python Crawler/crawl_dantri.py --delay 6 --workers 1
 
-# Làm sạch từng trang: mở notebook EDA_clean/clean_content.ipynb, chạy lần lượt các ô; ô tham số gần cuối
-# chọn trang (SITES_TO_RUN) và đặt RUN_CLEAN = True, rồi chạy ô cuối. Crawler/data/<trang>_news.parquet -> data_news/clean/<trang>_clean.parquet
-# (không ghép các trang; danh sách chữ ký chung ở data_news/clean/signatures.txt)
-# Ô tham số còn có RAW_DIR / OUT_DIR / SIGNATURES_PATH (mặc định Crawler/data, data_news/clean, .../signatures.txt).
-# Chế độ "chỉ các bài này" (nút Cập nhật chạy trên mạng): đặt RECENT_DIR (<trang>_recent.parquet: bài đã sạch gần
-# đây, để lọc bài đăng lại), RAW_DIR = thư mục chỉ có file thô bài mới, OUT_DIR = thư mục riêng; ghi
-# OUT_DIR/<trang>_clean.parquet của riêng bài mới, không đụng Crawler/data/ và data_news/clean/.
+# 2. Làm sạch -> data_news/clean/<trang>_clean.parquet
+#    Mở EDA_clean/clean_content.ipynb, đặt SITES_TO_RUN và RUN_CLEAN = True ở ô tham số, chạy lần lượt các ô.
 
-# Gắn công ty vào bài và lọc equity news: mở notebook Firm_extractor/extract_firm.ipynb, chạy lần lượt các ô;
-# ô tham số (tag parameters) đặt RUN_EXTRACT (bước 1: gắn mã) / RUN_FILTER (bước 2: lọc) = True. LIMIT = N: chạy thử N bài đầu
-# mỗi trang vào data_news/firm_extract/chay_thu/. data_news/clean/<trang>_clean.parquet (4 trang) ->
-# data_news/firm_extract/firm_symbols.csv, equity_news_articles.csv, theo_loai/. chunks/ là file tạm, bước 1
-# gộp xong thì tự xoá; chỉ khi lần chạy bị ngắt mà đổi luật / danh sách mã hay chạy lại làm sạch thì chuyển
-# data_news/firm_extract/chunks vào Thùng rác trước khi chạy lại bước 1.
-# INCREMENTAL = True (nút Cập nhật, chạy bằng papermill): chỉ gắn mã + phân loại bài mới / bài đổi nội dung so
-# với data_news/firm_extract/tagged_hashes.csv, kết quả y hệt chạy đầy đủ; chưa có file này thì chạy đầy đủ 1 lần
-# hoặc ô bootstrap cuối notebook.
+# 3. Gắn mã và lọc equity news -> data_news/firm_extract/firm_symbols.csv, equity_news_articles.csv
+#    Mở Firm_extractor/extract_firm.ipynb, đặt RUN_EXTRACT và RUN_FILTER = True ở ô tham số, chạy lần lượt các ô.
 
-# PhoBERT
-python sentiment_label_model/prepare/build_train_corpus.py          # bước 0: kho chữ cho train (bài tới 31/12/2025)
+# 4. Mô hình
+python sentiment_label_model/prepare/build_train_corpus.py          # tách từ kho equity cho E1
 python sentiment_label_model/pretrain/domain_adaptive_pretrain.py   # E1
-python sentiment_label_model/model/finetune_phobert.py              # E3 -> Model_Output/phobert_finetuned_candidate
-python sentiment_label_model/inference/score_equity_news.py         # chấm các bài equity (model đang chạy)
+python sentiment_label_model/model/finetune_phobert.py              # E3
+python sentiment_label_model/inference/score_equity_news.py         # chấm kho equity
+
+# 5. Lưu trữ
+python db/push_content.py            # nội dung bài lên R2
+python db/load_data.py --help        # nạp Neon (xem các tuỳ chọn trước khi chạy)
+
+# 6. Cập nhật bài mới, chạy thử không ghi R2 / Neon
+python -m pipeline.online --dry-run
+
+# 7. Web: http://localhost:8000
+uvicorn app.backend.main:app
 ```
+
+## Hạn chế chính
+
+- Bộ nhãn tay còn nhỏ (2.031 bài) so với 257.619 bài được chấm; các chỉ số F1 chỉ đúng với kiểu bài trong bộ nhãn.
+- Nhãn gán cho cả bài, không gán riêng cho từng công ty trong bài.
+- Phân bố sắc thái giữa các trang khác nhau rõ, chưa tách được do nội dung hay do mô hình.
+- Bộ gắn mã chưa có tập đánh giá chuẩn; mới đo luật chọn công ty chủ thể trên 210 bài nhóm tự đọc.
+- PhoBERT chỉ hơn TF-IDF kết hợp hồi quy logistic vài điểm phần trăm, chưa có ý nghĩa thống kê trên Holdout.

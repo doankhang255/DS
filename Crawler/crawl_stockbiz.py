@@ -4,8 +4,6 @@ Trang danh mục /{mục}?trang={N} (20 bài, mới trước, có ngày đăng):
 đầu của mục (mặc định ngày mới nhất của mục trong file, lùi vài ngày; hoặc --start). Ngày đăng từ
 datePublished (JSON-LD), content từ <p> của .article-body.
 
-Lưu ý: robots.txt khai báo "ai-train=no" - không dùng nội dung để huấn luyện mô hình AI.
-
 Ví dụ (từ thư mục gốc dự án):
     python Crawler\\crawl_stockbiz.py --start 2026-10-01 --max-articles 20   # chạy thử
     python Crawler\\crawl_stockbiz.py                   # crawl tiếp từ ngày mới nhất trong file tới hôm nay

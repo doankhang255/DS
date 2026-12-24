@@ -3,9 +3,8 @@
 Mỗi bài chỉ gắn cho 1 công ty chủ thể. Bài 2 chủ thể thật ra gồm nhiều loại: giao dịch giữa 2 công ty ("A mua cp
 B"), thông báo chung cho 2 mã (chốt cổ tức, niêm yết bổ sung), báo cáo phân tích của công ty chứng khoán, bài thị
 trường, và bài chỉ có 1 công ty nhưng bị gắn thêm mã nhầm do tên viết tắt trùng mã khác (VNG/VNZ, MIC/MIG,
-FPT Online/FOC, TNS Holdings/TNS...). Luật dưới đây thử trên 210 bài đọc tay (2 mẫu, 110 + 100 bài): giữ đúng
-công ty ở ~70% bài, chọn nhầm công ty 1-3%, bỏ sót ~10% (bài có 1 chủ thể mà luật bỏ cả hai); xem
-claude_cham/review_chu_the/ nếu còn.
+FPT Online/FOC, TNS Holdings/TNS...). Luật dưới đây thử trên 210 bài nhóm tự đọc (2 mẫu, 110 + 100 bài):
+giữ đúng công ty ở ~70% bài, chọn nhầm công ty 1-3%, bỏ sót ~10% (bài có 1 chủ thể mà luật bỏ cả hai).
 
 Thứ tự, dừng ở bước đầu khớp:
 1. Tiêu đề dạng "MÃ: ..." (kiểu Stockbiz / Vietstock) và MÃ là 1 trong 2 mã, không phải công ty chứng khoán:

@@ -25,4 +25,6 @@ scikit-learn
 # PhoBERT (cài torch bản CUDA theo hướng dẫn ở pytorch.org nếu có GPU)
 torch
 transformers
+accelerate
 datasets
+underthesea==9.5.0
