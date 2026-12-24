@@ -568,7 +568,24 @@ The grid has 2 starting points (the E1 encoder, denoted DAPT, and the original P
 
 ![Train loss and validation loss per epoch, averaged over 5 folds (dashed line: epoch with the lowest validation loss)](hinh/en/e3_loss_theo_epoch.png){#fig-e3loss width=100%}
 
-All learning rates up to $2\times10^{-5}$ reach the same out-of-fold macro-F1 ceiling of 0.64–0.66; the validation loss of all 8 configurations bottoms out at about the same level, 0.93–0.99 (@fig-e3loss). The learning rate only decides whether the minimum comes early or late and how fast the model overfits afterwards: from the minimum to the last epoch, validation loss rises from about 0.96 to 1.8 with $5\times10^{-5}$ (train loss near 0 from epoch 6), from 0.93 to 1.22 with $2\times10^{-5}$, but stays almost flat with $10^{-5}$ and $5\times10^{-6}$. Validation loss rises much more than F1 falls (for DAPT $5\times10^{-5}$, validation loss almost doubles while F1 only falls from 0.635 to 0.617): the predicted labels stay almost the same but the probabilities are pushed close to 0 or 1. Since the sentiment score is computed from probabilities (@sec-chamkho), training should stop near the validation-loss minimum. Variation between folds is large (standard deviation 0.03–0.05) because each test fold has only about 284 articles.
+```{=latex}
+\Needspace{13\baselineskip}
+```
+
+| Configuration | Best macro-F1 CV | SD across folds | Macro-F1 CV, last epoch |
+|:----------------------|:----:|:----:|:----:|
+| DAPT, lr 5e-6 | **0.662** | 0.044 | 0.644 |
+| DAPT, lr 1e-5 | 0.661 | 0.051 | 0.649 |
+| DAPT, lr 2e-5 | 0.650 | 0.054 | 0.632 |
+| DAPT, lr 5e-5 | 0.635 | 0.050 | 0.617 |
+| Base, lr 5e-6 | 0.647 | 0.031 | 0.645 |
+| Base, lr 1e-5 | 0.644 | 0.036 | 0.644 |
+| Base, lr 2e-5 | 0.643 | 0.045 | 0.622 |
+| Base, lr 5e-5 | 0.639 | 0.048 | 0.604 |
+
+: Out-of-fold macro-F1 on Tune (1,421 articles) of the 8 configurations: at the best epoch, standard deviation across the 5 folds at that epoch, and at the last epoch (epoch 10, or 20 for lr 5e-6); bold is the highest {#tbl-e3cv}
+
+All learning rates up to $2\times10^{-5}$ reach the same macro-F1 ceiling of 0.64–0.66 (@tbl-e3cv); the validation loss of all 8 configurations bottoms out at about the same level, 0.93–0.99 (@fig-e3loss). The learning rate only decides whether the minimum comes early or late and how fast the model overfits afterwards: from the minimum to the last epoch, validation loss rises from about 0.96 to 1.8 with $5\times10^{-5}$ (train loss near 0 from epoch 6), from 0.93 to 1.22 with $2\times10^{-5}$, but stays almost flat with $10^{-5}$ and $5\times10^{-6}$. Validation loss rises much more than F1 falls (for DAPT $5\times10^{-5}$, validation loss almost doubles while F1 only falls from 0.635 to 0.617): the predicted labels stay almost the same but the probabilities are pushed close to 0 or 1. Since the sentiment score is computed from probabilities (@sec-chamkho), training should stop near the validation-loss minimum. Variation between folds is large (standard deviation 0.03–0.05) because each test fold has only about 284 articles.
 
 ```{=latex}
 \Needspace{13\baselineskip}
