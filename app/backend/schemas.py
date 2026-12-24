@@ -221,7 +221,8 @@ class RankingItem(_Out):
     unscored: int | None
     levels: dict[str, int] | None = Field(
         None, description="số tin theo 5 mức (positive ... negative); null khi chưa có điểm sentiment")
-    rank_score: float | None
+    rank_score: float | None = Field(
+        description="điểm xếp hạng (-1..1): trung bình điểm từng tin, kéo về market_avg khi mã ít tin; null nếu metric=mentions")
     rank_change: int | None = Field(description="hạng kỳ trước - hạng kỳ này (dương = lên hạng); null = mới vào")
     # Bổ sung (thêm, không đổi các trường trên). null khi chưa có điểm sentiment hoặc metric=mentions (trường điểm).
     n_scored: int | None = Field(None, description="số tin đã chấm trong cửa sổ (mẫu của rank_score / avg_score)")
@@ -239,6 +240,8 @@ class RankingsOut(_Out):
     as_of: date
     model_version: str | None
     min_articles: int
+    smoothing: int | None = Field(None, description="số tin 'ảo' mang điểm market_avg cộng vào mỗi mã")
+    market_avg: float | None = Field(None, description="điểm trung bình của mọi tin đã chấm trong kỳ, cùng nguồn")
     items: list[RankingItem]
 
 

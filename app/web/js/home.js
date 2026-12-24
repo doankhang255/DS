@@ -345,7 +345,7 @@ async function loadBoards() {
       $(`#board-${metric}-sub`).textContent = `${data.window} ngày tới ${fmtDate(data.as_of)}`;
       if (!data.items.length) {
         emptyState(lists[i], "Chưa đủ tin đã chấm", `Chưa có mã nào đủ ${data.min_articles} tin đã chấm trong ${data.window} ngày`
-          + ` với tin ${metric === "positive" ? "positive" : "negative"} trội hơn.`);
+          + ` với điểm ${metric === "positive" ? "trên" : "dưới"} 0.`);
         return;
       }
       done(lists[i]);

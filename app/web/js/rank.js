@@ -200,17 +200,18 @@ async function load() {
     if (!data.items.length) {
       emptyState(body, "Chưa đủ dữ liệu để xếp hạng",
         data.metric === "mentions" ? "Không có tin nào trong khoảng này."
-          : `Chưa có mã nào đủ ${data.min_articles} tin đã chấm trong ${span} với tin `
-            + `${data.metric === "positive" ? "positive" : "negative"} trội hơn. Thử chọn nhiều ngày hơn.`);
+          : `Chưa có mã nào đủ ${data.min_articles} tin đã chấm trong ${span} với điểm `
+            + `${data.metric === "positive" ? "trên" : "dưới"} 0. Thử chọn nhiều ngày hơn.`);
     } else {
       body.replaceChildren(renderTable(data));
     }
     const prev = data.window === 1 ? "ngày liền trước" : `${data.window} ngày liền trước`;
     $("#rank-note").textContent = data.metric === "mentions"
       ? `Số tin có công ty là chủ thể trong ${span}.`
-      : "Xếp theo nhãn tin do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư. "
-        + `Điểm = (positive − negative) / (số tin đã chấm + 5); chỉ xếp mã có ít nhất ${data.min_articles} tin đã chấm `
-        + `trong ${span}. Đổi điểm: so với ${prev}.`;
+      : "Xếp theo điểm tin do mô hình tự động chấm, chỉ để tham khảo, không phải khuyến nghị đầu tư. "
+        + `Điểm = (tổng điểm các tin + ${data.smoothing} × TB thị trường) / (số tin đã chấm + ${data.smoothing}), từ −1 đến +1: `
+        + `mã ít tin được kéo về trung bình thị trường của kỳ (${fmtSignedScore(data.market_avg)}). `
+        + `Chỉ xếp mã có ít nhất ${data.min_articles} tin đã chấm trong ${span}. Đổi điểm: so với ${prev}.`;
   } catch (err) {
     if (isAbort(err)) return;
     if (err.code === "no_sentiment") { setState({ metric: "mentions" }); return; }
