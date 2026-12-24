@@ -1,5 +1,5 @@
 ---
-pagetitle: "FinNews Tracker – IT4930 Course Project Report"
+pagetitle: "FinNews Tracker – IT4142E Course Project Report"
 lang: en
 format:
   pdf:
@@ -69,7 +69,7 @@ format:
           \renewcommand{\arraystretch}{1.15}
           \setlength{\parindent}{1.0cm}
           \setlength{\parskip}{3pt}
-          \newcommand{\kieutrangchinh}{\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small FinNews Tracker -- IT4930}\fancyhead[R]{\small\nouppercase{\leftmark}}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0.3pt}}
+          \newcommand{\kieutrangchinh}{\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small FinNews Tracker -- IT4142E}\fancyhead[R]{\small\nouppercase{\leftmark}}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0.3pt}}
           \fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
           \renewcommand{\topfraction}{0.85}
           \renewcommand{\bottomfraction}{0.6}
@@ -94,7 +94,7 @@ format:
           \rule{5cm}{0.6pt}\\[1.4cm]
           \includegraphics[width=2.6cm]{hinh/logo_hust.pdf}\\[1.0cm]
           {\LARGE \textbf{COURSE PROJECT REPORT}}\\[8pt]
-          {\large \textbf{IT4930 -- INTRODUCTION TO DATA SCIENCE}}\\[1.6cm]
+          {\large \textbf{IT4142E -- INTRODUCTION TO DATA SCIENCE}}\\[1.6cm]
           {\large \textit{Topic:}}\\[8pt]
           \begin{minipage}{0.86\textwidth}\centering\linespread{1.15}\selectfont
           {\Large \textbf{A SYSTEM FOR COLLECTING VIETNAMESE FINANCIAL NEWS AND ANALYSING ITS SENTIMENT FOR EACH LISTED COMPANY}}
@@ -173,7 +173,7 @@ The problem of the project is: for each Vietnamese financial news article, deter
 1. **A corpus** of 412,114 articles from four sites, 2010–2025, with resumable crawlers, a shared rate limit and a new-articles-only mode (Chapter [-@sec-thuthap]).
 2. **Site-specific cleaning rules**, each threshold measured on the corpus before being applied (Chapter [-@sec-lamsach]).
 3. **A rule-based ticker tagger and article classifier** for Vietnamese: it handles tickers that coincide with common words, abbreviations, former names, brand names, subsidiaries and tickers reassigned over time, and picks the subject company with criteria taken from Tetlock et al. (Chapter [-@sec-ganma]).
-4. **A five-level sentiment model** based on PhoBERT: domain-adaptive pretraining (DAPT), full fine-tuning, sentence-based windows for long articles, and evaluation by cross-validation, repeated seeds and a fixed Holdout set (Chapter [-@sec-mohinh]).
+4. **A five-level sentiment model** based on PhoBERT: domain-adaptive pretraining (DAPT), full fine-tuning, sentence-based windows for long articles, and evaluation by cross-validation and a fixed Holdout set (Chapter [-@sec-mohinh]).
 5. **Storage and update infrastructure**: Neon for metadata, R2 for content, and an Update button running on GitHub Actions with stable keys and rule/model "fingerprints" for safe incremental runs (Chapters [-@sec-luutru] and [-@sec-capnhat]).
 6. **A web application for market watchers**: a home page with 7-day indicators, hot spots, ticker rankings, company pages and a watchlist stored in the browser (Chapter [-@sec-web]).
 
@@ -474,7 +474,7 @@ In terms of article–ticker pairs, the corpus has 971,432 pairs, about 2.4 pair
 
 ![Training and evaluation flow of the five-level sentiment model](hinh/en/luong_train.png){#fig-luongtrain width=88% fig-pos="H"}
 
-The flow goes from top to bottom. The equity news corpus published up to 31/12/2025 (257,619 articles) is sentence-split and word-segmented with underthesea, then used for step E1: PhoBERT continues pretraining on this corpus by masking and predicting words, after removing the articles in the labelled set, to get used to the language of stock-market news (@sec-e1). Step E3 takes the encoder learned in E1, adds a five-level classification head and fine-tunes it on 2,031 hand-labelled articles (@sec-nhan and [-@sec-e3]); long articles are cut into sentence-based windows (@sec-tienxuly). The E3 configuration is evaluated by 5-fold cross-validation, repeated with several seeds and tested on a fixed Holdout set (@sec-danhgia). The model is then retrained once on all 2,031 articles, uploaded to R2 and Neon to replace the running model, and used to score the whole corpus; from each article's five-level probabilities, the system derives a continuous sentiment score and a display level (@sec-chamkho). The model is trained once and then kept fixed to score every article, including articles published after training.
+The flow goes from top to bottom. The equity news corpus published up to 31/12/2025 (257,619 articles) is sentence-split and word-segmented with underthesea, then used for step E1: PhoBERT continues pretraining on this corpus by masking and predicting words, after removing the articles in the labelled set, to get used to the language of stock-market news (@sec-e1). Step E3 takes the encoder learned in E1, adds a five-level classification head and fine-tunes it on 2,031 hand-labelled articles (@sec-nhan and [-@sec-e3]); long articles are cut into sentence-based windows (@sec-tienxuly). The E3 configuration is evaluated by 5-fold cross-validation and tested on a fixed Holdout set (@sec-danhgia). The model is then retrained once on all 2,031 articles, uploaded to R2 and Neon to replace the running model, and used to score the whole corpus; from each article's five-level probabilities, the system derives a continuous sentiment score and a display level (@sec-chamkho). The model is trained once and then kept fixed to score every article, including articles published after training.
 
 ## Tools used
 
@@ -526,7 +526,6 @@ where $N$ is the number of articles, $K=5$ the number of classes and $N_c$ the n
 ## Evaluation procedure {#sec-danhgia}
 
 - **Stratified 5-fold cross-validation:** each fold trains a new model and predicts its held-out part; metrics are computed once over all out-of-fold predictions, reporting five-level macro-F1 and accuracy.
-- **Seed variance:** rerun with 5 seeds while keeping the fold split fixed, to separate variance due to initialisation and data order from variance due to the fold split.
 - **Fixed Tune and Holdout sets:** a single 70/30 split stratified by label into a Tune set (1,421 articles) and a Holdout set (610 articles), kept fixed on disk; repeated cross-validation on Tune is used to choose configurations, and Holdout is used only once at the end.
 
 ## Evaluation results
@@ -541,15 +540,11 @@ All measurements in @tbl-ketqua are computed on the 2,031-article labelled set.
 |:------------------------------------------------|:-------------:|
 | Macro-F1, 5-fold CV, out-of-fold predictions (2,031 articles) | 0.671 |
 | Accuracy, same measurement | 0.691 |
-| Macro-F1, 5 seeds (mean $\pm$ standard deviation) | 0.671 $\pm$ 0.003 |
 | Macro-F1 on Holdout (610 articles, single pass) | 0.660 |
 
 : Evaluation results of the five-level E3 model {#tbl-ketqua}
 
-How to read these numbers:
-
-- The standard deviation across seeds is very small (0.003), so differences between configurations below about 0.01 macro-F1 are not reliable.
-- The gap between Holdout (0.660) and CV (0.671) is within the usual variation for a 610-article set. The final model is retrained on all 2,031 articles, so the CV figure is an estimate of that model's performance; there is no separate test set for it.
+The gap between Holdout (0.660) and CV (0.671) is within the usual variation for a 610-article set. The final model is retrained on all 2,031 articles, so the CV figure is an estimate of that model's performance; there is no separate test set for it.
 
 ### Using the model on articles published after training
 
@@ -566,11 +561,26 @@ This section uses exactly the Tune/Holdout split of @sec-danhgia to answer four 
 
 The grid has 2 starting points (the E1 encoder, denoted DAPT, and the original PhoBERT-base-v2, denoted base) times 4 learning rates $\{5\times10^{-6}, 10^{-5}, 2\times10^{-5}, 5\times10^{-5}\}$. Each configuration trains for 10 epochs (20 epochs for $5\times10^{-6}$, which learns more slowly) and is scored on the fold's test part after every epoch. Other hyperparameters are as in @sec-e3, on an RTX 3060 12 GB GPU; each configuration takes about 20 minutes for 10 epochs.
 
-![Out-of-fold macro-F1 per epoch for the 8 configurations (shaded band: $\pm 1$ standard deviation across the 5 folds; dot: best epoch)](hinh/en/e3_f1_theo_epoch.png){#fig-e3f1 width=100%}
-
 ![Train loss and validation loss per epoch, averaged over 5 folds (dashed line: epoch with the lowest validation loss)](hinh/en/e3_loss_theo_epoch.png){#fig-e3loss width=100%}
 
-All learning rates up to $2\times10^{-5}$ reach the same macro-F1 ceiling of 0.64–0.66 (@fig-e3f1); the validation loss of all 8 configurations bottoms out at about the same level, 0.93–0.99 (@fig-e3loss). The learning rate only decides whether the minimum comes early or late and how fast the model overfits afterwards: from the minimum to the last epoch, validation loss rises from about 0.96 to 1.8 with $5\times10^{-5}$ (train loss near 0 from epoch 6), from 0.93 to 1.22 with $2\times10^{-5}$, but stays almost flat with $10^{-5}$ and $5\times10^{-6}$. Validation loss rises much more than F1 falls (for DAPT $5\times10^{-5}$, validation loss almost doubles while F1 only falls from 0.635 to 0.617): the predicted labels stay almost the same but the probabilities are pushed close to 0 or 1. Since the sentiment score is computed from probabilities (@sec-chamkho), training should stop near the validation-loss minimum. Variation between folds is large (standard deviation 0.03–0.05) because each test fold has only about 284 articles.
+```{=latex}
+\Needspace{13\baselineskip}
+```
+
+|Configuration|Best macro-F1 CV|SD across folds|Macro-F1 CV, last epoch|
+|:------------|:----:|:----:|:----:|
+| DAPT, lr 5e-6 | **0.662** | 0.044 | 0.644 |
+| DAPT, lr 1e-5 | 0.661 | 0.051 | 0.649 |
+| DAPT, lr 2e-5 | 0.650 | 0.054 | 0.632 |
+| DAPT, lr 5e-5 | 0.635 | 0.050 | 0.617 |
+| Base, lr 5e-6 | 0.647 | 0.031 | 0.645 |
+| Base, lr 1e-5 | 0.644 | 0.036 | 0.644 |
+| Base, lr 2e-5 | 0.643 | 0.045 | 0.622 |
+| Base, lr 5e-5 | 0.639 | 0.048 | 0.604 |
+
+: Out-of-fold macro-F1 on Tune (1,421 articles) of the 8 configurations: at the best epoch, standard deviation across the 5 folds at that epoch, and at the last epoch (epoch 10, or 20 for lr 5e-6); bold is the highest {#tbl-e3cv}
+
+All learning rates up to $2\times10^{-5}$ reach the same macro-F1 ceiling of 0.64–0.66 (@tbl-e3cv); the validation loss of all 8 configurations bottoms out at about the same level, 0.93–0.99 (@fig-e3loss). The learning rate only decides whether the minimum comes early or late and how fast the model overfits afterwards: from the minimum to the last epoch, validation loss rises from about 0.96 to 1.8 with $5\times10^{-5}$ (train loss near 0 from epoch 6), from 0.93 to 1.22 with $2\times10^{-5}$, but stays almost flat with $10^{-5}$ and $5\times10^{-6}$. Validation loss rises much more than F1 falls (for DAPT $5\times10^{-5}$, validation loss almost doubles while F1 only falls from 0.635 to 0.617): the predicted labels stay almost the same but the probabilities are pushed close to 0 or 1. Since the sentiment score is computed from probabilities (@sec-chamkho), training should stop near the validation-loss minimum. Variation between folds is large (standard deviation 0.03–0.05) because each test fold has only about 284 articles.
 
 ```{=latex}
 \Needspace{13\baselineskip}
@@ -849,13 +859,29 @@ The home page uses two more aggregate indicators. Movers are the tickers whose m
 
 ## Ranking tickers by news {#sec-xephang}
 
-For each ticker, within a window of $N$ days counted back from the last date with data, only scored subject-company pairs are considered:
+For each ticker, within a window of $N$ days counted back from the last date with data, only scored subject-company pairs are considered. The ranking score is a Bayesian average of the article scores $s$ (@sec-chamkho):
 
-$$\text{rank\_score} = \frac{n_{\text{positive}} - n_{\text{negative}}}{n_{\text{scored}} + 5}.$$
+$$\text{rank\_score} = \frac{\sum_{i=1}^{n} s_i + k\,m}{n + k},\qquad k = 2,$$
 
-The constant 5 pulls the score of tickers with few news items towards 0: a ticker with 1 positive article gets $1/6 \approx 0.17$, while a ticker with 20 articles, 15 positive and none negative, gets $15/25 = 0.6$. Only tickers with a minimum number of scored items are ranked, and the score must have the right sign (the "positive" table needs a score above 0, the "negative" table below 0). Since the whole corpus has only about 70 tagged news items per day, this threshold decreases with the window length: 1 item for 1–2 days, 2 items for 3–6 days, 3 items for 7–13 days and 5 items from 14 days. The ranking also includes the score and the rank in the preceding window of the same length, to compute the score change and the rank change.
+where $n$ is the number of scored items of the ticker and $m$ is the mean score of all scored items of all tickers in the same window (and from the same source, when a source is selected). This is equivalent to giving every ticker $k$ extra items with the market-average score: a ticker with few items is pulled towards the market mean, while a ticker with many items keeps almost exactly its own mean. For example, with $m = 0.30$, a ticker with a single item scored 0.90 gets $(0.90 + 0.60)/3 = 0.50$, while a ticker with 20 items averaging 0.70 gets $(14 + 0.60)/22 \approx 0.66$ and ranks higher.
 
-If the 5-item threshold were kept for every window, the one- to three-day tables would be almost empty, which is why the threshold decreases with the window length as above.
+The constant $k$ was estimated from data. On pairs of consecutive windows in 2021–2023, the value that best predicts a ticker's mean score in the next window is 2, 2.5 and 3 for windows of 7, 30 and 90 days; $k = 2$ is used for every window. @tbl-rankeval checks the formula on 2024–2025, which was not used to choose $k$, against two simpler ones: counting labels, $(n_{\text{positive}} - n_{\text{negative}})/(n + 5)$, and the plain mean of $s$.
+
+```{=latex}
+\Needspace{9\baselineskip}
+```
+
+|Window|Number of windows|Label counts|Plain mean|Bayesian average|
+|:-----|:----:|:----:|:----:|:----:|
+| 7 days | 103 | 0.520 | **0.564** | 0.562 |
+| 30 days | 24 | 0.655 | **0.690** | **0.690** |
+| 90 days | 8 | 0.709 | 0.710 | **0.716** |
+
+: Rank correlation between a ticker's score in one window and its mean score in the next window, 2024–2025 (average over windows, weighted by the number of tickers); bold is the highest in each row {#tbl-rankeval}
+
+Compared with counting labels, the Bayesian average gains 0.042 for 7 days and 0.035 for 30 days (both 95% confidence intervals are above 0), and almost nothing for 90 days. The gain comes from using the continuous score; the averaging mainly keeps tickers with very few items from topping the table. This check measures how stable the ranking is, not whether the labels are correct.
+
+Only tickers with enough scored items are ranked: 1 item for 1–2 days, 2 for 3–6 days, 3 for 7–13 days and 5 from 14 days, since the corpus has only about 70 tagged items per day. The ticker's mean and its ranking score must also have the right sign (above 0 for the "positive" table, below 0 for the "negative" table). The preceding window of the same length is used to compute the score change and the rank change.
 
 ## Web interface
 
@@ -973,13 +999,13 @@ This chapter lists what the system does not do yet or has not been able to verif
 ## Data and system
 
 9. **Uneven coverage, not real-time.** Stockbiz only starts in 09/2021; the statistics in this report use articles published up to the end of 2025; updates only happen when someone clicks the button (the daily schedule is not enabled).
-10. **Rankings only count articles.** The ranking formula counts positive minus negative articles and does not yet use the continuous score or the strength of the news; the "movers" signals use the mean score.
+10. **Rankings weigh all articles equally.** The ranking score does not consider how important an article is, and a story carried by several sites is counted once per site. There is also no external reference for a "correct" ranking, so the formula has only been checked by its stability from one period to the next (@tbl-rankeval).
 
 # Conclusions and future work {#sec-ketluan}
 
 ## Conclusions
 
-The project has built a working end-to-end data pipeline for Vietnamese financial news: four resumable crawlers, site-specific cleaning rules, a rule-based ticker tagger that handles most of the hard cases (tickers that coincide with abbreviations, short names, former names, brand names, subsidiaries, tickers reassigned over time), a five-level PhoBERT model with domain-adaptive pretraining and disciplined evaluation (cross-validation, seed variance, fixed Holdout), and a web system that can update itself with one click.
+The project has built a working end-to-end data pipeline for Vietnamese financial news: four resumable crawlers, site-specific cleaning rules, a rule-based ticker tagger that handles most of the hard cases (tickers that coincide with abbreviations, short names, former names, brand names, subsidiaries, tickers reassigned over time), a five-level PhoBERT model with domain-adaptive pretraining and disciplined evaluation (cross-validation, fixed Holdout), and a web system that can update itself with one click.
 
 With 412,114 articles, nearly one million article–ticker pairs and 257,619 scored equity articles, the system answers the question "what is the press saying about a company" for nearly two thousand tickers, with comparisons to the previous period and unusual coverage levels. The infrastructure (stable keys, several models stored side by side, incremental runs with fingerprints) makes it possible to replace the model or the rules without rebuilding the system.
 
@@ -1000,7 +1026,7 @@ In terms of quality, the model reaches a five-level macro-F1 of 0.671 in cross-v
 
 ### Evaluation and product
 
-- Rank by a weighted mean of the continuous score instead of counting labels, together with a "usual level" for each ticker so that the ranking shows change rather than only level.
+- Weight articles by importance and count a story carried by several sites only once when ranking, together with a "usual level" for each ticker so that the ranking shows change rather than only level.
 - Add a "Method and limitations" page to the web.
 
 ### System

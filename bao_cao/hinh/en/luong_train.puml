@@ -1,5 +1,4 @@
 @startuml luong_train
-!pragma layout smetana
 skinparam dpi 150
 skinparam defaultFontName Arial
 skinparam defaultFontSize 13
@@ -18,7 +17,7 @@ rectangle "Equity corpus up to 31/12/2025: 257,619 articles\nsentence split + wo
 rectangle "E1 · Domain-adaptive pretraining (DAPT)\nvinai/phobert-base-v2, masked LM 15%\nlabelled and near-empty articles removed → 255,508 articles\n640,666 blocks ≤ 256 tokens · 3 epochs\nperplexity 6.19 → 2.92" as e1 #EAF5EA
 rectangle "Hand labels: 2,031 articles, 5 levels\n(3 annotators, final label by majority)" as nhan
 rectangle "E3 · Full fine-tuning, 5-level classification head\nsentence-based windows ≤ 256 tokens · class-weighted CE\n5 epochs · batch 16 · lr 2e-5" as e3 #EAF5EA
-rectangle "Evaluation: stratified 5-fold CV (out-of-fold)\n5-level macro-F1 0.671 · accuracy 0.691\n5 seeds: 0.671 ± 0.003 · Holdout 610 articles: 0.660" as dg #FFF6E5
+rectangle "Evaluation: stratified 5-fold CV (out-of-fold)\n5-level macro-F1 0.671 · accuracy 0.691\nHoldout 610 articles: macro-F1 0.660" as dg #FFF6E5
 rectangle "Final fit on all 2,031 articles\n→ candidate model → replaces the running model (R2 + Neon)" as fit #F2F6FC
 rectangle "Score the whole corpus: 257,619 equity articles\n5-level probabilities → score, display level" as cham
 kho -down-> e1
