@@ -117,8 +117,8 @@ selection.
 | Removing the effect of the class weights? | `e3_calibration.py` | Holdout rises from 0.665 to 0.681 |
 
 The ensemble, error-analysis, label-amount and class-weight rows use the DAPT configuration with learning rate 1e-5.
-Conclusion: the main limit lies in label consistency rather than in the model. The running order, and which script produces
-which table, are in [E3_THI_NGHIEM_BO_SUNG.md](sentiment_label_model/improve/E3_THI_NGHIEM_BO_SUNG.md) (in Vietnamese).
+Conclusion: the main limit lies in label consistency rather than in the model. The running order is in the Running section
+below (step 4b).
 
 ### 5. Data storage
 
